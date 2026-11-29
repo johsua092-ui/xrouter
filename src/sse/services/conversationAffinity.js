@@ -216,12 +216,13 @@ export function deriveConversationKey({ body, request = null, headers = null, ap
       else if (Array.isArray(m?.content)) {
         text = m.content.map(p => (typeof p === "string" ? p : p?.text || p?.input_text || "")).join(" ");
       }
-      if (role === "system" && !system && text) system = text.slice(0, 500);
-      else if (role === "user" && !firstUser && text) firstUser = text.slice(0, 500);
+      const synthetic = /^\s*<(environment_context|user_instructions|permissions|repo_state)/i.test(text);
+      if (role === "system" && !system && text && !synthetic) system = text.slice(0, 500);
+      else if (role === "user" && !firstUser && text && !synthetic) firstUser = text.slice(0, 500);
       if (system && firstUser) break;
     }
     const targetModel = body?.model ? String(body.model).trim() : "";
-    const anchor = `${targetModel}\0${system}\0${firstUser}`;
+    const anchor = `${targetModel}\0${firstUser || system}`;
     if (anchor.length > 5) {
       const hash = crypto.createHash("sha256").update(anchor).digest("hex").slice(0, 20);
       const caller = apiKey

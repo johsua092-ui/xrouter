@@ -471,6 +471,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       requestedModel: requestedModel || model,
       conversationKey,
       body,
+      apiKey,
     });
 
     // All accounts unavailable
