@@ -9,6 +9,7 @@ import { getAffinityConnectionId, setAffinityConnection, touchAffinity, clearAff
 import { tripCircuitBreaker, isCircuitBreakerOpen, recordCircuitSuccess } from "./circuitBreaker.js";
 import { cooldownRegistry } from "./cooldownRegistry.js";
 import { createHash } from "node:crypto";
+import { callerFingerprint, rememberServed, servedForThread } from "./callerSticky.js";
 
 export { apiKeyGateFailure, shouldLogAuthFailure } from "./keyGate.js";
 import * as log from "../utils/logger.js";
@@ -19,49 +20,6 @@ import * as log from "../utils/logger.js";
 // One write per connection per window carries the same information.
 const TOUCH_INTERVAL_MS = Math.max(0, Number(process.env.XR_CONNECTION_TOUCH_MS ?? 5000) || 0);
 const touchedAt = new Map();
-
-// Compaction rewrites a thread (Codex drops the old first message and re-summarises), so
-// the conversation key we derive changes and the pin misses. FreePI still refuses the
-// thread on a different account ("belongs to another free-pi account"), and least-loaded
-// would happily move it. Remember which account last served each caller and treat a
-// continuation with no pin as a continuation of that account — hashed key, never the token.
-const LAST_SERVED_TTL_MS = 2 * 60 * 60 * 1000;
-const LAST_SERVED_MAX = 500;
-const lastServedByCaller = new Map();
-let lastServedSweeper = null;
-
-function callerFingerprint(apiKey) {
-  if (!apiKey) return null;
-  return createHash("sha256").update(String(apiKey)).digest("hex").slice(0, 32);
-}
-
-function rememberServed(caller, connectionId) {
-  if (!caller || !connectionId) return;
-  lastServedByCaller.set(caller, { connectionId, at: Date.now() });
-  if (lastServedByCaller.size > LAST_SERVED_MAX) {
-    const oldest = [...lastServedByCaller.entries()].sort((a, b) => a[1].at - b[1].at)[0];
-    if (oldest) lastServedByCaller.delete(oldest[0]);
-  }
-  if (!lastServedSweeper) {
-    lastServedSweeper = setInterval(() => {
-      const now = Date.now();
-      for (const [k, v] of lastServedByCaller) {
-        if (now - v.at > LAST_SERVED_TTL_MS) lastServedByCaller.delete(k);
-      }
-    }, 5 * 60 * 1000);
-    lastServedSweeper.unref?.();
-  }
-}
-
-function servedRecently(caller) {
-  const hit = caller && lastServedByCaller.get(caller);
-  if (!hit) return null;
-  if (Date.now() - hit.at > LAST_SERVED_TTL_MS) {
-    lastServedByCaller.delete(caller);
-    return null;
-  }
-  return hit.connectionId;
-}
 
 function touchConnection(connection) {
   if (!connection?.id) return;
@@ -386,7 +344,7 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     }
 
     if (!connection && callerKey && isContinuation && resolveProviderId(providerId) === "freepi") {
-      const prevId = servedRecently(callerKey);
+      const prevId = servedForThread(callerKey, body);
       const prev = prevId ? availableConnections.find((c) => c.id === prevId) : null;
       if (prev) {
         connection = prev;
@@ -396,6 +354,12 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
           reserveFreePiSlot(connection.accessToken || connection.apiKey || "");
         } catch (_) {}
         touchConnection(connection);
+        // The key that just missed gets pinned to the account that was already serving
+        // this thread, so the guess above happens once per rewrite, not once per turn.
+        if (conversationKey) {
+          setAffinityConnection(providerId, conversationKey, connection.id);
+          touchAffinity(providerId, conversationKey, connection.id);
+        }
       }
     }
 
@@ -507,7 +471,7 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     }
 
     if (connection && callerKey && resolveProviderId(providerId) === "freepi") {
-      rememberServed(callerKey, connection.id);
+      rememberServed(callerKey, connection.id, body);
     }
 
     const resolvedProxy = await resolveConnectionProxyConfig(connectionSpecificData);
