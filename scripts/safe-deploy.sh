@@ -7,6 +7,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Under nohup/cron the interactive profile is not sourced, so nvm's npm is not on PATH.
+# Resolve it explicitly rather than failing with "npm: command not found" mid-deploy.
+if ! command -v npm >/dev/null 2>&1; then
+  for candidate in /root/.nvm/versions/node/*/bin/npm /usr/local/bin/npm /usr/bin/npm; do
+    [ -x "$candidate" ] || continue
+    PATH="$(dirname "$candidate"):$PATH"
+    break
+  done
+  export PATH
+fi
+command -v npm >/dev/null 2>&1 || { echo "[safe-deploy] npm not found on PATH"; exit 1; }
+
 STAGE="${NEXT_DIST_DIR:-.next-new}"
 echo "[safe-deploy] building into $STAGE"
 rm -rf "$STAGE"
