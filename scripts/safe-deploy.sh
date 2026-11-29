@@ -38,6 +38,29 @@ PREV=".next-old-$STAMP"
 mv "$STAGE" .next
 
 systemctl restart xrouter
+sleep 4
+
+# A build can be green and still serve 500s on the chat path (a renamed or dropped
+# reference only shows up at runtime). Ask the router for a real completion before
+# calling the deploy done, using the smoke key if one is configured.
+SMOKE_KEY_FILE="${XR_SMOKE_KEY_FILE:-/root/.hermes/cache/scratch/freepi_key}"
+if [ -r "$SMOKE_KEY_FILE" ]; then
+  smoke_code=$(curl -sS -o /tmp/xr-smoke.json -w "%{http_code}" -m 120 \
+    -X POST http://127.0.0.1:20128/v1/chat/completions \
+    -H "Authorization: Bearer $(tr -d "\r\n" < "$SMOKE_KEY_FILE")" \
+    -H "Content-Type: application/json" \
+    -d "{\"model\":\"${XR_SMOKE_MODEL:-fp/particle}\",\"stream\":false,\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"deploy smoke test\"}]}" || true)
+  if [ "$smoke_code" != "200" ]; then
+    echo "[safe-deploy] SMOKE FAILED — chat path answers HTTP $smoke_code"
+    head -c 400 /tmp/xr-smoke.json 2>/dev/null; echo
+    echo "[safe-deploy] roll back with:"
+    echo "  mv .next .next-bad && mv $PREV .next && systemctl restart xrouter"
+    exit 1
+  fi
+  echo "[safe-deploy] smoke ok (200 on ${XR_SMOKE_MODEL:-fp/particle})"
+else
+  echo "[safe-deploy] no smoke key at $SMOKE_KEY_FILE — skipping chat smoke test"
+fi
 sleep 8
 systemctl is-active --quiet xrouter || { echo "[safe-deploy] service did not come back"; exit 1; }
 
