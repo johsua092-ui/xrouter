@@ -8,6 +8,7 @@ import { resolveAgyTransport } from "open-sse/executors/agyCliExecutor.js";
 import { getAffinityConnectionId, setAffinityConnection, touchAffinity, clearAffinity, hydrateAffinity } from "./conversationAffinity.js";
 import { tripCircuitBreaker, isCircuitBreakerOpen, recordCircuitSuccess } from "./circuitBreaker.js";
 import { cooldownRegistry } from "./cooldownRegistry.js";
+import { createHash } from "node:crypto";
 
 export { apiKeyGateFailure, shouldLogAuthFailure } from "./keyGate.js";
 import * as log from "../utils/logger.js";
@@ -18,6 +19,49 @@ import * as log from "../utils/logger.js";
 // One write per connection per window carries the same information.
 const TOUCH_INTERVAL_MS = Math.max(0, Number(process.env.XR_CONNECTION_TOUCH_MS ?? 5000) || 0);
 const touchedAt = new Map();
+
+// Compaction rewrites a thread (Codex drops the old first message and re-summarises), so
+// the conversation key we derive changes and the pin misses. FreePI still refuses the
+// thread on a different account ("belongs to another free-pi account"), and least-loaded
+// would happily move it. Remember which account last served each caller and treat a
+// continuation with no pin as a continuation of that account — hashed key, never the token.
+const LAST_SERVED_TTL_MS = 2 * 60 * 60 * 1000;
+const LAST_SERVED_MAX = 500;
+const lastServedByCaller = new Map();
+let lastServedSweeper = null;
+
+function callerFingerprint(apiKey) {
+  if (!apiKey) return null;
+  return createHash("sha256").update(String(apiKey)).digest("hex").slice(0, 32);
+}
+
+function rememberServed(caller, connectionId) {
+  if (!caller || !connectionId) return;
+  lastServedByCaller.set(caller, { connectionId, at: Date.now() });
+  if (lastServedByCaller.size > LAST_SERVED_MAX) {
+    const oldest = [...lastServedByCaller.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+    if (oldest) lastServedByCaller.delete(oldest[0]);
+  }
+  if (!lastServedSweeper) {
+    lastServedSweeper = setInterval(() => {
+      const now = Date.now();
+      for (const [k, v] of lastServedByCaller) {
+        if (now - v.at > LAST_SERVED_TTL_MS) lastServedByCaller.delete(k);
+      }
+    }, 5 * 60 * 1000);
+    lastServedSweeper.unref?.();
+  }
+}
+
+function servedRecently(caller) {
+  const hit = caller && lastServedByCaller.get(caller);
+  if (!hit) return null;
+  if (Date.now() - hit.at > LAST_SERVED_TTL_MS) {
+    lastServedByCaller.delete(caller);
+    return null;
+  }
+  return hit.connectionId;
+}
 
 function touchConnection(connection) {
   if (!connection?.id) return;
@@ -57,6 +101,13 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
   // the first call) keeps the first request after a restart on its own account instead
   // of missing the pin and getting a 403.
   await hydrateAffinity();
+
+  // A continuation carries assistant turns; a first turn does not.
+  const _body = options?.body || {};
+  const _turnCount = Array.isArray(_body.messages) ? _body.messages.length
+    : Array.isArray(_body.input) ? _body.input.length : 0;
+  const callerKey = callerFingerprint(options?.apiKey);
+  const isContinuation = _turnCount >= 3;
 
   // Normalize to Set for consistent handling
   const excludeSet = excludeConnectionIds instanceof Set
@@ -334,6 +385,20 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       }
     }
 
+    if (!connection && callerKey && isContinuation && resolveProviderId(providerId) === "freepi") {
+      const prevId = servedRecently(callerKey);
+      const prev = prevId ? availableConnections.find((c) => c.id === prevId) : null;
+      if (prev) {
+        connection = prev;
+        log.info("AUTH", `${provider} | continuation with no pin → keeping ${connection.id?.slice(0, 8)} (history rewritten?)`);
+        try {
+          const { reserveFreePiSlot } = await import("open-sse/executors/freepi.js");
+          reserveFreePiSlot(connection.accessToken || connection.apiKey || "");
+        } catch (_) {}
+        touchConnection(connection);
+      }
+    }
+
     if (connection) {
       // skip strategy
     } else if (resolveProviderId(providerId) === "freepi" && (strategy === "least-loaded" || strategy === "round-robin" || availableConnections.length > 1)) {
@@ -439,6 +504,10 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       } catch (err) {
         log.warn("AUTH", `${provider} | proxy rotation resolution failed: ${err.message}`);
       }
+    }
+
+    if (connection && callerKey && resolveProviderId(providerId) === "freepi") {
+      rememberServed(callerKey, connection.id);
     }
 
     const resolvedProxy = await resolveConnectionProxyConfig(connectionSpecificData);
