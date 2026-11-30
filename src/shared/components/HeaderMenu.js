@@ -35,6 +35,9 @@ MenuItem.propTypes = {
 };
 
 export default function HeaderMenu({ onLogout }) {
+  // The dropdown is a development aid: production keeps the 9router behaviour
+  // where the palette button opens the theme modal directly.
+  const isDev = process.env.NODE_ENV !== "production";
   const [isOpen, setIsOpen] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
@@ -71,15 +74,20 @@ export default function HeaderMenu({ onLogout }) {
     <>
       <div className="relative" ref={menuRef}>
         <button
-          onClick={() => setThemeModalOpen(true)}
+          onClick={() => (isDev ? setIsOpen((v) => !v) : setThemeModalOpen(true))}
+          aria-haspopup={isDev ? "menu" : undefined}
+          aria-expanded={isDev ? isOpen : undefined}
           className="flex items-center justify-center p-2 rounded-[6px] text-text-muted hover:text-text-main hover:bg-surface-2 transition-all cursor-pointer"
-          title="Theme & Appearance"
+          title={isDev ? "Theme, settings and session" : "Theme & Appearance"}
         >
           <span className="material-symbols-outlined text-[20px]">palette</span>
         </button>
 
-        {isOpen && (
-          <div className="absolute right-0 top-full mt-2 w-60 bg-surface border border-border-subtle rounded-[6px] shadow-[var(--shadow-elev)] z-50 slide-in-top overflow-hidden py-1">
+        {isDev && isOpen && (
+          <div
+            role="menu"
+            className="absolute bottom-full left-0 mb-2 w-60 bg-surface border border-border-subtle rounded-[6px] shadow-[var(--shadow-elev)] z-50 slide-in-top overflow-hidden py-1"
+          >
             <MenuItem
               icon="history"
               label="Change Log"

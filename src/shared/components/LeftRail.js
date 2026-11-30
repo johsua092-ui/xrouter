@@ -160,6 +160,8 @@ FlyoutLink.propTypes = {
 
 export default function LeftRail() {
   const pathname = usePathname();
+  // Mirrors HeaderMenu: the footer dropdown only exists in development.
+  const isDev = process.env.NODE_ENV !== "production";
   const [pinned, setPinned] = useState(true);
   const [expandedGroup, setExpandedGroup] = useState(null);
   const [displayPort, setDisplayPort] = useState("8080");
@@ -551,7 +553,9 @@ export default function LeftRail() {
 
       {/* Footer controls & user menu */}
       <div className="border-t border-border p-2 bg-surface-2 flex items-center justify-between gap-2 shrink-0">
-        <div className={cn("flex items-center gap-2 min-w-0 overflow-hidden", !open && "w-full justify-center")}>
+        {/* The dev dropdown opens upward out of this box and would be clipped;
+            production keeps the clip that truncates the admin label. */}
+        <div className={cn("flex items-center gap-2 min-w-0", !isDev && "overflow-hidden", !open && "w-full justify-center")}>
           {!isApiKeyUser ? (
             <HeaderMenu onLogout={handleLogout} />
           ) : (
