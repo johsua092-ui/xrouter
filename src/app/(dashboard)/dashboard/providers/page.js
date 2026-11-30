@@ -620,7 +620,7 @@ export default function ProvidersPage() {
               <span>No custom providers configured yet. Use buttons above to connect any OpenAI or Anthropic compatible API.</span>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {[...compatibleProviders, ...anthropicCompatibleProviders].map((info) => (
                 <ApiKeyProviderCard
                   key={info.id}
@@ -670,7 +670,7 @@ export default function ProvidersPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {oauthEntries.map(([key, info]) => {
               const authTypes = dualAuthTypes(info, key);
               return (
@@ -719,7 +719,7 @@ export default function ProvidersPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {freeEntries.map(([key, info]) => {
               const freeAuthTypes = dualAuthTypes(info, key);
               return (
@@ -761,7 +761,7 @@ export default function ProvidersPage() {
             <span className="text-xs font-mono text-text-muted">({webCookieEntries.length})</span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {webCookieEntries.map(([key, info]) => (
               <ApiKeyProviderCard
                 key={key}
@@ -807,7 +807,7 @@ export default function ProvidersPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {visibleApikeyEntries.map(([key, info]) => (
               <ApiKeyProviderCard
                 key={key}
