@@ -114,7 +114,14 @@
   --color-muted: var(--color-text-muted);
   --color-info-solid: #1f6f9e;
 
-  /* Radius */
+  /* Radius scale. Every rounded utility and every arbitrary rounded-[Npx] in
+     the app maps onto one of these, so the whole surface shares a rhythm. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
   --radius-brand: 10px;
   --radius-brand-lg: 14px;
 
@@ -303,6 +310,12 @@ select {
   --color-text-muted-dark: #9ca3af;
 
   /* Radius */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
   --radius-brand: var(--radius-brand);
   --radius-brand-lg: var(--radius-brand-lg);
 
@@ -688,7 +701,7 @@ button:disabled,
 .react-flow-controls-custom {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-soft);
   overflow: hidden;
 }
@@ -741,7 +754,7 @@ button:disabled,
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--color-bg-alt);
   padding: 0.75rem 1rem;
   margin: 0.75rem 0;
@@ -749,7 +762,7 @@ button:disabled,
 .changelog-body code {
   background: var(--color-bg-alt);
   padding: 0.1rem 0.35rem;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-size: 0.875em;
   font-family: var(--font-mono);
   word-break: break-word;
@@ -847,7 +860,7 @@ button:disabled,
 .field-control {
   background-color: var(--color-field);
   border: 1px solid var(--color-field-border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--color-text-main);
   transition: border-color 0.15s ease-out, box-shadow 0.15s ease-out;
 }
@@ -879,7 +892,7 @@ button:disabled,
 :focus-visible {
   outline: 2px solid var(--color-brand-500);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 /* Heading scale: tracking lebih ketat biar modern */

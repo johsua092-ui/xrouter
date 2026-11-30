@@ -40,7 +40,7 @@ function RailRow({ href, icon, label, active, open, onClick, badge = null }) {
   );
 
   const cls = cn(
-    "relative flex h-7.5 w-full items-center gap-2 rounded-[5px] transition-colors duration-150 cursor-pointer",
+    "relative flex h-7.5 w-full items-center gap-2 rounded-sm transition-colors duration-150 cursor-pointer",
     open ? "px-2" : "justify-center px-0",
     active ? "bg-primary/15 text-primary font-medium border border-border-subtle" : "text-text-main/80 hover:bg-surface-2 hover:text-text-main"
   );
@@ -77,7 +77,7 @@ function GroupRow({ icon, label, active, open, expanded, onClick }) {
       title={label}
       aria-expanded={expanded}
       className={cn(
-        "relative flex h-7.5 w-full items-center gap-2 rounded-[5px] transition-colors duration-150 cursor-pointer",
+        "relative flex h-7.5 w-full items-center gap-2 rounded-sm transition-colors duration-150 cursor-pointer",
         open ? "px-2" : "justify-center px-0",
         active || expanded ? "bg-primary/15 text-primary border border-border-subtle font-medium" : "text-text-main/80 hover:bg-surface-2 hover:text-text-main"
       )}
@@ -121,7 +121,7 @@ GroupRow.propTypes = {
 
 function Flyout({ children }) {
   return (
-    <div className="fade-in absolute left-full top-1 z-50 ml-2.5 w-[240px] rounded-[6px] border border-border bg-surface p-1.5 shadow-[var(--shadow-elev)]">
+    <div className="fade-in absolute left-full top-1 z-50 ml-2.5 w-[240px] rounded-md border border-border bg-surface p-1.5 shadow-[var(--shadow-elev)]">
       {children}
     </div>
   );
@@ -136,7 +136,7 @@ export function FlyoutLink({ href, icon, label, active, onClick, badge = null })
       onClick={onClick}
       title={label}
       className={cn(
-        "flex items-center gap-2 rounded-[4px] px-2.5 py-[6px] transition-colors",
+        "flex items-center gap-2 rounded-sm px-2.5 py-[6px] transition-colors",
         active ? "bg-primary/15 text-primary font-medium" : "text-text-main/80 hover:bg-surface-2 hover:text-text-main"
       )}
     >
@@ -253,7 +253,7 @@ export default function LeftRail() {
         setExpandedGroup(null);
       }}
       className={cn(
-        "relative isolate hidden my-2 ml-2 h-[calc(100vh-16px)] flex-col rounded-[8px] border border-border bg-surface select-none lg:flex z-30 shrink-0 shadow-lg",
+        "relative isolate hidden my-2 ml-2 h-[calc(100vh-16px)] flex-col rounded-lg border border-border bg-surface select-none lg:flex z-30 shrink-0 shadow-lg",
         open ? "w-[212px] overflow-hidden" : "w-[52px]"
       )}
       aria-label="Application navigation"
@@ -271,7 +271,7 @@ export default function LeftRail() {
               title="X Router Dashboard"
             >
               <div
-                className="size-7 rounded-[5px] border bg-surface-2 flex items-center justify-center shrink-0 shadow-xs overflow-hidden p-0.5"
+                className="size-7 rounded-sm border bg-surface-2 flex items-center justify-center shrink-0 shadow-xs overflow-hidden p-0.5"
                 style={{ borderColor: "var(--color-primary, #E56A4A)" }}
               >
                 <LogoMark className="size-full" />
@@ -289,7 +289,7 @@ export default function LeftRail() {
             <button
               type="button"
               onClick={handleTogglePin}
-              className="p-1.5 rounded-[5px] text-text-muted hover:text-text-main hover:bg-surface-3 transition-colors cursor-pointer shrink-0 border border-transparent hover:border-border"
+              className="p-1.5 rounded-sm text-text-muted hover:text-text-main hover:bg-surface-3 transition-colors cursor-pointer shrink-0 border border-transparent hover:border-border"
               title="Collapse sidebar"
               aria-label="Collapse sidebar"
             >
@@ -302,7 +302,7 @@ export default function LeftRail() {
           <button
             type="button"
             onClick={handleTogglePin}
-            className="size-8 rounded-[6px] text-text-muted hover:text-text-main hover:bg-surface-3 transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-border/60 hover:border-primary/50"
+            className="size-8 rounded-md text-text-muted hover:text-text-main hover:bg-surface-3 transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-border/60 hover:border-primary/50"
             title="Expand sidebar"
             aria-label="Expand sidebar"
           >
@@ -394,7 +394,7 @@ export default function LeftRail() {
                           onClick={() => setExpandedGroup(null)}
                           title={item.label}
                           className={cn(
-                            "flex items-center gap-2 rounded-[4px] px-2 py-1 text-[12px] transition-colors",
+                            "flex items-center gap-2 rounded-sm px-2 py-1 text-[12px] transition-colors",
                             isActive(item.href)
                               ? "bg-primary/15 text-primary font-medium"
                               : "text-text-main/70 hover:bg-surface-2 hover:text-text-main"
@@ -454,7 +454,7 @@ export default function LeftRail() {
                             onClick={() => setExpandedGroup(null)}
                             title={item.label}
                             className={cn(
-                              "flex items-center gap-2 rounded-[4px] px-2 py-1 text-[12px] transition-colors",
+                              "flex items-center gap-2 rounded-sm px-2 py-1 text-[12px] transition-colors",
                               pathname.startsWith(item.href)
                                 ? "bg-primary/15 text-primary font-medium"
                                 : "text-text-main/70 hover:bg-surface-2 hover:text-text-main"
@@ -488,7 +488,7 @@ export default function LeftRail() {
                         onClick={() => setExpandedGroup(null)}
                         title={item.label}
                         className={cn(
-                          "flex items-center gap-2 rounded-[4px] px-2 py-1 text-[12px] transition-colors",
+                          "flex items-center gap-2 rounded-sm px-2 py-1 text-[12px] transition-colors",
                           isActive(item.href)
                             ? "bg-primary/15 text-primary font-medium"
                             : "text-text-main/70 hover:bg-surface-2 hover:text-text-main"
@@ -520,7 +520,7 @@ export default function LeftRail() {
                         onClick={() => setExpandedGroup(null)}
                         title={item.label}
                         className={cn(
-                          "flex items-center gap-2 rounded-[4px] px-2 py-1 text-[12px] transition-colors",
+                          "flex items-center gap-2 rounded-sm px-2 py-1 text-[12px] transition-colors",
                           isActive(item.href)
                             ? "bg-primary/15 text-primary font-medium"
                             : "text-text-main/70 hover:bg-surface-2 hover:text-text-main"
@@ -559,7 +559,7 @@ export default function LeftRail() {
           {!isApiKeyUser ? (
             <HeaderMenu onLogout={handleLogout} />
           ) : (
-            <div className="flex items-center justify-center p-2 rounded-[6px] text-primary" title="API Session Active">
+            <div className="flex items-center justify-center p-2 rounded-md text-primary" title="API Session Active">
               <span className="material-symbols-outlined text-[20px]">key</span>
             </div>
           )}
@@ -578,7 +578,7 @@ export default function LeftRail() {
         {open && isApiKeyUser && (
           <button
             onClick={handleLogout}
-            className="flex items-center justify-center p-1.5 rounded-[6px] text-primary hover:bg-primary/10 transition-colors"
+            className="flex items-center justify-center p-1.5 rounded-md text-primary hover:bg-primary/10 transition-colors"
             title="Log Out"
           >
             <span className="material-symbols-outlined text-[18px]">logout</span>

@@ -964,7 +964,7 @@ export default function ProxyPoolsPage() {
             </Button>
 
             {showRelayMenu && (
-              <div className="absolute left-0 top-full z-50 mt-1 w-48 rounded-[6px] border border-border bg-surface p-1 shadow-[var(--shadow-elev)] dark:border-border dark:bg-surface-2 sm:left-auto sm:right-0">
+              <div className="absolute left-0 top-full z-50 mt-1 w-48 rounded-md border border-border bg-surface p-1 shadow-[var(--shadow-elev)] dark:border-border dark:bg-surface-2 sm:left-auto sm:right-0">
                 <button
                   onClick={() => {
                     openCloudflareModal();
@@ -1045,7 +1045,7 @@ export default function ProxyPoolsPage() {
       {/* Dedicated Harvester Tier (Bertingkat: Rapih & Lega) */}
       <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-2/60 p-3 sm:flex-row sm:items-center sm:justify-between shadow-xs">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-[6px] border border-primary/30 bg-primary/10 text-primary">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-primary/30 bg-primary/10 text-primary">
             <span className="material-symbols-outlined text-[19px]">sensors</span>
           </div>
           <div className="min-w-0 flex flex-col">
@@ -1066,7 +1066,7 @@ export default function ProxyPoolsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t border-border/50 sm:border-t-0">
-          <div className="flex items-center gap-1.5 rounded-[6px] border border-border bg-surface px-2.5 py-1 text-xs">
+          <div className="flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 text-xs">
             <label className="text-text-muted font-mono text-xs whitespace-nowrap">Target:</label>
             <input
               type="number"
@@ -1080,7 +1080,7 @@ export default function ProxyPoolsPage() {
             />
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-[6px] border border-border bg-surface px-2.5 py-1 text-xs">
+          <div className="flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 text-xs">
             <label className="text-text-muted font-mono text-xs whitespace-nowrap">Loop:</label>
             <select
               value={harvestLoopMinutes}
@@ -1114,7 +1114,7 @@ export default function ProxyPoolsPage() {
       {/* Dedicated Auto-Scan Pruner Tier (Auto-delete dead proxies in background) */}
       <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-2/60 p-3 sm:flex-row sm:items-center sm:justify-between shadow-xs">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-[6px] border border-warning/30 bg-warning/10 text-warning">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-warning/30 bg-warning/10 text-warning">
             <span className="material-symbols-outlined text-[19px]">mop</span>
           </div>
           <div className="min-w-0 flex flex-col">
@@ -1135,7 +1135,7 @@ export default function ProxyPoolsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t border-border/50 sm:border-t-0">
-          <div className="flex items-center gap-1.5 rounded-[6px] border border-border bg-surface px-2 py-1 text-xs">
+          <div className="flex items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1 text-xs">
             <label className="text-text-muted font-mono text-[11px]">Interval:</label>
             <select
               value={autoScanInterval}

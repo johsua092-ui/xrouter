@@ -77,7 +77,7 @@ export default function HeaderMenu({ onLogout }) {
           onClick={() => (isDev ? setIsOpen((v) => !v) : setThemeModalOpen(true))}
           aria-haspopup={isDev ? "menu" : undefined}
           aria-expanded={isDev ? isOpen : undefined}
-          className="flex items-center justify-center p-2 rounded-[6px] text-text-muted hover:text-text-main hover:bg-surface-2 transition-all cursor-pointer"
+          className="flex items-center justify-center p-2 rounded-md text-text-muted hover:text-text-main hover:bg-surface-2 transition-all cursor-pointer"
           title={isDev ? "Theme, settings and session" : "Theme & Appearance"}
         >
           <span className="material-symbols-outlined text-[20px]">palette</span>
@@ -86,7 +86,7 @@ export default function HeaderMenu({ onLogout }) {
         {isDev && isOpen && (
           <div
             role="menu"
-            className="absolute bottom-full left-0 mb-2 w-60 bg-surface border border-border-subtle rounded-[6px] shadow-[var(--shadow-elev)] z-50 slide-in-top overflow-hidden py-1"
+            className="absolute bottom-full left-0 mb-2 w-60 bg-surface border border-border-subtle rounded-md shadow-[var(--shadow-elev)] z-50 slide-in-top overflow-hidden py-1"
           >
             <MenuItem
               icon="history"

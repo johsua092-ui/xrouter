@@ -746,7 +746,7 @@ export default function BasicChatPageClient() {
             <button
               type="button"
               onClick={() => setModelMenuOpen((value) => !value)}
-              className="flex items-center gap-3 rounded-[6px] border border-border bg-surface-2 px-4 py-3 text-left transition hover:bg-surface-2"
+              className="flex items-center gap-3 rounded-md border border-border bg-surface-2 px-4 py-3 text-left transition hover:bg-surface-2"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -758,14 +758,14 @@ export default function BasicChatPageClient() {
             </button>
 
             {modelMenuOpen ? (
-              <div className="absolute left-0 top-[calc(100%+10px)] z-30 w-[min(520px,calc(100vw-2rem))] overflow-hidden rounded-[6px] border border-border bg-[#262626] shadow-[var(--shadow-elev)] shadow-black/50">
+              <div className="absolute left-0 top-[calc(100%+10px)] z-30 w-[min(520px,calc(100vw-2rem))] overflow-hidden rounded-md border border-border bg-[#262626] shadow-[var(--shadow-elev)] shadow-black/50">
                 <div className="border-b border-border px-4 py-3">
                   <p className="text-xs uppercase tracking-[0.22em] text-white/45">Models</p>
                   <p className="text-sm text-white/75">Only from connected providers</p>
                 </div>
                 <div className="max-h-[60vh] overflow-y-auto p-2 custom-scrollbar">
                   {providerGroups.map((group) => (
-                    <div key={group.providerId} className="mb-2 rounded-[6px] border border-border bg-surface-2 p-2">
+                    <div key={group.providerId} className="mb-2 rounded-md border border-border bg-surface-2 p-2">
                       <div className="flex items-center justify-between px-2 py-2">
                         <p className="text-sm font-semibold text-white">{group.providerName}</p>
                         <Badge size="sm" variant="default">{group.models.length}</Badge>
@@ -778,7 +778,7 @@ export default function BasicChatPageClient() {
                               key={model.id}
                               type="button"
                               onClick={() => handleSelectModel(model.id)}
-                              className={`rounded-[6px] border px-3 py-3 text-left transition ${isActive ? "border-info-border bg-info-bg" : "border-border bg-surface-2 hover:bg-surface-2"}`}
+                              className={`rounded-md border px-3 py-3 text-left transition ${isActive ? "border-info-border bg-info-bg" : "border-border bg-surface-2 hover:bg-surface-2"}`}
                             >
                               <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
@@ -802,7 +802,7 @@ export default function BasicChatPageClient() {
             <button
               type="button"
               onClick={() => setHistoryOpen((value) => !value)}
-              className="rounded-[6px] border border-border bg-surface-2 px-4 py-3 text-sm text-white/80 transition hover:bg-surface-2"
+              className="rounded-md border border-border bg-surface-2 px-4 py-3 text-sm text-white/80 transition hover:bg-surface-2"
             >
               History
             </button>
@@ -813,13 +813,13 @@ export default function BasicChatPageClient() {
         </div>
 
         {historyOpen ? (
-          <div ref={historyMenuRef} className="absolute right-4 top-[72px] z-20 w-[min(360px,calc(100vw-2rem))] rounded-[6px] border border-border bg-[#262626] p-2 shadow-[var(--shadow-elev)] shadow-black/50 lg:right-6">
+          <div ref={historyMenuRef} className="absolute right-4 top-[72px] z-20 w-[min(360px,calc(100vw-2rem))] rounded-md border border-border bg-[#262626] p-2 shadow-[var(--shadow-elev)] shadow-black/50 lg:right-6">
             <div className="px-3 py-2">
               <p className="text-xs uppercase tracking-[0.22em] text-white/45">Recent chats</p>
             </div>
             <div className="max-h-[48vh] space-y-2 overflow-y-auto p-1 custom-scrollbar">
               {sessionItems.length === 0 ? (
-                <div className="rounded-[6px] border border-dashed border-border bg-surface-2 p-4 text-sm text-white/55">
+                <div className="rounded-md border border-dashed border-border bg-surface-2 p-4 text-sm text-white/55">
                   No conversations yet.
                 </div>
               ) : sessionItems.map((session) => {
@@ -830,7 +830,7 @@ export default function BasicChatPageClient() {
                     key={session.id}
                     type="button"
                     onClick={() => handleSelectSession(session.id)}
-                    className={`w-full rounded-[6px] border px-3 py-3 text-left transition ${isActive ? "border-info-border bg-info-bg" : "border-border bg-surface-2 hover:bg-surface-2"}`}
+                    className={`w-full rounded-md border px-3 py-3 text-left transition ${isActive ? "border-info-border bg-info-bg" : "border-border bg-surface-2 hover:bg-surface-2"}`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
@@ -847,7 +847,7 @@ export default function BasicChatPageClient() {
         ) : null}
 
         {loadError ? (
-          <div className="mt-4 rounded-[6px] border border-danger-border bg-danger-bg px-4 py-3 text-danger">
+          <div className="mt-4 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-danger">
             <div className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px]">error</span>
               <p className="text-sm leading-6">{loadError}</p>
@@ -860,7 +860,7 @@ export default function BasicChatPageClient() {
             {currentMessages.length === 0 ? (
               <div className="flex min-h-[50vh] items-center justify-center px-4 text-center">
                 <div className="max-w-xl space-y-4">
-                  <div className="mx-auto flex size-16 items-center justify-center rounded-[6px] border border-border bg-surface-2 text-white/80">
+                  <div className="mx-auto flex size-16 items-center justify-center rounded-md border border-border bg-surface-2 text-white/80">
                     <span className="material-symbols-outlined text-[30px]">chat</span>
                   </div>
                   <div className="space-y-2">
@@ -882,7 +882,7 @@ export default function BasicChatPageClient() {
 
                 return (
                   <div key={message.id} className={`flex w-full ${isUser ? "justify-end" : "justify-start"} mb-6`}>
-                    <div className={`max-w-[min(88%,42rem)] ${isUser ? "rounded-[6px] bg-[#2f2f2f] px-5 py-3.5 text-white" : "text-white/90"}`}>
+                    <div className={`max-w-[min(88%,42rem)] ${isUser ? "rounded-md bg-[#2f2f2f] px-5 py-3.5 text-white" : "text-white/90"}`}>
                       <div className="mb-1 flex items-center justify-between gap-3">
                         <span className="text-xs font-semibold">{isUser ? "You" : activeModel?.name || "Assistant"}</span>
                       </div>
@@ -890,7 +890,7 @@ export default function BasicChatPageClient() {
                       {message.attachments?.length ? (
                         <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 mt-2">
                           {message.attachments.map((attachment) => (
-                            <a key={attachment.id} href={attachment.dataUrl} target="_blank" rel="noreferrer" className="overflow-hidden rounded-[6px] border border-border bg-surface-2">
+                            <a key={attachment.id} href={attachment.dataUrl} target="_blank" rel="noreferrer" className="overflow-hidden rounded-md border border-border bg-surface-2">
                               <img src={attachment.dataUrl} alt={attachment.name} className="h-28 w-full object-cover" loading="lazy" decoding="async" />
                             </a>
                           ))}
@@ -923,7 +923,7 @@ export default function BasicChatPageClient() {
             ) : null}
 
             <div className="mx-auto w-full max-w-3xl px-4 pb-2">
-              <div className="rounded-[6px] bg-[#2f2f2f] px-3 pt-3 pb-2 shadow-[0_0_15px_rgba(0,0,0,0.10)] ring-1 ring-white/5">
+              <div className="rounded-md bg-[#2f2f2f] px-3 pt-3 pb-2 shadow-[0_0_15px_rgba(0,0,0,0.10)] ring-1 ring-white/5">
                 <textarea
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}

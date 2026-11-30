@@ -362,7 +362,7 @@ export default function LongTaskBanner({
       className={cn(
         "flex items-end justify-end p-4 sm:p-6",
         exiting ? "opacity-0 transition-opacity duration-150" : "fade-in",
-        fixed ? "fixed inset-0 z-[70]" : "absolute inset-0 z-10 rounded-[10px]",
+        fixed ? "fixed inset-0 z-[70]" : "absolute inset-0 z-10 rounded-lg",
         className
       )}
       style={{ backgroundColor: "var(--color-scrim)" }}

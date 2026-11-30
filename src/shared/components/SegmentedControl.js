@@ -14,7 +14,7 @@ export default function SegmentedControl({ options = [], value, onChange, size =
   return (
     <div
       className={cn(
-        "inline-flex flex-wrap items-center gap-1 p-1 rounded-[6px] bg-surface border border-border shadow-[var(--shadow-elev)]",
+        "inline-flex flex-wrap items-center gap-1 p-1 rounded-md bg-surface border border-border shadow-[var(--shadow-elev)]",
         className
       )}
       role="tablist"
@@ -29,7 +29,7 @@ export default function SegmentedControl({ options = [], value, onChange, size =
             aria-selected={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              "shrink-0 inline-flex items-center gap-1.5 rounded-[4px] font-medium transition-all duration-150 cursor-pointer select-none",
+              "shrink-0 inline-flex items-center gap-1.5 rounded-sm font-medium transition-all duration-150 cursor-pointer select-none",
               sizes[size],
               active
                 ? "bg-brand-500 text-white font-semibold shadow-xs"

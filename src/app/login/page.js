@@ -23,7 +23,7 @@ function BrandPanel() {
       />
       <div className="relative">
         <div className="flex items-center gap-3">
-          <div className="h-11 w-11 rounded-[6px] border border-border-subtle overflow-hidden">
+          <div className="h-11 w-11 rounded-md border border-border-subtle overflow-hidden">
             <LogoMark className="size-full" />
           </div>
           <div className="leading-tight">
@@ -67,7 +67,7 @@ function BrandPanel() {
 function CompactBrand() {
   return (
     <div className="lg:hidden flex flex-col items-center text-center mb-8">
-      <div className="h-16 w-16 rounded-[6px] border border-border-subtle overflow-hidden mb-4">
+      <div className="h-16 w-16 rounded-md border border-border-subtle overflow-hidden mb-4">
         <LogoMark className="size-full" />
       </div>
       <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-text-main">
@@ -359,7 +359,7 @@ export default function LoginPage() {
                     )}
 
                     {/* Login method toggle: two real states, password or API key. */}
-                    <div className="flex rounded-[6px] border border-border bg-surface-2 p-1">
+                    <div className="flex rounded-md border border-border bg-surface-2 p-1">
                       {[
                         { id: "password", label: "Password" },
                         { id: "apikey", label: "API Key" },
@@ -369,7 +369,7 @@ export default function LoginPage() {
                           type="button"
                           aria-pressed={loginMethod === m.id}
                           onClick={() => { setLoginMethod(m.id); setError(""); }}
-                          className={`flex-1 py-1.5 text-xs font-medium rounded-[6px] transition-colors ${
+                          className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
                             loginMethod === m.id
                               ? "bg-primary text-white"
                               : "text-text-muted hover:text-text-main"
@@ -395,7 +395,7 @@ export default function LoginPage() {
                               onChange={(e) => setPassword(e.target.value)}
                               autoFocus={!oidcAvailable}
                               autoComplete="current-password"
-                              className="w-full py-2.5 pl-3 pr-11 text-sm text-text-main bg-surface-2 rounded-[6px] border border-border/50 placeholder-text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/50 focus:bg-surface transition-all duration-150 ease-out text-[16px] sm:text-sm"
+                              className="w-full py-2.5 pl-3 pr-11 text-sm text-text-main bg-surface-2 rounded-md border border-border/50 placeholder-text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/50 focus:bg-surface transition-all duration-150 ease-out text-[16px] sm:text-sm"
                             />
                             <button
                               type="button"
@@ -425,7 +425,7 @@ export default function LoginPage() {
                             <button
                               type="button"
                               onClick={() => { setPassword(DEFAULT_PASSWORD); setError(""); }}
-                              className="font-mono rounded-[6px] border border-border bg-surface-2 px-1.5 py-[1px] text-text-main hover:border-primary/50 hover:text-primary transition-colors"
+                              className="font-mono rounded-md border border-border bg-surface-2 px-1.5 py-[1px] text-text-main hover:border-primary/50 hover:text-primary transition-colors"
                               title="Klik untuk mengisi"
                             >
                               {DEFAULT_PASSWORD}

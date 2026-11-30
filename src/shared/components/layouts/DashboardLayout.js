@@ -108,7 +108,7 @@ export default function DashboardLayout({ children }) {
             <div
               key={n.id}
               role="status"
-              className={`slide-in-right pointer-events-auto rounded-[6px] border px-3.5 py-2.5 shadow-[var(--shadow-elev)] ${style.wrapper}`}
+              className={`slide-in-right pointer-events-auto rounded-md border px-3.5 py-2.5 shadow-[var(--shadow-elev)] ${style.wrapper}`}
             >
               <div className="flex items-start gap-2">
                 <span className="material-symbols-outlined mt-0.5 shrink-0 text-[18px] leading-5">{style.icon}</span>

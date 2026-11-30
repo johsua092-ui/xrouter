@@ -16,7 +16,7 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
     : undefined;
 
   return (
-    <div className={`group min-w-0 max-w-full rounded-[5px] border px-2 py-1 ${borderColor} hover:bg-sidebar/50 text-[11px]`}>
+    <div className={`group min-w-0 max-w-full rounded-sm border px-2 py-1 ${borderColor} hover:bg-sidebar/50 text-[11px]`}>
       <div className="flex min-w-0 items-center gap-1.5">
         <span
           className="material-symbols-outlined shrink-0 text-[13px]"

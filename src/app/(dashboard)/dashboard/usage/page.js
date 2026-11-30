@@ -58,7 +58,7 @@ function UsageContent() {
   return (
     <div className="flex min-w-0 flex-col gap-5">
       {/* Control Bar: Sub-tabs and Period Filters */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-1 rounded-[6px]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-1 rounded-md">
         <SegmentedControl
           options={MAIN_TABS}
           value={activeTab}

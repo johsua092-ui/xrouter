@@ -39,7 +39,7 @@ function Row({ href, icon, label, active, onClick, badge = null }) {
       href={href}
       onClick={onClick}
       className={cn(
-        "flex items-center gap-2.5 rounded-[7px] px-2.5 py-2 transition-colors",
+        "flex items-center gap-2.5 rounded-md px-2.5 py-2 transition-colors",
         active ? "bg-primary/15 text-primary font-medium" : "text-text-main/80 hover:bg-surface-2 hover:text-text-main"
       )}
     >
@@ -95,7 +95,7 @@ export default function MobileNav() {
       <header className="sticky top-0 z-40 flex h-12 w-full items-center justify-between border-b border-border bg-surface px-4 lg:hidden shrink-0 shadow-xs">
         <Link href="/dashboard/endpoint" className="flex items-center gap-2.5">
           <div
-            className="size-7 rounded-[6px] border bg-surface-2 flex items-center justify-center shrink-0 shadow-xs overflow-hidden p-0.5"
+            className="size-7 rounded-md border bg-surface-2 flex items-center justify-center shrink-0 shadow-xs overflow-hidden p-0.5"
             style={{ borderColor: "var(--color-primary, #E56A4A)" }}
           >
             <LogoMark className="size-full" />
@@ -116,7 +116,7 @@ export default function MobileNav() {
             type="button"
             onClick={() => setOpen(true)}
             aria-label="Open navigation menu"
-            className="flex h-8 items-center gap-1.5 rounded-[5px] border border-brand-500/40 bg-surface-2 px-3 text-text-main hover:border-brand-500 hover:bg-surface-3 transition-colors cursor-pointer shadow-xs active:scale-95"
+            className="flex h-8 items-center gap-1.5 rounded-sm border border-brand-500/40 bg-surface-2 px-3 text-text-main hover:border-brand-500 hover:bg-surface-3 transition-colors cursor-pointer shadow-xs active:scale-95"
           >
             <span className="material-symbols-outlined text-primary text-[19px] leading-none">menu</span>
             <span className="text-xs font-semibold tracking-wider uppercase text-text-main">MENU</span>
@@ -134,7 +134,7 @@ export default function MobileNav() {
           />
           <div className="slide-in-right absolute right-0 top-0 flex h-full w-[min(86vw,330px)] flex-col border-l border-border bg-surface">
             <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border-subtle px-3">
-              <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-primary/40 bg-surface-2 p-1 shadow-xs">
+              <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-primary/40 bg-surface-2 p-1 shadow-xs">
                 <LogoMark className="size-full" />
               </span>
               <span className="flex min-w-0 flex-col">
@@ -149,7 +149,7 @@ export default function MobileNav() {
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="Close"
-                className="ml-auto rounded-[6px] p-1.5 text-text-muted hover:bg-surface-2 hover:text-text-main"
+                className="ml-auto rounded-md p-1.5 text-text-muted hover:bg-surface-2 hover:text-text-main"
               >
                 <span className="material-symbols-outlined text-[19px] leading-none">close</span>
               </button>
@@ -201,7 +201,7 @@ export default function MobileNav() {
                       active={pathname.startsWith(item.href)}
                       badge={
                         item.href === "/dashboard/media-providers/web" && hasMediaNew ? (
-                          <span className="rounded-[3px] bg-brand-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary">
+                          <span className="rounded-xs bg-brand-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary">
                             Baru
                           </span>
                         ) : null
@@ -234,7 +234,7 @@ export default function MobileNav() {
                 href="https://github.com/johsua092-ui/x-router"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded-[6px] p-2 text-text-muted hover:bg-surface-2 hover:text-text-main"
+                className="rounded-md p-2 text-text-muted hover:bg-surface-2 hover:text-text-main"
                 title="GitHub Repository"
               >
                 <svg className="size-[17px] shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
@@ -245,7 +245,7 @@ export default function MobileNav() {
                 {isApiKeyUser ? (
                   <button
                     onClick={handleLogout}
-                    className="flex items-center justify-center p-2 rounded-[6px] text-primary hover:bg-primary/10 transition-colors"
+                    className="flex items-center justify-center p-2 rounded-md text-primary hover:bg-primary/10 transition-colors"
                     title="Log Out"
                   >
                     <span className="material-symbols-outlined text-[18px]">logout</span>
@@ -255,7 +255,7 @@ export default function MobileNav() {
                     type="button"
                     onClick={() => { setOpen(false); setThemeModalOpen(true); }}
                     aria-label="Theme & Appearance"
-                    className="flex items-center justify-center p-2 rounded-[6px] text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer"
+                    className="flex items-center justify-center p-2 rounded-md text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer"
                     title="Theme & Appearance"
                   >
                     <span className="material-symbols-outlined text-primary text-[20px] leading-none">palette</span>

@@ -419,7 +419,7 @@ export default function ProvidersPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {/* Top Filter and Actions Toolbar */}
-      <div className="flex flex-col gap-3 rounded-[6px] border border-border bg-surface p-3.5 shadow-[var(--shadow-elev)]">
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3.5 shadow-[var(--shadow-elev)]">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           {/* Search bar */}
           <div className="relative flex-1 max-w-md">
@@ -431,7 +431,7 @@ export default function ProvidersPage() {
               placeholder="Search providers by name, protocol, or ID..."
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
-              className="w-full pl-9 pr-8 py-1.5 bg-surface-2 border border-border rounded-[6px] text-xs text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/40"
+              className="w-full pl-9 pr-8 py-1.5 bg-surface-2 border border-border rounded-lg text-xs text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/40"
             />
             {localSearch && (
               <button
@@ -450,7 +450,7 @@ export default function ProvidersPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-8 rounded-[6px] border border-border bg-surface-2 px-2.5 text-xs text-text-main outline-none transition-colors hover:border-primary/50 cursor-pointer"
+              className="h-8 rounded-lg border border-border bg-surface-2 px-2.5 text-xs text-text-main outline-none transition-colors hover:border-primary/50 cursor-pointer"
               aria-label="Filter providers by connection status"
             >
               {STATUS_FILTER_OPTIONS.map((option) => (
@@ -472,7 +472,7 @@ export default function ProvidersPage() {
               </Button>
 
               {showAddCompatibleModal && (
-                <div className="absolute right-0 top-full mt-1.5 w-48 rounded-[6px] border border-border bg-surface p-1 shadow-[var(--shadow-elev)] z-50 slide-in-top">
+                <div className="absolute right-0 top-full mt-1.5 w-48 rounded-lg border border-border bg-surface p-1 shadow-[var(--shadow-elev)] z-50 slide-in-top">
                   <button
                     type="button"
                     onClick={() => {
@@ -518,7 +518,7 @@ export default function ProvidersPage() {
             type="button"
             onClick={() => setCategoryTab("all")}
             className={cn(
-              "px-3 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors shrink-0 flex items-center gap-1.5 cursor-pointer",
+              "px-3 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors shrink-0 flex items-center gap-1.5 cursor-pointer",
               categoryTab === "all"
                 ? "bg-primary text-white border-primary font-semibold shadow-xs"
                 : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -533,7 +533,7 @@ export default function ProvidersPage() {
             type="button"
             onClick={() => setCategoryTab("custom")}
             className={cn(
-              "px-3 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
+              "px-3 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
               categoryTab === "custom"
                 ? "bg-primary text-white border-primary font-semibold shadow-xs"
                 : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -548,7 +548,7 @@ export default function ProvidersPage() {
             type="button"
             onClick={() => setCategoryTab("oauth")}
             className={cn(
-              "px-3 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
+              "px-3 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
               categoryTab === "oauth"
                 ? "bg-primary text-white border-primary font-semibold shadow-xs"
                 : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -563,7 +563,7 @@ export default function ProvidersPage() {
             type="button"
             onClick={() => setCategoryTab("apikey")}
             className={cn(
-              "px-3 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
+              "px-3 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
               categoryTab === "apikey"
                 ? "bg-primary text-white border-primary font-semibold shadow-xs"
                 : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -578,7 +578,7 @@ export default function ProvidersPage() {
             type="button"
             onClick={() => setCategoryTab("free")}
             className={cn(
-              "px-3 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
+              "px-3 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
               categoryTab === "free"
                 ? "bg-primary text-white border-primary font-semibold shadow-xs"
                 : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -592,7 +592,7 @@ export default function ProvidersPage() {
       </div>
 
       {!hasAnyResult && (
-        <div className="text-center py-12 border border-dashed border-border rounded-[6px] bg-surface">
+        <div className="text-center py-12 border border-dashed border-border rounded-xl bg-surface">
           <span className="material-symbols-outlined text-[36px] text-text-muted mb-2 block opacity-40">
             search_off
           </span>
@@ -615,7 +615,7 @@ export default function ProvidersPage() {
           </div>
 
           {compatibleProviders.length === 0 && anthropicCompatibleProviders.length === 0 ? (
-            <div className="flex items-center justify-center gap-2 py-6 border border-dashed border-border rounded-[6px] text-text-muted text-xs bg-surface-2">
+            <div className="flex items-center justify-center gap-2 py-6 border border-dashed border-border rounded-xl text-text-muted text-xs bg-surface-2">
               <span className="material-symbols-outlined text-[16px]">extension</span>
               <span>No custom providers configured yet. Use buttons above to connect any OpenAI or Anthropic compatible API.</span>
             </div>
@@ -655,7 +655,7 @@ export default function ProvidersPage() {
                 onClick={() => handleBatchTest("oauth")}
                 disabled={!!testingMode}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                  "flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
                   testingMode === "oauth"
                     ? "bg-primary/20 border-primary/40 text-primary animate-pulse"
                     : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:border-primary/50"
@@ -705,7 +705,7 @@ export default function ProvidersPage() {
               onClick={() => handleBatchTest("free")}
               disabled={!!testingMode}
               className={cn(
-                "flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                "flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
                 testingMode === "free"
                   ? "bg-primary/20 border-primary/40 text-primary animate-pulse"
                   : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:border-primary/50"
@@ -793,7 +793,7 @@ export default function ProvidersPage() {
               onClick={() => handleBatchTest("apikey")}
               disabled={!!testingMode}
               className={cn(
-                "flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                "flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
                 testingMode === "apikey"
                   ? "bg-primary/20 border-primary/40 text-primary animate-pulse"
                   : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:border-primary/50"
@@ -883,15 +883,15 @@ export default function ProvidersPage() {
         >
           <div className="absolute inset-0 bg-black/70" />
           <div
-            className="relative bg-surface border border-border rounded-[6px] w-full max-w-[600px] max-h-[calc(min(100dvh,100svh)-2rem)] overflow-y-auto overscroll-contain shadow-[var(--shadow-elev)]"
+            className="relative bg-surface border border-border rounded-xl w-full max-w-[600px] max-h-[calc(min(100dvh,100svh)-2rem)] overflow-y-auto overscroll-contain shadow-[var(--shadow-elev)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-3 border-b border-border bg-surface rounded-t-[6px]">
+            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-3 border-b border-border bg-surface rounded-t-md">
               <h3 className="font-semibold text-text-main text-sm">Test Results</h3>
               <button
                 type="button"
                 onClick={() => setTestResults(null)}
-                className="p-1 rounded-[4px] hover:bg-surface-2 text-text-muted hover:text-text-main transition-colors"
+                className="p-1 rounded-sm hover:bg-surface-2 text-text-muted hover:text-text-main transition-colors"
                 aria-label="Close test results"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
@@ -963,7 +963,7 @@ function ProviderCard({
     <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full">
       <div
         className={cn(
-          "relative flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-[6px] border transition-all duration-200 overflow-hidden",
+          "relative flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-xl border transition-all duration-200 overflow-hidden",
           allDisabled
             ? "opacity-60 border-dashed border-border-subtle bg-transparent shadow-none"
             : "bg-surface border-border hover:border-primary/50 hover:bg-surface-2 hover:-translate-y-px shadow-[var(--shadow-elev)]"
@@ -973,7 +973,7 @@ function ProviderCard({
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="size-9 sm:size-10 shrink-0 rounded-[6px] border bg-surface-2 dark:bg-[#1a1a20] flex items-center justify-center p-1.5 transition-all duration-200 group-hover:scale-105 shadow-xs"
+              className="size-9 sm:size-10 shrink-0 rounded-xl border bg-surface-2 dark:bg-[#1a1a20] flex items-center justify-center p-1.5 transition-all duration-200 group-hover:scale-105 shadow-xs"
               style={{
                 borderColor: mutedAccent
                   ? "var(--color-border, #e5e7eb)"
@@ -1127,7 +1127,7 @@ function ProviderTestResultsView({ results }) {
       {items.map((r, i) => (
         <div
           key={r.connectionId || i}
-          className="flex min-w-0 flex-wrap items-center gap-2 rounded-[6px] border border-border bg-surface-2 px-3 py-2 text-xs sm:flex-nowrap"
+          className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs sm:flex-nowrap"
         >
           <span
             className={`material-symbols-outlined text-[16px] ${r.valid ? "text-success" : "text-danger"}`}

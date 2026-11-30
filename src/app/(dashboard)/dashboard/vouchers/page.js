@@ -195,7 +195,7 @@ export default function VouchersPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-3">
         <div>
           <div className="flex items-center gap-2">
-            <span className="flex size-6 items-center justify-center rounded-[4px] bg-primary/10 text-primary border border-primary/20">
+            <span className="flex size-6 items-center justify-center rounded-sm bg-primary/10 text-primary border border-primary/20">
               <span className="material-symbols-outlined text-[16px]">card_giftcard</span>
             </span>
             <h1 className="text-sm font-semibold tracking-tight text-text-main">
@@ -212,7 +212,7 @@ export default function VouchersPage() {
             href="/claim"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-surface-2 px-2.5 py-1 text-xs font-medium text-text-muted hover:text-text-main hover:border-primary/50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-surface-2 px-2.5 py-1 text-xs font-medium text-text-muted hover:text-text-main hover:border-primary/50 transition-colors"
           >
             <span className="material-symbols-outlined text-[14px]">open_in_new</span>
             Open Access Portal
@@ -235,7 +235,7 @@ export default function VouchersPage() {
           type="button"
           onClick={() => setActiveTab("vouchers")}
           className={cn(
-            "flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] font-medium transition-colors cursor-pointer",
+            "flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-medium transition-colors cursor-pointer",
             activeTab === "vouchers"
               ? "bg-brand-500 text-white shadow-xs"
               : "text-text-muted hover:text-text-main hover:bg-surface-2"
@@ -248,7 +248,7 @@ export default function VouchersPage() {
           type="button"
           onClick={() => setActiveTab("claims")}
           className={cn(
-            "flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] font-medium transition-colors cursor-pointer",
+            "flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-medium transition-colors cursor-pointer",
             activeTab === "claims"
               ? "bg-brand-500 text-white shadow-xs"
               : "text-text-muted hover:text-text-main hover:bg-surface-2"
@@ -266,7 +266,7 @@ export default function VouchersPage() {
         </div>
       ) : activeTab === "vouchers" ? (
         vouchers.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-[6px] border border-dashed border-border p-12 text-center bg-surface">
+          <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-border p-12 text-center bg-surface">
             <span className="material-symbols-outlined text-4xl text-text-muted/60 mb-2">loyalty</span>
             <h3 className="text-sm font-semibold text-text-main">No Vouchers Configured</h3>
             <p className="mt-1 text-xs text-text-muted max-w-sm">
@@ -292,7 +292,7 @@ export default function VouchersPage() {
                 <div
                   key={v.id}
                   className={cn(
-                    "group relative flex flex-col justify-between rounded-[6px] border bg-surface p-4 transition-all duration-200 hover:border-brand-500/40 shadow-[var(--shadow-elev)]",
+                    "group relative flex flex-col justify-between rounded-md border bg-surface p-4 transition-all duration-200 hover:border-brand-500/40 shadow-[var(--shadow-elev)]",
                     v.isActive && !isExhausted ? "border-border" : "border-border/50 opacity-80"
                   )}
                 >
@@ -340,25 +340,25 @@ export default function VouchersPage() {
 
                     {/* Metadata Grid */}
                     <div className="mt-3.5 grid grid-cols-2 gap-2 text-[11px] font-mono">
-                      <div className="rounded-[4px] bg-surface-2 p-2 border border-border/50">
+                      <div className="rounded-sm bg-surface-2 p-2 border border-border/50">
                         <span className="text-text-muted block text-[10px]">TOKEN QUOTA</span>
                         <span className="font-semibold text-text-main">
                           {formatTokenLimit(v.tokenLimit)}
                         </span>
                       </div>
-                      <div className="rounded-[4px] bg-surface-2 p-2 border border-border/50">
+                      <div className="rounded-sm bg-surface-2 p-2 border border-border/50">
                         <span className="text-text-muted block text-[10px]">USES</span>
                         <span className="font-semibold text-text-main">
                           {v.usedCount} / {v.maxUses === 0 ? "Infinite" : v.maxUses} claimed
                         </span>
                       </div>
-                      <div className="rounded-[4px] bg-surface-2 p-2 border border-border/50">
+                      <div className="rounded-sm bg-surface-2 p-2 border border-border/50">
                         <span className="text-text-muted block text-[10px]">EXPIRY</span>
                         <span className="text-text-main">
                           {v.expiresInDays === 0 ? "Never" : `${v.expiresInDays} days`}
                         </span>
                       </div>
-                      <div className="rounded-[4px] bg-surface-2 p-2 border border-border/50">
+                      <div className="rounded-sm bg-surface-2 p-2 border border-border/50">
                         <span className="text-text-muted block text-[10px]">MODELS</span>
                         <span className="text-text-main truncate block" title={v.allowedModels}>
                           {v.allowedModels === "*" ? "All Models (*)" : v.allowedModels}
@@ -406,7 +406,7 @@ export default function VouchersPage() {
         )
       ) : (
         /* Claims History Tab */
-        <div className="overflow-hidden rounded-[8px] border border-border bg-surface-1">
+        <div className="overflow-hidden rounded-lg border border-border bg-surface-1">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-surface-2 text-text-muted border-b border-border font-mono text-[11px]">
@@ -457,7 +457,7 @@ export default function VouchersPage() {
       >
         <form onSubmit={handleCreate} className="space-y-4 text-xs">
           {/* Community Faucet Toggle */}
-          <div className="rounded-[6px] border border-border bg-surface-2 p-3 flex items-center justify-between">
+          <div className="rounded-md border border-border bg-surface-2 p-3 flex items-center justify-between">
             <div>
               <span className="font-semibold text-text-main block">Mark as Public 1-Click Faucet</span>
               <span className="text-[11px] text-text-muted block">
@@ -484,7 +484,7 @@ export default function VouchersPage() {
                 placeholder="e.g. XR-COMMUNITY-100K"
                 value={form.code}
                 onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, "-") })}
-                className="w-full rounded-[5px] border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-text-main focus:border-brand-500 focus:outline-none"
+                className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-text-main focus:border-brand-500 focus:outline-none"
               />
               <p className="mt-1 text-[10px] text-text-muted">
                 Max 19 characters (A-Z, 0-9, and hyphens).
@@ -500,7 +500,7 @@ export default function VouchersPage() {
                 placeholder="e.g. Developer Onboarding"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="w-full rounded-[5px] border border-border bg-surface-2 px-3 py-1.5 text-xs text-text-main focus:border-brand-500 focus:outline-none"
+                className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 text-xs text-text-main focus:border-brand-500 focus:outline-none"
               />
             </div>
           </div>
@@ -514,7 +514,7 @@ export default function VouchersPage() {
               placeholder="Notes about cohort or distribution target..."
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
-              className="w-full rounded-[5px] border border-border bg-surface-2 px-3 py-1.5 text-xs text-text-main focus:border-brand-500 focus:outline-none"
+              className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 text-xs text-text-main focus:border-brand-500 focus:outline-none"
             />
           </div>
 
@@ -529,7 +529,7 @@ export default function VouchersPage() {
                 placeholder="100000"
                 value={form.tokenLimit}
                 onChange={(e) => setForm({ ...form, tokenLimit: e.target.value })}
-                className="w-full rounded-[5px] border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-text-main focus:border-brand-500 focus:outline-none"
+                className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-text-main focus:border-brand-500 focus:outline-none"
               />
               <span className="text-[10px] text-text-muted mt-0.5 block">0 = Unlimited</span>
             </div>
@@ -543,7 +543,7 @@ export default function VouchersPage() {
                 placeholder="1"
                 value={form.maxUses}
                 onChange={(e) => setForm({ ...form, maxUses: e.target.value })}
-                className="w-full rounded-[5px] border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-text-main focus:border-brand-500 focus:outline-none"
+                className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-text-main focus:border-brand-500 focus:outline-none"
               />
               <span className="text-[10px] text-text-muted mt-0.5 block">Total claim limit</span>
             </div>
@@ -557,7 +557,7 @@ export default function VouchersPage() {
                 placeholder="30"
                 value={form.expiresInDays}
                 onChange={(e) => setForm({ ...form, expiresInDays: e.target.value })}
-                className="w-full rounded-[5px] border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-text-main focus:border-brand-500 focus:outline-none"
+                className="w-full rounded-sm border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-text-main focus:border-brand-500 focus:outline-none"
               />
               <span className="text-[10px] text-text-muted mt-0.5 block">0 = Never expires</span>
             </div>
@@ -592,11 +592,11 @@ export default function VouchersPage() {
                 placeholder="Filter models (e.g. claude, gpt, qwen, deepseek)..."
                 value={modelSearch}
                 onChange={(e) => setModelSearch(e.target.value)}
-                className="w-full rounded-[5px] border border-border bg-surface-2 pl-8 pr-3 py-1.5 text-xs text-text-main focus:border-brand-500 focus:outline-none"
+                className="w-full rounded-sm border border-border bg-surface-2 pl-8 pr-3 py-1.5 text-xs text-text-main focus:border-brand-500 focus:outline-none"
               />
             </div>
 
-            <div className="max-h-40 overflow-y-auto rounded-[5px] border border-border bg-surface-2/60 p-2 custom-scrollbar">
+            <div className="max-h-40 overflow-y-auto rounded-sm border border-border bg-surface-2/60 p-2 custom-scrollbar">
               {loadingModels ? (
                 <div className="text-center py-4 text-text-muted text-xs font-mono">Scanning installed models...</div>
               ) : catalogModels.length === 0 ? (
@@ -618,7 +618,7 @@ export default function VouchersPage() {
                         type="button"
                         onClick={() => toggleModelSelection(m.id)}
                         className={cn(
-                          "inline-flex items-center gap-1 px-2 py-1 rounded-[4px] text-[10.5px] font-mono border transition-all cursor-pointer",
+                          "inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[10.5px] font-mono border transition-all cursor-pointer",
                           isExplicitSelected
                             ? "bg-primary text-white border-primary shadow-xs"
                             : isSelected

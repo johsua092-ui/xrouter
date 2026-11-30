@@ -51,7 +51,7 @@ function ContextTag({ caps }) {
   if (!Number.isFinite(ctx) || ctx <= 0) return null;
   return (
     <span
-      className="text-[10px] font-mono px-1.5 py-0.5 rounded-[4px] bg-surface-3 border border-border-subtle text-text-muted shrink-0"
+      className="text-[10px] font-mono px-1.5 py-0.5 rounded-sm bg-surface-3 border border-border-subtle text-text-muted shrink-0"
       title={`${Number(ctx).toLocaleString()} tokens`}
     >
       {formatContextWindow(ctx)}
@@ -794,7 +794,7 @@ export default function ModelSelectModal({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               autoFocus
-              className="w-full pl-9 pr-9 py-2 bg-surface border border-border rounded-[6px] text-xs text-text-main placeholder:text-text-muted focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/40"
+              className="w-full pl-9 pr-9 py-2 bg-surface border border-border rounded-md text-xs text-text-main placeholder:text-text-muted focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/40"
             />
             {searchQuery && (
               <button
@@ -813,7 +813,7 @@ export default function ModelSelectModal({
               type="button"
               onClick={() => setActiveTab("all")}
               className={cn(
-                "px-2.5 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors shrink-0",
+                "px-2.5 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors shrink-0",
                 activeTab === "all"
                   ? "bg-brand-500 text-white border-brand-500"
                   : "bg-surface border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -827,7 +827,7 @@ export default function ModelSelectModal({
                 type="button"
                 onClick={() => setActiveTab("combos")}
                 className={cn(
-                  "px-2.5 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1 shrink-0",
+                  "px-2.5 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1 shrink-0",
                   activeTab === "combos"
                     ? "bg-brand-500 text-white border-brand-500"
                     : "bg-surface border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -843,7 +843,7 @@ export default function ModelSelectModal({
                 type="button"
                 onClick={() => setActiveTab("studio")}
                 className={cn(
-                  "px-2.5 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1 shrink-0",
+                  "px-2.5 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1 shrink-0",
                   activeTab === "studio"
                     ? "bg-brand-500 text-white border-brand-500"
                     : "bg-surface border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -862,7 +862,7 @@ export default function ModelSelectModal({
                   type="button"
                   onClick={() => setActiveTab(providerId)}
                   className={cn(
-                    "px-2 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0",
+                    "px-2 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0",
                     isActive
                       ? "bg-brand-500 text-white border-brand-500"
                       : "bg-surface border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -905,7 +905,7 @@ export default function ModelSelectModal({
                       type="button"
                       onClick={() => handleSelect({ id: combo.name, name: combo.name, value: combo.name })}
                       className={cn(
-                        "group relative flex flex-col justify-between p-3 rounded-[6px] border text-left transition-all duration-150 cursor-pointer overflow-hidden",
+                        "group relative flex flex-col justify-between p-3 rounded-md border text-left transition-all duration-150 cursor-pointer overflow-hidden",
                         isSelected
                           ? "bg-surface-3 border-brand-500 text-text-main shadow-[0_0_0_1px_rgba(229,106,74,0.3)]"
                           : isAdded
@@ -920,7 +920,7 @@ export default function ModelSelectModal({
                         <div className="flex items-center gap-2 min-w-0 flex-1">
                           <span
                             className={cn(
-                              "size-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors",
+                              "size-4 rounded-sm border flex items-center justify-center shrink-0 transition-colors",
                               isSelected || isAdded
                                 ? "border-brand-500 bg-brand-500 text-white"
                                 : "border-border bg-surface-2 text-transparent group-hover:border-border-hover"
@@ -978,7 +978,7 @@ export default function ModelSelectModal({
                       }
                       title={`Calls ${studio.targetLabel || studio.targetModel}`}
                       className={cn(
-                        "group relative flex flex-col justify-between p-3 rounded-[6px] border text-left transition-all duration-150 cursor-pointer overflow-hidden",
+                        "group relative flex flex-col justify-between p-3 rounded-md border text-left transition-all duration-150 cursor-pointer overflow-hidden",
                         isSelected
                           ? "bg-surface-3 border-brand-500 text-text-main shadow-[0_0_0_1px_rgba(229,106,74,0.3)]"
                           : isAdded
@@ -993,7 +993,7 @@ export default function ModelSelectModal({
                         <div className="flex items-center gap-2 min-w-0 flex-1">
                           <span
                             className={cn(
-                              "size-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors",
+                              "size-4 rounded-sm border flex items-center justify-center shrink-0 transition-colors",
                               isSelected || isAdded
                                 ? "border-brand-500 bg-brand-500 text-white"
                                 : "border-border bg-surface-2 text-transparent group-hover:border-border-hover"
@@ -1056,7 +1056,7 @@ export default function ModelSelectModal({
                         onClick={() => handleSelect(model)}
                         title={isPlaceholder ? "Select to pre-fill, then edit model ID in the input" : model.value}
                         className={cn(
-                          "group relative flex flex-col justify-between p-3 rounded-[6px] border text-left transition-all duration-150 cursor-pointer overflow-hidden",
+                          "group relative flex flex-col justify-between p-3 rounded-md border text-left transition-all duration-150 cursor-pointer overflow-hidden",
                           isPlaceholder
                             ? "border-dashed border-border text-text-muted hover:border-primary/50 hover:text-primary bg-surface italic"
                             : isSelected
@@ -1075,7 +1075,7 @@ export default function ModelSelectModal({
                             {!isPlaceholder && (
                               <span
                                 className={cn(
-                                  "size-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors",
+                                  "size-4 rounded-sm border flex items-center justify-center shrink-0 transition-colors",
                                   isSelected || isAdded
                                     ? "border-brand-500 bg-brand-500 text-white"
                                     : "border-border bg-surface-2 text-transparent group-hover:border-border-hover"

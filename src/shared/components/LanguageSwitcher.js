@@ -140,7 +140,7 @@ export default function LanguageSwitcher({ className = "", isOpen: controlledOpe
           {/* Modal content */}
           <div
             ref={modalRef}
-            className="relative w-full bg-surface border border-border rounded-[6px] shadow-[var(--shadow-elev)] animate-in fade-in zoom-in-95 duration-200 max-w-2xl flex flex-col max-h-[calc(min(100dvh,100svh)-2rem)]"
+            className="relative w-full bg-surface border border-border rounded-md shadow-[var(--shadow-elev)] animate-in fade-in zoom-in-95 duration-200 max-w-2xl flex flex-col max-h-[calc(min(100dvh,100svh)-2rem)]"
           >
             {/* Modal header */}
             <div className="flex items-center justify-between p-3 border-b border-border-subtle">

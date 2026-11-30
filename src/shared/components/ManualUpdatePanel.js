@@ -9,7 +9,7 @@ import Button from "./Button";
 export default function ManualUpdatePanel({ latestVersion, installCmd, copied, onCopyAndShutdown, onCancel, countdown, isDisconnected }) {
   const isCountingDown = countdown > 0;
   return (
-    <div className="w-full max-w-lg rounded-[6px] bg-surface-2 border border-border p-6 text-text-main">
+    <div className="w-full max-w-lg rounded-md bg-surface-2 border border-border p-6 text-text-main">
       <div className="flex items-center gap-3 mb-4">
         <div className="flex items-center justify-center size-11 rounded-full bg-warning-bg text-warning">
           <span className="material-symbols-outlined text-[24px]">content_copy</span>

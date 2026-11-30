@@ -63,7 +63,7 @@ function NavLink({ href, icon, label, active, onClick, sub = false }) {
       onClick={onClick}
       title={label}
       className={cn(
-        "relative flex min-w-0 items-center gap-2.5 rounded-[8px] transition-colors duration-150",
+        "relative flex min-w-0 items-center gap-2.5 rounded-lg transition-colors duration-150",
         sub ? "ml-3 pl-3 pr-2.5 py-[5px]" : "px-2.5 py-[7px]",
         active
           ? "bg-brand-500/12 text-text-main font-semibold"
@@ -179,10 +179,10 @@ export default function Sidebar({ onClose }) {
       <div className="shrink-0 px-3 pt-3 pb-3 border-b border-border-subtle">
         <Link
           href="/dashboard"
-          className="flex items-center gap-2.5 rounded-[9px] p-1.5 -m-1.5 transition-colors hover:bg-surface-2"
+          className="flex items-center gap-2.5 rounded-lg p-1.5 -m-1.5 transition-colors hover:bg-surface-2"
         >
           <span
-            className="relative flex items-center justify-center size-8 shrink-0 rounded-[9px] overflow-hidden border bg-surface-2 p-0.5"
+            className="relative flex items-center justify-center size-8 shrink-0 rounded-lg overflow-hidden border bg-surface-2 p-0.5"
             style={{ borderColor: "var(--color-primary, #E56A4A)" }}
           >
             <LogoMark className="size-full" />
@@ -198,7 +198,7 @@ export default function Sidebar({ onClose }) {
         </Link>
 
         {isApiKeyUser && (
-          <div className="mt-2.5 flex items-center gap-1.5 px-2 py-1 rounded-[6px] bg-brand-500/12 border border-brand-500/25 text-[11px] text-primary font-medium">
+          <div className="mt-2.5 flex items-center gap-1.5 px-2 py-1 rounded-md bg-brand-500/12 border border-brand-500/25 text-[11px] text-primary font-medium">
             <span className="material-symbols-outlined text-[14px] leading-none">key</span>
             <span className="truncate">{authStatus?.displayName || "API Key User"}</span>
           </div>
@@ -245,7 +245,7 @@ export default function Sidebar({ onClose }) {
               <button
                 onClick={() => setMediaOpen((v) => !v)}
                 className={cn(
-                  "relative w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-[8px] transition-colors text-left",
+                  "relative w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg transition-colors text-left",
                   mediaActive
                     ? "bg-brand-500/12 text-text-main font-semibold"
                     : "text-text-muted hover:bg-surface-2 hover:text-text-main"
@@ -261,7 +261,7 @@ export default function Sidebar({ onClose }) {
                   Media Providers
                 </span>
                 {hasMediaNew && (
-                  <span className="text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-[4px] bg-brand-500/15 text-primary shrink-0">
+                  <span className="text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-sm bg-brand-500/15 text-primary shrink-0">
                     Baru
                   </span>
                 )}
@@ -335,7 +335,7 @@ export default function Sidebar({ onClose }) {
           href="https://github.com/johsua092-ui/x-router"
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-2.5 px-2.5 py-[7px] rounded-[8px] text-text-subtle hover:text-text-main hover:bg-surface-2 transition-colors"
+          className="flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-text-subtle hover:text-text-main hover:bg-surface-2 transition-colors"
         >
           <svg className="size-[15px] shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />

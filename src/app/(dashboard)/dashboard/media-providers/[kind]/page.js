@@ -249,7 +249,7 @@ export default function MediaProviderKindPage() {
       )}
 
       {allProviders.length === 0 ? (
-        <div className="text-center py-12 border border-dashed border-border rounded-[6px] text-text-muted text-sm">
+        <div className="text-center py-12 border border-dashed border-border rounded-md text-text-muted text-sm">
           No providers support <strong>{kindConfig.label}</strong> yet.
         </div>
       ) : (
