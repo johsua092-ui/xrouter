@@ -963,7 +963,7 @@ function ProviderCard({
     <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full">
       <div
         className={cn(
-          "relative flex flex-col justify-between h-full min-h-[118px] p-3.5 rounded-[6px] border transition-all duration-200 overflow-hidden",
+          "relative flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-[6px] border transition-all duration-200 overflow-hidden",
           allDisabled
             ? "opacity-60 border-dashed border-border-subtle bg-transparent shadow-none"
             : "bg-surface border-border hover:border-primary/50 hover:bg-surface-2 hover:-translate-y-px shadow-[var(--shadow-elev)]"
@@ -998,7 +998,7 @@ function ProviderCard({
               />
             </div>
             <div className="min-w-0">
-              <h3 className="truncate font-semibold text-sm sm:text-[14.5px] text-text-main">
+              <h3 className="truncate font-semibold text-sm sm:text-[14px] text-text-main">
                 {provider.name}
               </h3>
               <span className="mt-0.5 block truncate text-[11px] font-medium text-text-muted" title={typeLabel}>
@@ -1030,7 +1030,7 @@ function ProviderCard({
         </div>
 
         {/* Bottom row: Status + Arrow */}
-        <div className="mt-2.5 pt-2 border-t border-border-subtle flex items-center justify-between gap-2 text-xs">
+        <div className="mt-2 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             {allDisabled ? (
               <Badge variant="default" size="sm">
