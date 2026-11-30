@@ -996,10 +996,15 @@ function ProviderCard({
             </div>
           </div>
 
-          {/* Toggle */}
+          {/* Toggle. A disabled card already says so in its badge, so on a
+              desktop pointer its switch appears on hover; without a hover
+              (touch, small screens) it stays visible. */}
           {stats.total > 0 && (
             <div
-              className="shrink-0"
+              className={cn(
+                "shrink-0 transition-opacity",
+                allDisabled && "sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100"
+              )}
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
