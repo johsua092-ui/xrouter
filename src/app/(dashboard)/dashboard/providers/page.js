@@ -996,15 +996,12 @@ function ProviderCard({
             </div>
           </div>
 
-          {/* Toggle. A disabled card already says so in its badge, so on a
-              desktop pointer its switch appears on hover; without a hover
-              (touch, small screens) it stays visible. */}
+          {/* Toggle. The card's badge already states whether the provider is
+              on, so a mouse user gets the switch on hover; a touch or keyboard
+              user always gets it, since hiding it there leaves no way back. */}
           {stats.total > 0 && (
             <div
-              className={cn(
-                "shrink-0 transition-opacity",
-                allDisabled && "sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100"
-              )}
+              className="shrink-0 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100"
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
