@@ -1270,7 +1270,9 @@ export default function ProviderDetailPage() {
         {/* Custom models first */}
         {customModelRows.map((model) => {
           const liveModel = suggestedModels.find((s) => s.id === model.id);
-          const isFree = liveModel !== undefined ? liveModel.isFree : false;
+          const isFree = liveModel !== undefined
+            ? liveModel.isFree
+            : (isFreeNoAuth || model.id.toLowerCase().endsWith("-free") || model.id.toLowerCase().includes("free"));
           return (
             <ModelRow
               key={`${model.source}-${model.fullModel}`}
@@ -1307,7 +1309,7 @@ export default function ProviderDetailPage() {
           const liveModel = suggestedModels.find((s) => s.id === model.id);
           const isFree = liveModel !== undefined
             ? liveModel.isFree
-            : (!suggestedModelsError && suggestedModels.length > 0 ? false : model.isFree);
+            : (model.isFree || isFreeNoAuth || model.id.toLowerCase().endsWith("-free"));
           return (
             <ModelRow
               key={model.id}

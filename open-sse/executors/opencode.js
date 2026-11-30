@@ -1,6 +1,5 @@
 import crypto from "crypto";
 import { BaseExecutor } from "./base.js";
-import { FORMATS } from "../translator/formats.js";
 import { PROVIDERS } from "../config/providers.js";
 import { MEMORY_CONFIG } from "../config/runtimeConfig.js";
 import { getThinkingLevels } from "../providers/thinkingLevels.js";
@@ -9,7 +8,6 @@ import { resolveSessionId } from "../utils/sessionManager.js";
 import { isMuseSparkModel } from "../providers/models/helpers.js";
 import { applyFingerprintTools } from "../utils/opencodeFingerprint.js";
 import { opencodeTlsFetch } from "../services/opencodeTlsClient.js";
-import { getOpencodeUa } from "../services/opencodeVersion.js";
 import { ANTHROPIC_API_VERSION } from "../providers/shared.js";
 import {
   normalizeResponsesInput,
@@ -19,21 +17,13 @@ import {
 } from "../translator/formats/responsesApi.js";
 
 // OpenCode v2 UA shape: opencode/<channel>/<version>/<client>. Upstream rejects
-// the v1 "opencode/1.18.x" form with 403 FreeTierError since 2026-10-14. The
-// version comes from OpenCode's own updater (services/opencodeVersion.js) so it
-// never ages out; 2.2.5 is only the cold-start floor.
+// the v1 "opencode/1.18.x" form with 403 FreeTierError since 2026-10-14.
+const OPENCODE_UA = "opencode/latest/2.0.26/cli";
 const OPENCODE_CLIENT = "cli";
 const MAX_SESSION_LENGTH = 256;
 const MAX_TOOL_NAME_LEN = 128;
 const SESSION_HEADER = "x-opencode-session";
 const SESSION_FIELD = "_opencodeSession";
-export function generateRequestId(timestamp = Date.now()) {
-  // Mirrors generateSessionId's shape with the msg_ prefix upstream expects.
-  // A bare crypto.randomUUID() (36 chars, hyphenated) is not the canonical id
-  // format and gets rejected the same way a non-canonical session id does.
-  return `msg_${descendingTimeHex(timestamp, 1)}${unstableRandom()}`;
-}
-
 export const OPENCODE_SESSION_RE = /^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/;
 const BASE62_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -102,34 +92,14 @@ function unstableRandom() {
 // (live probes: counter 0–16 pass, >=100 fail), so the counter must stay real.
 const SESSION_PREFIX_MASK = (1n << 48n) - 1n;
 
-// Burst pacing from opencode-cc: space request starts out by at least 400ms
-// to prevent rapid bursts from immediately triggering Cloudflare 429 rate limiters.
-let opencodeStartGate = Promise.resolve();
-let opencodeLastStartAt = 0;
-const MIN_START_GAP_MS = 400;
-
-function paceOpencodeStart() {
-  const slot = opencodeStartGate.then(async () => {
-    const wait = opencodeLastStartAt + MIN_START_GAP_MS - Date.now();
-    if (wait > 0 && wait <= 1000) {
-      await new Promise((r) => setTimeout(r, wait));
-    }
-    opencodeLastStartAt = Date.now();
-  });
-  opencodeStartGate = slot.catch(() => {});
-  return slot;
-}
-
 function descendingTimeHex(time, counterValue) {
   return (~(BigInt(time) * 0x1000n + BigInt(counterValue)) & SESSION_PREFIX_MASK)
     .toString(16)
     .padStart(12, "0");
 }
 
-// Generates a fresh 40-hex git-commit-shaped project ID (the free tier ledges quota
-// per project ID, so rotating project IDs prevents hitting static account rate limits).
-export function generateRandomProjectId() {
-  return crypto.randomBytes(20).toString("hex");
+export function generateRequestId(timestamp = Date.now()) {
+  return `msg_${descendingTimeHex(timestamp, 1)}${unstableRandom()}`;
 }
 
 export function generateSessionId(timestamp = Date.now()) {
@@ -137,7 +107,7 @@ export function generateSessionId(timestamp = Date.now()) {
     lastTimestamp = timestamp;
     counter = 0;
   }
-  counter = (counter + 1) & 0x0F;
+  counter++;
   return `ses_${descendingTimeHex(timestamp, counter)}${unstableRandom()}`;
 }
 
@@ -213,91 +183,20 @@ const stableSessionCleanup = setInterval(() => {
 }, MEMORY_CONFIG.sessionCleanupIntervalMs);
 if (stableSessionCleanup.unref) stableSessionCleanup.unref();
 
-// Satu sesi kanonik per PERCAKAPAN, bukan per credential. Provider free-lane
-// memakai `Bearer public` tanpa connectionId, jadi identityKey lama jatuh ke
-// satu nilai global ("opencode:default") dan SEMUA percakapan berbagi satu
-// sesi: kuota per-sesi upstream tercampur dan tidak ada isolasi percakapan.
-// Cakupan diturunkan dari awalan percakapan (system + pesan user pertama),
-// sehingga tetap sama saat riwayat bertambah dan berbeda untuk percakapan lain.
-export function conversationScope(body) {
-  try {
-    const arr = Array.isArray(body?.messages)
-      ? body.messages
-      : Array.isArray(body?.input)
-        ? body.input
-        : null;
-    if (!arr || arr.length === 0) return null;
-    const textOf = (msg) => {
-      const c = msg?.content;
-      if (typeof c === "string") return c;
-      if (Array.isArray(c)) return c.map((part) => (typeof part === "string" ? part : part?.text || "")).join("");
-      return "";
-    };
-    // Hanya awalan percakapan (system + pesan user PERTAMA). Jawaban assistant
-    // tidak ikut: begitu ia muncul di riwayat, scope akan berubah dan sesi pindah
-    // di tengah percakapan — justru mematikan cache prefix yang mau dijaga.
-    let system = "";
-    if (typeof body?.system === "string") {
-      system += `${body.system}\n`;
-    } else if (Array.isArray(body?.system)) {
-      system += `${body.system.map((s) => (typeof s === "string" ? s : s?.text || "")).join("")}\n`;
-    }
-
-    let firstUser = "";
-    for (const msg of arr) {
-      const role = msg?.role;
-      if (role === "system" || role === "developer") system += `${textOf(msg)}\n`;
-      else if (role === "user" && !firstUser) {
-        firstUser = textOf(msg);
-        break;
-      }
-    }
-    const seed = [system.slice(0, 4000), firstUser.slice(0, 4000)].join("\u0001").trim();
-    if (!seed.replace(/\u0001/g, "").trim()) return null;
-    return crypto.createHash("sha256").update(seed).digest("hex").slice(0, 24);
-  } catch {
-    return null;
-  }
-}
-
-// Generic chat apps all map to clientTool null; fall back to the raw
-// User-Agent so each downstream app keeps its own session/quota pool.
-function clientIdentity(clientTool, headers) {
-  const named = String(clientTool || "").trim();
-  if (named) return named;
-  const ua = String(headers?.["user-agent"] || headers?.["User-Agent"] || "");
-  return ua ? crypto.createHash("sha256").update(ua).digest("hex").slice(0, 16) : "";
-}
-
-// Include downstream client identity AND conversation scope:
-// - Downstream client isolates different tools/apps sharing one connection
-// - Conversation scope isolates distinct conversations on the same pooled connection
-export function identityKey(credentials, clientToolOrScope = "", scope = null) {
-  const raw = credentials?.rawHeaders || {};
-  let client = "";
-  let conv = scope;
-
-  // Support both (credentials, client, scope) and legacy (credentials, convScope)
-  if (clientToolOrScope && typeof clientToolOrScope === "string" && /^[0-9a-f]{24}$/.test(clientToolOrScope) && scope === null) {
-    conv = clientToolOrScope;
-    client = clientIdentity("", raw) || "generic";
-  } else {
-    client = clientIdentity(clientToolOrScope, raw) || "generic";
-  }
-
-  const suffix = conv ? `:conv:${conv}` : "";
+function identityKey(credentials) {
   const connectionId = credentials?.connectionId || credentials?.id;
-  if (connectionId) return `opencode:conn:${String(connectionId).slice(0, 128)}:${client}${suffix}`;
+  if (connectionId) return `opencode:conn:${String(connectionId).slice(0, 128)}`;
+  const raw = credentials?.rawHeaders || {};
   const auth = raw.authorization || raw.Authorization || raw["x-api-key"] || raw["X-Api-Key"] || "";
   if (auth) {
     const digest = crypto.createHash("sha256").update(String(auth)).digest("hex").slice(0, 32);
-    return `opencode:auth:${digest}:${client}${suffix}`;
+    return `opencode:auth:${digest}`;
   }
-  return `opencode:default:${client}${suffix}`;
+  return "opencode:default";
 }
 
-export function stableSessionId(credentials, clientToolOrScope = "", scope = null) {
-  const key = identityKey(credentials, clientToolOrScope, scope);
+export function stableSessionId(credentials) {
+  const key = identityKey(credentials);
   const existing = stableOpencodeSessions.get(key);
   if (existing) {
     existing.lastUsed = Date.now();
@@ -378,15 +277,10 @@ function isMessagesModel(model) {
   return MESSAGES_MODELS.has(baseModelId(model));
 }
 
-export function resolveOpencodeSession(body, credentials, providerSessionId, clientTool) {
+function resolveOpencodeSession(body, credentials, providerSessionId, clientTool) {
   const headers = credentials?.rawHeaders || {};
   const native = nativeSession(headers);
   if (native) return native;
-
-  // Generic chat apps all map to clientTool null; fall back to the raw
-  // User-Agent so each downstream app keeps its own session/quota pool.
-  const client = clientIdentity(clientTool, headers);
-  const convScope = conversationScope(body);
 
   let incoming = null;
   for (const [key, value] of Object.entries(headers)) {
@@ -397,10 +291,7 @@ export function resolveOpencodeSession(body, credentials, providerSessionId, cli
   }
 
   const hinted = incoming || normalizeSession(providerSessionId);
-  if (hinted) {
-    const effectiveHint = convScope ? `${hinted}:conv:${convScope}` : hinted;
-    return translateSessionId(effectiveHint, client);
-  }
+  if (hinted) return translateSessionId(hinted, clientTool);
 
   if (credentials?.connectionId || bodyHasSessionHints(body)) {
     let viaManager = null;
@@ -414,13 +305,10 @@ export function resolveOpencodeSession(body, credentials, providerSessionId, cli
     } catch {
       viaManager = null;
     }
-    if (viaManager) {
-      const effectiveManager = convScope ? `${viaManager}:conv:${convScope}` : viaManager;
-      return translateSessionId(effectiveManager, client);
-    }
+    if (viaManager) return translateSessionId(viaManager, clientTool);
   }
 
-  return stableSessionId(credentials, client, convScope);
+  return stableSessionId(credentials);
 }
 
 function normalizeResponsesTools(body) {
@@ -516,11 +404,7 @@ function normalizeOpencodeReasoning(model, body) {
 // the upstream pick its own default, which is what adaptive means; same rationale
 // as the Responses path above, which rejects "unknown variant `auto`".
 function dropAdaptiveReasoningEffort(body) {
-  if (!body || typeof body !== "object") return;
-  if (body.reasoning_effort === "auto") delete body.reasoning_effort;
-  if (body.reasoning_effort === "xhigh" || body.reasoning_effort === "max") {
-    body.reasoning_effort = "high";
-  }
+  if (body?.reasoning_effort === "auto") delete body.reasoning_effort;
 }
 
 export class OpenCodeExecutor extends BaseExecutor {
@@ -544,7 +428,7 @@ export class OpenCodeExecutor extends BaseExecutor {
     // always stream upstream and let the handler layer aggregate for non-stream clients.
     if (body && typeof body === "object") body.stream = true;
     if (isResponsesModel(model || body?.model) && body && typeof body === "object") {
-      // ponytail: chỉ model đã xác nhận auto-only; mở allowlist khi có bằng chứng.
+      // ponytail: only models confirmed auto-only; widen the allowlist when evidence appears.
       if ("tool_choice" in body && body.tool_choice !== "auto"
         && this.config.quirks?.forceAutoToolChoiceModels?.includes(baseModelId(model))) {
         body.tool_choice = "auto";
@@ -579,59 +463,21 @@ export class OpenCodeExecutor extends BaseExecutor {
   }
 
   // The free gate keys on the TLS ClientHello, so a native Node fetch is refused
-  // no matter how faithful the body is. Route through the impersonating client.
-  // proxyAwareFetch forwards `directFetch` even when a proxy is set so the
-  // same TLS fingerprint rides the pool (wreq-js `proxy` option). Fail-open:
-  // without wreq-js the request still goes out on native fetch instead of
-  // erroring here.
+  // no matter how faithful the body is. Route through the impersonating client
+  // and keep proxy handling on the existing path (proxyAwareFetch delegates to
+  // `directFetch` when no proxy is configured, and passes the resolved proxy
+  // URL through when one is). Fail-open: without wreq-js the request still goes
+  // out on native fetch instead of erroring here.
   async execute(args) {
-    const { model, body, credentials, signal, proxyOptions } = args;
-    const apiKey = credentials?.apiKey || credentials?.accessToken || credentials?.providerSpecificData?.apiKey;
-    const isPublicAuth = !apiKey || apiKey === "public" || apiKey === "Bearer public";
-    const hasExplicitApiKey = !isPublicAuth;
-    const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-    const proxyUrl = (proxyOptions?.connectionProxyEnabled && proxyOptions?.connectionProxyUrl)
-      ? proxyOptions.connectionProxyUrl
-      : (credentials?.providerSpecificData?.connectionProxyEnabled && credentials?.providerSpecificData?.connectionProxyUrl)
-        ? credentials.providerSpecificData.connectionProxyUrl
-        : "";
-    const proxyNoProxy = proxyOptions?.connectionNoProxy
-      || credentials?.providerSpecificData?.connectionNoProxy
-      || "";
-
-    const timeStr = new Date().toLocaleTimeString("en-GB");
-    console.log(`[${timeStr}] [DIRECT] OPENCODE | ${model}`);
-
-    const preparedCredentials = this.prepareRequestCredentials(args);
-    const effectiveProxyOptions = proxyOptions || (credentials?.providerSpecificData?.connectionProxyEnabled && credentials?.providerSpecificData?.connectionProxyUrl
-      ? {
-          connectionProxyEnabled: true,
-          connectionProxyUrl: credentials.providerSpecificData.connectionProxyUrl,
-          connectionNoProxy: credentials.providerSpecificData.connectionNoProxy || "",
-        }
-      : null);
-
-    const run = () => super.execute({
-      ...args,
-      proxyOptions: effectiveProxyOptions,
-      credentials: preparedCredentials,
-      directFetch: async (url, options, extra) => {
-        await paceOpencodeStart();
-        return opencodeTlsFetch(url, {
-          method: options.method,
-          headers: options.headers,
-          body: options.body,
-        }, {
-          signal: options.signal,
-          // BaseExecutor forwards its `proxyOptions` (null when no proxy is
-          // configured) as the third argument, so a parameter default never
-          // fires here. Normalise before reading.
-          proxy: extra?.proxyUrl || options.proxyUrl || proxyUrl,
-          timeoutMs: args.stream ? 0 : undefined,
-        });
-      },
-      directFetchProxy: true,
-    });
+    const credentials = this.prepareRequestCredentials(args);
+    const directFetch = (url, options, proxyUrl) => opencodeTlsFetch(url, {
+      method: options.method,
+      headers: options.headers,
+      body: options.body,
+    }, { signal: options.signal, proxyUrl });
+    // wreq-js tunnels the proxy itself; adapters that cannot must stay on undici.
+    directFetch.proxyCapable = true;
+    const run = () => super.execute({ ...args, credentials, directFetch });
 
     // The free lane sheds load with 429 "The inference service is overloaded.
     // Please try again later." even after the request passes the TLS gate, and
@@ -668,9 +514,9 @@ export class OpenCodeExecutor extends BaseExecutor {
   // answers every free request with 403 FreeTierError.
   buildUrl(model) {
     const base = this.config.baseUrl;
-    if (isResponsesModel(model)) return `${base}/inference/openai/v1/responses`;
-    if (isMessagesModel(model)) return `${base}/inference/openai/v1/messages`;
-    return `${base}/inference/openai/v1/chat/completions`;
+    if (isResponsesModel(model)) return `${base}/inference/v1/responses`;
+    if (isMessagesModel(model)) return `${base}/inference/v1/messages`;
+    return `${base}/inference/v1/chat/completions`;
   }
 
   buildHeaders(credentials, stream = true, url = "") {
@@ -683,57 +529,21 @@ export class OpenCodeExecutor extends BaseExecutor {
 
     const session = credentials?.[SESSION_FIELD] || this.prepareRequestCredentials({ credentials })[SESSION_FIELD];
 
-    const traceId = crypto.randomBytes(16).toString("hex");
-    const spanId = crypto.randomBytes(8).toString("hex");
-    const parentSpanId = crypto.randomBytes(8).toString("hex");
-
-    // Mirrors the v2 CLI / Magpie specification. Upstream needs x-opencode-session-id next to
+    // Mirrors the v2 CLI. Upstream needs x-opencode-session-id next to
     // x-opencode-session, and rejects any x-opencode-request (v1 only) with 403.
     const headers = {
       "Content-Type": "application/json",
       "Authorization": "Bearer public",
-      "User-Agent": isOpencodeDownstream ? downstreamUa : getOpencodeUa(),
-      "b3": `${traceId}-${spanId}-1-${parentSpanId}`,
-      "traceparent": `00-${traceId}-${spanId}-01`,
+      "User-Agent": isOpencodeDownstream ? downstreamUa : OPENCODE_UA,
       "x-opencode-client": lower["x-opencode-client"] || OPENCODE_CLIENT,
       "x-opencode-session": session,
       "x-opencode-session-id": session,
       "x-session-affinity": session,
       "x-session-id": session,
-      "x-opencode-project": lower["x-opencode-project"] || generateRandomProjectId(),
+      "x-opencode-project": lower["x-opencode-project"] || "global",
       "Accept": stream ? "text/event-stream" : "*/*",
     };
     if (url.endsWith("/messages")) headers["anthropic-version"] = ANTHROPIC_API_VERSION;
     return headers;
-  }
-
-  // Parse OpenCode FreeUsageLimitError / rate-limiting headers to extract resetsAtMs
-  parseError(response, bodyText) {
-    if (response.status === 429 && bodyText) {
-      try {
-        const json = JSON.parse(bodyText);
-        const err = json?.error;
-        const now = Date.now();
-        let resetsAtMs = null;
-        if (typeof err?.resets_at === "number" && err.resets_at > 0) {
-          const ms = err.resets_at * 1000;
-          if (ms > now) resetsAtMs = ms;
-        }
-        if (!resetsAtMs && typeof err?.resets_in_seconds === "number" && err.resets_in_seconds > 0) {
-          resetsAtMs = now + err.resets_in_seconds * 1000;
-        }
-        const retryHeader = response.headers?.get?.("retry-after");
-        if (!resetsAtMs && retryHeader) {
-          const sec = Number.parseInt(retryHeader, 10);
-          if (Number.isFinite(sec) && sec > 0) {
-            resetsAtMs = now + sec * 1000;
-          }
-        }
-        if (resetsAtMs) {
-          return { status: 429, message: err?.message || bodyText, resetsAtMs };
-        }
-      } catch {}
-    }
-    return super.parseError(response, bodyText);
   }
 }
