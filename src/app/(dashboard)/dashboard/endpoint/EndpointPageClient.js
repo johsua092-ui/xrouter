@@ -1249,10 +1249,7 @@ console.log(res.choices[0].message.content);`;
   return (
     <div className="flex flex-col gap-5 pb-16 lg:pb-8">
       {/* 1. Master Gateway Console Card */}
-      <div className="relative rounded-[6px] border border-border bg-surface p-4 sm:p-5 shadow-[var(--shadow-elev)] overflow-hidden">
-        {/* Accent top stripe */}
-        <span className="absolute top-0 inset-x-0 h-[2px] bg-brand-500" aria-hidden="true" />
-
+      <div className="rounded-[6px] border border-border bg-surface p-4 sm:p-5 shadow-[var(--shadow-elev)] overflow-hidden">
         {/* Header */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2 flex-wrap">

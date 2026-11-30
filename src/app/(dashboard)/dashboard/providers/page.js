@@ -963,17 +963,6 @@ function ProviderCard({
             : "border-border hover:border-primary/50 hover:bg-surface-2 hover:-translate-y-px shadow-[var(--shadow-elev)]"
         )}
       >
-        {/* Top hairline accent in theme primary color when connected */}
-        <span
-          className={cn(
-            "absolute top-0 inset-x-0 h-[2px] transition-colors",
-            connected > 0
-              ? "bg-primary shadow-[0_0_8px_rgba(var(--color-primary-rgb,229,106,74),0.6)]"
-              : "bg-transparent group-hover:bg-border"
-          )}
-          aria-hidden="true"
-        />
-
         {/* Top row: Icon + Name + Protocol + Toggle */}
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0">
