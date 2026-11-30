@@ -998,7 +998,7 @@ function ProviderCard({
               />
             </div>
             <div className="min-w-0">
-              <h3 className="truncate font-semibold text-sm sm:text-[14.5px] text-text-main group-hover:text-primary transition-colors">
+              <h3 className="truncate font-semibold text-sm sm:text-[14.5px] text-text-main">
                 {provider.name}
               </h3>
               <span className="mt-0.5 block truncate text-[11px] font-medium text-text-muted" title={typeLabel}>
