@@ -124,6 +124,9 @@ const nextConfig = {
   poweredByHeader: false,
   distDir: process.env.NEXT_DIST_DIR || ".next",
   output: "standalone",
+  // The default bottom-left position lands on the dashboard sidebar's footer
+  // controls, where the dev overlay swallows their clicks.
+  devIndicators: { position: "bottom-right" },
   // Dev-only: dashboard is opened via 127.0.0.1 and the HMR websocket to
   // /_next/hmr is otherwise rejected as a cross-origin dev resource.
   allowedDevOrigins: ["127.0.0.1", "localhost"],
