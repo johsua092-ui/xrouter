@@ -1,4 +1,64 @@
+# v0.1.1 (2026-11-30)
+
+### Changed — OpenCode Free: align provider registry & backend executor with 9router decolua and preserve dynamic green FREE badges
+
+- Symptom: `/dashboard/providers/opencode` rendered connection configuration instead of the expected `<NoAuthProxyCard />`, and test requests returned 429/502 errors due to mismatched `/inference/openai/v1` URL paths and registry deviations.
+- Fix:
+  - `open-sse/providers/registry/opencode.js`: restored 9router Decolua upstream configuration (`category: "free"`, `noAuth: true`, desktop client headers, reasoning injection, and `https://opencode.ai/zen/v1/models` catalog fetcher).
+  - `open-sse/executors/opencode.js`: aligned executor with canonical `/inference/v1/` routes (`responses`, `messages`, `chat/completions`) and exported version/request helper functions.
+  - `src/app/(dashboard)/dashboard/providers/[id]/page.js`: enhanced `isFree` fallback so `-free` models (e.g. `oc/beam-free`) and `isFreeNoAuth` providers reliably display the green `FREE` badge in `ModelRow.js`.
+- Verified by: Turbopack production build (`npx next build`), standalone asset sync, clean server daemon startup, and live API ping.
+
+# v0.1.1 (2026-11-29)
+
+### Fixed — Deploy: smoke-test chat path before marking deploy done (#47)
+
+- Symptom: a build can pass with exit code 0 yet serve HTTP 500 at runtime if an unexported or renamed reference slipped through (e.g. `ReferenceError: callerFingerprint is not defined`).
+- Fix: `scripts/safe-deploy.sh` sends a live completion request to `http://127.0.0.1:20128/api/v1/chat/completions` using `XR_SMOKE_KEY_FILE` post-restart; non-200 responses abort the deployment immediately and print the rollback command.
+
+### Fixed — FreePI: multi-thread caller sticky identification & persistent pinning (#46)
+
+- Symptom: single-account stickiness caused concurrent caller sessions sharing an API key to collide, and rewritten keys were not saved into the affinity database.
+- Fix: `open-sse/services/callerSticky.js` tracks up to 4 concurrent threads per API key by hashing the last message served; automatically writes persistent DB pins upon thread detection; exports `callerFingerprint` cleanly.
+- Verified by: 12 unit tests covering thread matching, compaction with single thread, multi-thread isolation, array messages, and fingerprint stability.
+
+### Fixed — Deploy: resolve nvm and npm in non-login shells (#45)
+
+- Symptom: background nohup or non-interactive deployment invocations failed with `npm: command not found` due to missing NVM binary paths in `PATH`.
+- Fix: `scripts/safe-deploy.sh` explicitly resolves and sources NVM environment paths and local Node/npm binaries.
+
+### Fixed — FreePI: keep rewritten thread on serving account across compaction (#44)
+
+- Symptom: conversation compaction (e.g. Codex replacing initial user turn with summary and re-rendering prelude blocks) altered `deriveConversationKey`, causing pin misses and least-loaded reassignment to another account, triggering 403 policy errors.
+- Fix: excluded system instructions and synthetic prelude blocks (`<environment_context>`, `<user_instructions>`, etc.) from conversation key generation; added memory cache fallback remembering the last serving account per caller API key.
+- Verified by: multi-turn live testing with summarized history and mutated environment blocks answering 200 in 2.16s.
+
+### Changed — Deploy: build into staging dist (.next-new) to eliminate build-window 500s (#42)
+
+- Symptom: `next build` writing directly into `.next` during active server execution caused transient `500 InvariantError: The client reference manifest for route "/dashboard/console-log" does not exist` during the 2-minute build window.
+- Fix: `scripts/safe-deploy.sh` compiles into `.next-new` (staging dist via `NEXT_DIST_DIR`), verifies `BUILD_ID` and standalone directory, then atomically swaps directories before daemon restart.
+
+### Fixed — FreePI: unblock peek on reasoning content and add 15s inactivity timeout (#43)
+
+- Symptom: peek stalled on reasoning-first models (e.g. `particle`) until 8 KB of reasoning buffered (1.29s TTFB); `reader.read()` had no timeout and could hang indefinitely on a silent upstream.
+- Fix: `open-sse/executors/freepi.js` peek unblocks immediately on any non-empty delta (including `reasoning_content`, dropping TTFB to 0.79s); armed stream peek with a 15-second inactivity timeout.
+
 # v0.1.1 (2026-11-28)
+
+### Fixed — JetBrains: accept null message content and strip unsupported parameters
+
+- Symptom: coding agents pointed at `jetbrains/gpt-6-luna` failed with `[400]: Invalid value for 'content': expected a string, got null` when sending `assistant.content: null` or tool messages with `content: null`. OpenCode additionally failed on unsupported sampling parameters (`top_p`, `temperature 0.2`, `stop`).
+- Fix: `open-sse/executors/jetbrains.js` coerces all message `content` to strings (`null`/`undefined` → `""`), rebuilds array parts, and strips unsupported parameters (`top_p`, `stop`, `logprobs`, `top_logprobs`, `modalities`, `audio`, invalid `temperature`, `metadata`, `parallel_tool_calls` without tools).
+- Verified by: live probes on `jb/gpt-6-luna` returning 200 on null-content tool round-trips, streaming, and full tool loops.
+
+### Fixed — FreePI: intercept in-stream policy refusal ("This conversation belongs to another free-pi account") in 200 responses (#40)
+
+- Symptom: upstream returned account mismatch policy warnings inside HTTP 200 text responses; streaming clients rendered this as the assistant reply every turn while the gateway counted it as success, bypassing account fallback.
+- Fix: `open-sse/executors/freepi.js` peeks initial stream chunks (bounded at 8 KB) and synthesizes a FreePI 403 error on detection, triggering gateway account retry with zero cooldown and no account lock.
+
+### Feature — FreePI: upstream catalog synchronization (three new models) (#39)
+
+- Feature: added `deepseek-v4.1-flash-abliterated`, `inkling-2-mini`, and `ultra-ultra-fast-credits` to `open-sse/providers/registry/freepi.js` matching upstream `api.freepi.ai/client-version`.
 
 ### Feature — JetBrains AI (Grazie) provider & `gpt-6-luna` (1.05M Context)
 

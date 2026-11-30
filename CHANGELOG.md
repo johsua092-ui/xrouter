@@ -1,4 +1,86 @@
+# v0.1.1 (2026-11-30)
+
+### Refactor — OpenCode Free: Align Provider Registry & Backend Executor with 9router Decolua & Preserve Dynamic Green FREE Badges
+
+- **Symptom** — navigating to `/dashboard/providers/opencode` rendered an empty connection state instead of the no-auth proxy card, and test requests suffered from 429/502 errors due to non-canonical `/inference/openai/v1` endpoint paths and unmetered model deviations in the local registry.
+- **Root cause** — root-level `category: "free"` and `noAuth: true` had been omitted from the provider registry in XRouter, causing `FREE_PROVIDERS["opencode"]` to evaluate to undefined; the backend executor had deviated from the official Zen v1 API endpoints; and the live model catalog had lost its upstream `https://opencode.ai/zen/v1/models` alignment.
+- **Fix** —
+  - `open-sse/providers/registry/opencode.js`: restored 9router Decolua upstream baseline (`category: "free"`, `noAuth: true`, `x-opencode-client: "desktop"`, `reasoningInject: { scope: "all" }`, and `modelsFetcher: https://opencode.ai/zen/v1/models`).
+  - `open-sse/executors/opencode.js`: reverted backend executor to canonical `/inference/v1/` routing (`responses`, `messages`, `chat/completions`) with clean session management and exported helper utilities (`hasValidOpencodeVersion`, `generateRequestId`, `translateSessionId`, `generateSessionId`).
+  - `src/app/(dashboard)/dashboard/providers/[id]/page.js`: enhanced dynamic `isFree` badge calculation so custom models ending with `-free` (e.g. `oc/beam-free`) and models on `isFreeNoAuth` providers reliably trigger the green `FREE` badge on `ModelRow.js`.
+- **Verified by** — Next.js Turbopack production build (`cmd.exe /c npx next build`), standalone asset synchronization (`node scripts/copy-standalone-assets.mjs`), clean daemon launch, and live HTTP API verification.
+
+# v0.1.1 (2026-11-29)
+
+### Bug Fix — Deploy: Post-Deploy Chat Path Smoke Test and Failure Rollback Guard (#47)
+
+- **Symptom** — a build could succeed cleanly with exit code 0 yet fail at runtime if a renamed or unexported reference slipped through (e.g., `ReferenceError: callerFingerprint is not defined`, serving HTTP 500 on every completion request until manual rollback).
+- **Root cause** — compilation checks did not exercise the live runtime HTTP request path post-restart.
+- **Fix** — `scripts/safe-deploy.sh`:
+  - Added an automated post-restart smoke test using `XR_SMOKE_KEY_FILE` (default `/root/.hermes/cache/scratch/freepi_key`).
+  - Sends a live completion request to `http://127.0.0.1:20128/api/v1/chat/completions`.
+  - If the response is not HTTP 200, the deploy script immediately aborts loudly and prints the rollback command.
+- **Verified by** — live deployment verification and simulated non-200 failure rollback triggers.
+
+### Bug Fix — FreePI: Multi-Thread Caller Sticky Identification & Persistent Pinning (#46)
+
+- **Symptom** — the initial fallback sticky mechanism remembered only a single account per caller API key, causing concurrent sessions (e.g. two Codex windows sharing an API key) to fight over the same account. Furthermore, rewritten keys were not persisted, forcing every compaction turn to re-evaluate.
+- **Root cause** — 1-to-1 key-to-account mapping without session hash differentiation and absence of persistent DB pins for rewritten keys.
+- **Fix** — `open-sse/services/callerSticky.js` & `src/sse/services/auth.js`:
+  - Created dedicated `callerSticky` module tracking up to 4 concurrent threads per caller API key, identified by the hash of the last served message.
+  - Only reuses an account if message hashes match or if the caller has exactly one active thread.
+  - Automatically writes the database affinity pin for rewritten keys upon resolution, ensuring thread stickiness survives server restarts.
+  - Exported `callerFingerprint` from `callerSticky.js` to eliminate runtime reference errors.
+- **Verified by** — 12 unit tests covering thread matching, compaction with single thread, multi-thread isolation, array-style message history, and fingerprint stability.
+
+### Bug Fix — Deploy: NVM & Local NPM Resolution Under Non-Login Shells (#45)
+
+- **Symptom** — running deployments via background nohup or non-interactive shells failed with `./scripts/safe-deploy.sh: line 13: npm: command not found` before modifying any files.
+- **Root cause** — non-login shells did not source user profile files, leaving NVM binary paths absent from `PATH`.
+- **Fix** — `scripts/safe-deploy.sh`: explicitly resolves and sources NVM environment paths and local Node/npm binaries.
+- **Verified by** — headless deployment script execution in non-login environments.
+
+### Bug Fix — FreePI: Thread Retention Across Client Compaction and Rewrite (#44)
+
+- **Symptom** — when client agents (e.g. Codex) compact long conversations, the initial user message is replaced by a summary and synthetic environment blocks are re-rendered. As a result, `deriveConversationKey` generated a completely new key, missing the existing affinity pin and falling through to least-loaded routing onto a different account, triggering the upstream 403/200 policy violation.
+- **Root cause** — key derivation included unstable prelude blocks and system instructions that mutated across compaction turns.
+- **Fix** —
+  - `open-sse/services/conversationAffinity.js`: excluded system prompts and synthetic environment prelude blocks (`<environment_context>`, `<user_instructions>`, `<permissions>`, `<repo_state>`) from conversation key hashing.
+  - Retained fallback account stickiness by remembering the last-serving account ID for active API keys to absorb compaction pin misses.
+- **Verified by** — multi-turn live testing with mutated system prompt and summarized history maintaining account continuity (`8d81ada0`) with 200 OK responses in 2.16s.
+
+### Chore — Deploy: Zero-Downtime Staging Dist Build (`.next-new`) (#42)
+
+- **Symptom** — during production builds, Next.js wrote directly into `.next` while the server was actively serving traffic, resulting in transient `500 InvariantError: The client reference manifest for route "/dashboard/console-log" does not exist` errors during the 2-minute build window.
+- **Root cause** — in-place Turbopack compilation overwriting active runtime manifests.
+- **Fix** — `scripts/safe-deploy.sh`: compiles into `.next-new` (staging dist via `NEXT_DIST_DIR`), validates `BUILD_ID` and standalone directory integrity, then atomically swaps `.next-new` into `.next` before daemon restart.
+- **Verified by** — zero InvariantErrors observed during build cycles and successful atomic rollback capability.
+
+### Bug Fix — FreePI: Reasoning-Aware Stream Peek & Upstream Inactivity Timeout Guard (#43)
+
+- **Symptom** — the stream peek mechanism stalled on reasoning-first models (like `particle`), waiting for text content until up to 8 KB of reasoning tokens buffered (increasing TTFB to 1.29s). Furthermore, `reader.read()` lacked a timeout, causing requests to hang indefinitely if upstream sent initial HTTP headers and then stopped sending data.
+- **Root cause** — peek condition only checked text delta instead of any delta, and absence of an initial socket read deadline.
+- **Fix** — `open-sse/executors/freepi.js`:
+  - Updated peek to immediately unblock on any non-empty delta (including `reasoning_content`), dropping TTFB from 1.29s to 0.79s.
+  - Armed the stream peek read with a 15-second timeout, falling back gracefully to the replay pump if upstream stalls.
+- **Verified by** — TTFB latency benchmarks and stream reader timeout unit assertions.
+
 # v0.1.1 (2026-11-28)
+
+### Bug Fix — FreePI: Intercept In-Stream Policy Refusal ("This conversation belongs to another free-pi account") in 200 Responses (#40)
+
+- **Symptom** — when a conversation belonged to another account, upstream did not only return HTTP 403; it also returned HTTP 200 with the policy warning (`"This conversation belongs to another free-pi account. Sharing or rotating accounts isn't allowed..."`) as plain assistant reply text. Streaming clients rendered this as model output and repeated it every turn, while the gateway treated it as a successful turn (`status: 200`, usage `ok`), bypassing the account fallback path.
+- **Root cause** — upstream returned policy rejections as a 200 OK stream payload instead of an HTTP-level error status code.
+- **Fix** — `open-sse/executors/freepi.js`:
+  - Implemented an initial stream peek (bounded at 8 KB, stopping as soon as non-policy content arrives).
+  - If the account mismatch sentence is detected, intercepts the stream and synthesizes the standard FreePI 403 error recognized by the gateway fallback mechanism (`retryOther: true`, no cooldown, no account lock).
+- **Verified by** — unit tests verifying detection logic, byte-exact replay of valid streams, and propagation into the retry pipeline.
+
+### Feature — FreePI: Upstream Catalog Synchronization (Three New Models) (#39)
+
+- **Overview** — synchronized the static registry with `https://api.freepi.ai/client-version` which introduced three new models.
+- **Details** — added `deepseek-v4.1-flash-abliterated`, `inkling-2-mini`, and `ultra-ultra-fast-credits` to `open-sse/providers/registry/freepi.js`, allowing requests for these models to route through the gateway instead of being rejected pre-flight.
+- **Verified by** — provider registry validation and catalog tests.
 
 ### Bug Fix — JetBrains Executor: `content: null` Round-Trips and Unsupported-Parameter 400s
 
