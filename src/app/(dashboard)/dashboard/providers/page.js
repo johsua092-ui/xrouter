@@ -957,7 +957,7 @@ function ProviderCard({
     <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full">
       <div
         className={cn(
-          "relative flex flex-col justify-between h-full min-h-[135px] p-4 rounded-[6px] border transition-all duration-200 overflow-hidden",
+          "relative flex flex-col justify-between h-full min-h-[118px] p-3.5 rounded-[6px] border transition-all duration-200 overflow-hidden",
           allDisabled
             ? "opacity-60 border-dashed border-border-subtle bg-transparent shadow-none"
             : "bg-surface border-border hover:border-primary/50 hover:bg-surface-2 hover:-translate-y-px shadow-[var(--shadow-elev)]"
@@ -967,7 +967,7 @@ function ProviderCard({
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="size-11 sm:size-12 shrink-0 rounded-[6px] border bg-surface-2 dark:bg-[#1a1a20] flex items-center justify-center p-1.5 transition-all duration-200 group-hover:scale-105 shadow-xs"
+              className="size-9 sm:size-10 shrink-0 rounded-[6px] border bg-surface-2 dark:bg-[#1a1a20] flex items-center justify-center p-1.5 transition-all duration-200 group-hover:scale-105 shadow-xs"
               style={{
                 borderColor: (isCompatible || isAnthropicCompatible)
                   ? "var(--color-primary, #E56A4A)"
@@ -990,7 +990,7 @@ function ProviderCard({
               <h3 className="truncate font-semibold text-sm sm:text-[14.5px] text-text-main group-hover:text-primary transition-colors">
                 {provider.name}
               </h3>
-              <span className="mt-1 block truncate text-[11px] font-medium text-text-muted" title={typeLabel}>
+              <span className="mt-0.5 block truncate text-[11px] font-medium text-text-muted" title={typeLabel}>
                 {typeLabel}
               </span>
             </div>
@@ -1017,7 +1017,7 @@ function ProviderCard({
         </div>
 
         {/* Bottom row: Status + Arrow */}
-        <div className="mt-3.5 pt-2.5 border-t border-border-subtle flex items-center justify-between gap-2 text-xs">
+        <div className="mt-2.5 pt-2 border-t border-border-subtle flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             {allDisabled ? (
               <Badge variant="default" size="sm">
