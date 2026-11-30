@@ -1038,9 +1038,6 @@ function ProviderCard({
             )}
           </div>
 
-          <span className="material-symbols-outlined text-[15px] text-text-muted opacity-40 group-hover:opacity-100 group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0">
-            arrow_forward
-          </span>
         </div>
       </div>
     </Link>
