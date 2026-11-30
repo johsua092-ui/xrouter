@@ -928,6 +928,12 @@ function ProviderCard({
       providerId.startsWith("moonshot-") ||
       /moonshot|kimi/i.test(provider.name || ""));
 
+  // Custom compatible tiles draw their logo in the theme accent. A disabled one
+  // goes neutral so the grid does not read as switched on; built-in brands keep
+  // their own colour whether or not they are enabled.
+  const isCustomCompatible = isCompatible || isAnthropicCompatible;
+  const mutedAccent = allDisabled && isCustomCompatible;
+
   const getIconPath = () => {
     const customLogo = getCustomLogo(provider);
     if (customLogo) return customLogo;
@@ -969,12 +975,16 @@ function ProviderCard({
             <div
               className="size-9 sm:size-10 shrink-0 rounded-[6px] border bg-surface-2 dark:bg-[#1a1a20] flex items-center justify-center p-1.5 transition-all duration-200 group-hover:scale-105 shadow-xs"
               style={{
-                borderColor: (isCompatible || isAnthropicCompatible)
-                  ? "var(--color-primary, #E56A4A)"
-                  : provider.color ? `${provider.color}55` : undefined,
-                boxShadow: (isCompatible || isAnthropicCompatible)
-                  ? "0 0 14px color-mix(in srgb, var(--color-primary, #E56A4A) 25%, transparent)"
-                  : provider.color ? `0 0 14px ${provider.color}25` : undefined,
+                borderColor: mutedAccent
+                  ? "var(--color-border, #e5e7eb)"
+                  : (isCompatible || isAnthropicCompatible)
+                    ? "var(--color-primary, #E56A4A)"
+                    : provider.color ? `${provider.color}55` : undefined,
+                boxShadow: mutedAccent
+                  ? undefined
+                  : (isCompatible || isAnthropicCompatible)
+                    ? "0 0 14px color-mix(in srgb, var(--color-primary, #E56A4A) 25%, transparent)"
+                    : provider.color ? `0 0 14px ${provider.color}25` : undefined,
               }}
             >
               <ProviderIcon
@@ -984,6 +994,7 @@ function ProviderCard({
                 className="object-contain max-w-[32px] max-h-[32px] drop-shadow-sm"
                 fallbackText={provider.textIcon || provider.id.slice(0, 2).toUpperCase()}
                 fallbackColor={provider.color}
+                accent={mutedAccent ? "var(--color-text-muted, #6B7280)" : undefined}
               />
             </div>
             <div className="min-w-0">

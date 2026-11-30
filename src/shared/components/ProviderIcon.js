@@ -30,19 +30,20 @@ export default function ProviderIcon({
   className = "",
   fallbackText = "?",
   fallbackColor,
+  accent,
 }) {
   const effectiveSrc = resolveSrc(src, providerId);
   const [errored, setErrored] = useState(false);
 
   // If this is a custom compatible provider, render the native theme-reactive vector
   if (/custom-openai/i.test(effectiveSrc)) {
-    return <CustomCompatibleIcon variant="openai" size={size} className={className} />;
+    return <CustomCompatibleIcon variant="openai" size={size} className={className} accent={accent} />;
   }
   if (/custom-anthropic/i.test(effectiveSrc)) {
-    return <CustomCompatibleIcon variant="anthropic" size={size} className={className} />;
+    return <CustomCompatibleIcon variant="anthropic" size={size} className={className} accent={accent} />;
   }
   if (/custom-moonshot/i.test(effectiveSrc)) {
-    return <CustomCompatibleIcon variant="moonshot" size={size} className={className} />;
+    return <CustomCompatibleIcon variant="moonshot" size={size} className={className} accent={accent} />;
   }
 
   if (!effectiveSrc || errored) {
@@ -92,4 +93,5 @@ ProviderIcon.propTypes = {
   className: PropTypes.string,
   fallbackText: PropTypes.string,
   fallbackColor: PropTypes.string,
+  accent: PropTypes.string,
 };
