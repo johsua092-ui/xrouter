@@ -957,7 +957,7 @@ function ProviderCard({
     <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full">
       <div
         className={cn(
-          "relative flex flex-col justify-between h-full p-4 rounded-[6px] border transition-all duration-200 overflow-hidden",
+          "relative flex flex-col justify-between h-full min-h-[135px] p-4 rounded-[6px] border transition-all duration-200 overflow-hidden",
           allDisabled
             ? "opacity-60 border-dashed border-border-subtle bg-transparent shadow-none"
             : "bg-surface border-border hover:border-primary/50 hover:bg-surface-2 hover:-translate-y-px shadow-[var(--shadow-elev)]"
