@@ -47,7 +47,9 @@ export default function Badge({
     >
       {dot && <span className={cn("size-1.5 rounded-full shrink-0", dotColors[variant])} />}
       {icon && <span className="material-symbols-outlined text-[13px] leading-none">{icon}</span>}
-      {children}
+      {/* The bare text node was laid out as an anonymous flex item and its ink
+          sat 1px above the dot's centre; wrapping it gives it its own box. */}
+      <span>{children}</span>
     </span>
   );
 }
