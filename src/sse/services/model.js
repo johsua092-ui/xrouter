@@ -2,20 +2,7 @@
 import { getModelAliases, getComboByName, getProviderNodes } from "@/lib/localDb";
 import { getProviderConnections } from "@/lib/db/repos/connectionsRepo";
 import { parseModel as parseModelCore, resolveModelAliasFromMap, getModelInfoCore } from "open-sse/services/model.js";
-import REGISTRY from "open-sse/providers/registry/index.js";
-
-// Local provider alias overrides (HMR-friendly, applied on top of open-sse map)
-const LOCAL_PROVIDER_ALIASES = {
-  xmtp: "xiaomi-tokenplan",
-  "xiaomi-tokenplan": "xiaomi-tokenplan",
-};
-
-const RESERVED_PROVIDER_PREFIXES = new Set(Object.keys(LOCAL_PROVIDER_ALIASES));
-for (const entry of REGISTRY) {
-  RESERVED_PROVIDER_PREFIXES.add(entry.id);
-  if (entry.alias) RESERVED_PROVIDER_PREFIXES.add(entry.alias);
-  for (const alias of entry.aliases || []) RESERVED_PROVIDER_PREFIXES.add(alias);
-}
+import { LOCAL_PROVIDER_ALIASES, isReservedProviderPrefix } from "@/shared/utils/providerPrefix.js";
 
 // How many studio names one request may chain through before it looks like a loop.
 const MAX_STUDIO_HOPS = 3;
@@ -72,7 +59,7 @@ export async function getModelInfo(modelStr, studioHops = 0) {
     const openaiNodes = await getProviderNodes({ type: "openai-compatible" });
     const matchedOpenAI = openaiNodes.find((node) => node.prefix === parsed.providerAlias);
     if (matchedOpenAI) {
-      const reserved = RESERVED_PROVIDER_PREFIXES.has(parsed.providerAlias);
+      const reserved = isReservedProviderPrefix(parsed.providerAlias);
       if (!reserved || (await hasCredentialedConnections(matchedOpenAI.id))) {
         return { provider: matchedOpenAI.id, model: parsed.model };
       }
@@ -81,7 +68,7 @@ export async function getModelInfo(modelStr, studioHops = 0) {
     const anthropicNodes = await getProviderNodes({ type: "anthropic-compatible" });
     const matchedAnthropic = anthropicNodes.find((node) => node.prefix === parsed.providerAlias);
     if (matchedAnthropic) {
-      const reserved = RESERVED_PROVIDER_PREFIXES.has(parsed.providerAlias);
+      const reserved = isReservedProviderPrefix(parsed.providerAlias);
       if (!reserved || (await hasCredentialedConnections(matchedAnthropic.id))) {
         return { provider: matchedAnthropic.id, model: parsed.model };
       }

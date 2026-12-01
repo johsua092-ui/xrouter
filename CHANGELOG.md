@@ -1,3 +1,22 @@
+# v0.1.2 (2026-12-01)
+
+### Bug Fix — Dashboard Chat: Add `/api/dashboard/chat/completions` Route
+
+- **Symptom** — sending messages from `/dashboard/basic-chat` failed because `/api/dashboard/chat/completions` did not exist.
+- **Fix** —
+  - `src/app/api/dashboard/chat/completions/route.js`: added authenticated dashboard completions bridge forwarding to `handleChat` with `{ dashboardSession: true }`; rejects unauthenticated and `apikey`-scoped sessions (`401`).
+  - `src/sse/handlers/chat.js`: bypasses `requireApiKey` only when invoked internally with `options.dashboardSession`.
+- **Verified by** — `tests/unit/dashboard-chat-route.test.js` (6/6 passed) and unauthenticated HTTP probe (`401 Unauthorized`).
+
+### Enhancement — Custom Provider Catalogs, Prefix Guard & Cookie Tool Calling
+
+- **Fix** —
+  - `src/lib/compatibleProviderModels.js` & `src/app/api/usage/available-models/route.js`: unified OpenAI/Anthropic-compatible `/models` discovery and exposed live custom provider catalogs in Usage Analytics.
+  - `src/shared/utils/providerPrefix.js`, `src/app/api/provider-nodes/route.js`, `src/app/api/provider-nodes/[id]/route.js`: prevented custom node prefixes from colliding with reserved built-in provider IDs/aliases while preserving SSRF and dead-route guards.
+  - `open-sse/providers/registry/deepseek-web.js` & `gemini-web.js`: routed web-cookie transport through canonical `"openai"` format for tool-calling support (`tests/unit/web-cookie-tool-calling.test.js` 8/8 passed).
+  - `src/lib/auth/permissionPaths.js`: allowed `manageApiKeys` sessions read-only access to `/api/providers`, `/api/provider-nodes`, and `/api/providers/[id]/models` (`permissionPathsSelfCheck.mjs` passed).
+  - `src/app/(dashboard)/dashboard/providers/components/AddCompatibleModal.js`: removed duplicate `submitError` state declaration.
+
 # v0.1.1 (2026-11-30)
 
 ### Refactor — OpenCode Free: Align Provider Registry & Backend Executor with 9router Decolua & Preserve Dynamic Green FREE Badges
