@@ -13,21 +13,6 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Material Symbols Outlined Icon styling */
-.material-symbols-outlined {
-  font-family: "Material Symbols Outlined";
-  font-weight: normal;
-  font-style: normal;
-  display: inline-block;
-  line-height: 1;
-  text-transform: none;
-  letter-spacing: normal;
-  word-wrap: normal;
-  white-space: nowrap;
-  direction: ltr;
-  opacity: 1;
-}
-
 /* ============================================================
    X Router palette — adopted from 9remote_private/web
    Brand orange (dark) / soft coral (light), neutral warm bases
