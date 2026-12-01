@@ -11,38 +11,34 @@ import LogoMark from "@/shared/components/LogoMark";
 import { useNavigation } from "@/shared/hooks/useNavigation";
 import { MEDIA_ITEMS } from "@/shared/constants/navigation";
 
-/* Docked Studio Rail. Navigation is a slim instrument dock pinned flush to the
-   left edge. Can be compact (52px icon-only) or pinned/expanded (212px). Flyout
-   sub-menus expand rightward into the canvas. Active item is marked with a
-   glowing ember indicator. */
+/* Docked Studio Rail. Navigation is an instrument dock pinned flush to the
+   left edge. Can be compact (60px icon-only) or pinned/expanded (244px). Flyout
+   sub-menus expand rightward into the canvas. */
 
 function RailRow({ href, icon, label, active, open, onClick, badge = null }) {
   const inner = (
     <>
       <span
         className={cn(
-          "material-symbols-outlined shrink-0 text-[18px] leading-none transition-colors",
-          active ? "text-primary font-semibold" : "text-text-main/70"
+          "material-symbols-outlined shrink-0 text-[20px] leading-none transition-colors",
+          active ? "text-primary font-semibold" : "text-text-main/75"
         )}
       >
         {icon}
       </span>
       {open && (
-        <span className={cn("flex-1 truncate whitespace-nowrap text-[12.5px] leading-none", active ? "font-semibold text-primary" : "text-text-main/80")}>
+        <span className={cn("flex-1 truncate whitespace-nowrap text-[13.5px] leading-none", active ? "font-bold text-primary" : "font-semibold text-text-main/85")}>
           {label}
         </span>
       )}
       {open && badge}
-      {active && (
-        <span className="absolute left-0 top-1/2 h-4 w-[2.5px] -translate-y-1/2 rounded-r bg-primary shadow-[0_0_8px_rgba(var(--color-primary-rgb,229,106,74),0.6)]" aria-hidden="true" />
-      )}
     </>
   );
 
   const cls = cn(
-    "relative flex h-7.5 w-full items-center gap-2 rounded-sm transition-colors duration-150 cursor-pointer",
-    open ? "px-2" : "justify-center px-0",
-    active ? "bg-primary/15 text-primary font-medium border border-border-subtle" : "text-text-main/80 hover:bg-surface-2 hover:text-text-main"
+    "flex h-9 w-full items-center gap-2.5 rounded-sm transition-colors duration-150 cursor-pointer",
+    open ? "px-2.5" : "justify-center px-0",
+    active ? "bg-primary/15 text-primary font-bold border border-border-subtle" : "font-semibold text-text-main/85 hover:bg-surface-2 hover:text-text-main"
   );
 
   if (href) {
@@ -77,34 +73,31 @@ function GroupRow({ icon, label, active, open, expanded, onClick }) {
       title={label}
       aria-expanded={expanded}
       className={cn(
-        "relative flex h-7.5 w-full items-center gap-2 rounded-sm transition-colors duration-150 cursor-pointer",
-        open ? "px-2" : "justify-center px-0",
-        active || expanded ? "bg-primary/15 text-primary border border-border-subtle font-medium" : "text-text-main/80 hover:bg-surface-2 hover:text-text-main"
+        "flex h-9 w-full items-center gap-2.5 rounded-sm transition-colors duration-150 cursor-pointer",
+        open ? "px-2.5" : "justify-center px-0",
+        active || expanded ? "bg-primary/15 text-primary border border-border-subtle font-bold" : "font-semibold text-text-main/85 hover:bg-surface-2 hover:text-text-main"
       )}
     >
       <span
         className={cn(
-          "material-symbols-outlined shrink-0 text-[18px] leading-none transition-colors",
-          active || expanded ? "text-primary" : "text-text-main/70"
+          "material-symbols-outlined shrink-0 text-[20px] leading-none transition-colors",
+          active || expanded ? "text-primary" : "text-text-main/75"
         )}
       >
         {icon}
       </span>
       {open && (
         <>
-          <span className={cn("flex-1 truncate whitespace-nowrap text-left text-[12.5px] leading-none", (active || expanded) && "font-semibold text-primary")}>
+          <span className={cn("flex-1 truncate whitespace-nowrap text-left text-[13.5px] leading-none", active || expanded ? "font-bold text-primary" : "font-semibold")}>
             {label}
           </span>
           <span
-            className="material-symbols-outlined text-[14px] leading-none text-text-subtle transition-transform duration-200"
+            className="material-symbols-outlined text-[16px] leading-none text-text-subtle transition-transform duration-200"
             style={{ transform: expanded ? "rotate(90deg)" : "rotate(0deg)" }}
           >
             chevron_right
           </span>
         </>
-      )}
-      {active && (
-        <span className="absolute left-0 top-1/2 h-4 w-[2.5px] -translate-y-1/2 rounded-r bg-primary shadow-[0_0_8px_rgba(var(--color-primary-rgb,229,106,74),0.6)]" aria-hidden="true" />
       )}
     </button>
   );
@@ -121,7 +114,7 @@ GroupRow.propTypes = {
 
 function Flyout({ children }) {
   return (
-    <div className="fade-in absolute left-full top-1 z-50 ml-2.5 w-[240px] rounded-md border border-border bg-surface p-1.5 shadow-[var(--shadow-elev)]">
+    <div className="fade-in absolute left-full top-1 z-50 ml-2.5 w-[256px] rounded-md border border-border bg-surface p-1.5 shadow-[var(--shadow-elev)]">
       {children}
     </div>
   );
@@ -136,14 +129,14 @@ export function FlyoutLink({ href, icon, label, active, onClick, badge = null })
       onClick={onClick}
       title={label}
       className={cn(
-        "flex items-center gap-2 rounded-sm px-2.5 py-[6px] transition-colors",
-        active ? "bg-primary/15 text-primary font-medium" : "text-text-main/80 hover:bg-surface-2 hover:text-text-main"
+        "flex items-center gap-2.5 rounded-sm px-2.5 py-2 transition-colors",
+        active ? "bg-primary/15 text-primary font-bold" : "font-semibold text-text-main/85 hover:bg-surface-2 hover:text-text-main"
       )}
     >
-      <span className={cn("material-symbols-outlined shrink-0 text-[15px] leading-none transition-colors", active ? "text-primary" : "text-text-main/70")}>
+      <span className={cn("material-symbols-outlined shrink-0 text-[17px] leading-none transition-colors", active ? "text-primary" : "text-text-main/70")}>
         {icon}
       </span>
-      <span className={cn("flex-1 truncate text-[12px] leading-none", active && "font-semibold text-primary")}>{label}</span>
+      <span className={cn("flex-1 truncate text-[13px] leading-none", active ? "font-bold text-primary" : "font-semibold")}>{label}</span>
       {badge}
     </Link>
   );
@@ -156,6 +149,35 @@ FlyoutLink.propTypes = {
   active: PropTypes.bool,
   onClick: PropTypes.func,
   badge: PropTypes.node,
+};
+
+function SubRailLink({ href, icon, label, active, onClick }) {
+  return (
+    <Link
+      href={href}
+      onClick={onClick}
+      title={label}
+      className={cn(
+        "flex items-center gap-2.5 rounded-sm px-2.5 py-1.5 text-[13px] transition-colors",
+        active
+          ? "bg-primary/15 text-primary font-bold"
+          : "font-semibold text-text-main/80 hover:bg-surface-2 hover:text-text-main"
+      )}
+    >
+      <span className={cn("material-symbols-outlined shrink-0 text-[17px] leading-none", active ? "text-primary" : "text-text-main/65")}>
+        {icon}
+      </span>
+      <span className="truncate">{label}</span>
+    </Link>
+  );
+}
+
+SubRailLink.propTypes = {
+  href: PropTypes.string.isRequired,
+  icon: PropTypes.string,
+  label: PropTypes.string.isRequired,
+  active: PropTypes.bool,
+  onClick: PropTypes.func,
 };
 
 export default function LeftRail() {
@@ -254,33 +276,33 @@ export default function LeftRail() {
       }}
       className={cn(
         "relative isolate hidden h-full flex-col border-r border-border bg-surface select-none lg:flex z-30 shrink-0",
-        open ? "w-[212px]" : "w-[52px]"
+        open ? "w-[244px]" : "w-[60px]"
       )}
       aria-label="Application navigation"
     >
       {/* Brand header */}
       <div className={cn(
-        "flex h-12 items-center border-b border-border px-2 shrink-0 bg-surface-2 gap-1.5",
+        "flex h-14 items-center border-b border-border px-2.5 shrink-0 bg-surface-2 gap-2",
         open ? "justify-between" : "justify-center relative"
       )}>
         {open ? (
           <>
             <Link
               href="/dashboard/endpoint"
-              className="flex items-center gap-2 overflow-hidden transition-opacity hover:opacity-90 min-w-0 flex-1"
+              className="flex items-center gap-2.5 overflow-hidden transition-opacity hover:opacity-90 min-w-0 flex-1"
               title="X Router Dashboard"
             >
               <div
-                className="size-7 rounded-sm border bg-surface-2 flex items-center justify-center shrink-0 shadow-xs overflow-hidden p-0.5"
+                className="size-8 rounded-md border bg-surface-2 flex items-center justify-center shrink-0 shadow-xs overflow-hidden p-0.5"
                 style={{ borderColor: "var(--color-primary, #E56A4A)" }}
               >
                 <LogoMark className="size-full" />
               </div>
               <div className="min-w-0 flex flex-col flex-1">
-                <span className="text-[11.5px] font-bold tracking-wider uppercase text-text-main truncate">
+                <span className="text-[13px] font-bold tracking-wider uppercase text-text-main truncate">
                   {APP_CONFIG.name}
                 </span>
-                <span className="text-[9.5px] font-mono text-text-muted truncate">
+                <span className="text-[10.5px] font-semibold font-mono text-text-muted truncate">
                   v{APP_CONFIG.version}
                 </span>
               </div>
@@ -293,7 +315,7 @@ export default function LeftRail() {
               title="Collapse sidebar"
               aria-label="Collapse sidebar"
             >
-              <span className="material-symbols-outlined text-[17px] leading-none text-primary">
+              <span className="material-symbols-outlined text-[19px] leading-none text-primary">
                 left_panel_close
               </span>
             </button>
@@ -302,11 +324,11 @@ export default function LeftRail() {
           <button
             type="button"
             onClick={handleTogglePin}
-            className="size-8 rounded-md text-text-muted hover:text-text-main hover:bg-surface-3 transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-border/60 hover:border-primary/50"
+            className="size-9 rounded-md text-text-muted hover:text-text-main hover:bg-surface-3 transition-colors cursor-pointer flex items-center justify-center shrink-0 border border-border/60 hover:border-primary/50"
             title="Expand sidebar"
             aria-label="Expand sidebar"
           >
-            <span className="material-symbols-outlined text-[18px] leading-none text-primary">
+            <span className="material-symbols-outlined text-[20px] leading-none text-primary">
               left_panel_open
             </span>
           </button>
@@ -314,11 +336,11 @@ export default function LeftRail() {
       </div>
 
       {/* Main navigation list */}
-      <div className="flex-1 overflow-y-auto px-2 py-2.5 custom-scrollbar space-y-3">
+      <div className="flex-1 overflow-y-auto px-2.5 py-3 custom-scrollbar space-y-3.5">
         {/* Core Routing */}
         <div className="space-y-0.5">
           {open && (
-            <div className="px-2 pb-1 text-[9.5px] font-mono uppercase tracking-wider text-text-subtle">
+            <div className="px-2.5 pb-1 text-[10.5px] font-bold font-mono uppercase tracking-wider text-text-subtle">
               Routing
             </div>
           )}
@@ -336,9 +358,9 @@ export default function LeftRail() {
         </div>
 
         {/* Telemetry & Policies */}
-        <div className="space-y-0.5 pt-1 border-t border-border-subtle">
+        <div className="space-y-0.5 pt-1.5 border-t border-border-subtle">
           {open && (
-            <div className="px-2 pb-1 text-[9.5px] font-mono uppercase tracking-wider text-text-subtle">
+            <div className="px-2.5 pb-1 text-[10.5px] font-bold font-mono uppercase tracking-wider text-text-subtle">
               Operations
             </div>
           )}
@@ -367,9 +389,9 @@ export default function LeftRail() {
 
         {/* Extensions & System */}
         {(workshopItems.length > 0 || showSystemGroup) && (
-          <div className="space-y-0.5 pt-1 border-t border-border-subtle">
+          <div className="space-y-0.5 pt-1.5 border-t border-border-subtle">
             {open && (
-              <div className="px-2 pb-1 text-[9.5px] font-mono uppercase tracking-wider text-text-subtle">
+              <div className="px-2.5 pb-1 text-[10.5px] font-bold font-mono uppercase tracking-wider text-text-subtle">
                 Extensions
               </div>
             )}
@@ -388,23 +410,14 @@ export default function LeftRail() {
                   <div className={cn("mt-1 space-y-0.5", open ? "pl-3 border-l-2 border-border-subtle ml-3" : "px-0")}>
                     {workshopItems.map((item) => (
                       open ? (
-                        <Link
+                        <SubRailLink
                           key={item.href}
                           href={item.href}
+                          icon={item.icon}
+                          label={item.label}
+                          active={isActive(item.href)}
                           onClick={() => setExpandedGroup(null)}
-                          title={item.label}
-                          className={cn(
-                            "flex items-center gap-2 rounded-sm px-2 py-1 text-[12px] transition-colors",
-                            isActive(item.href)
-                              ? "bg-primary/15 text-primary font-medium"
-                              : "text-text-main/70 hover:bg-surface-2 hover:text-text-main"
-                          )}
-                        >
-                          <span className={cn("material-symbols-outlined shrink-0 text-[15px] leading-none", isActive(item.href) ? "text-primary" : "text-text-main/60")}>
-                            {item.icon}
-                          </span>
-                          <span className="truncate">{item.label}</span>
-                        </Link>
+                        />
                       ) : (
                         <RailRow
                           key={item.href}
@@ -442,29 +455,20 @@ export default function LeftRail() {
                   {canOpenMedia && (
                     <div className={cn("mb-1 pb-1", open ? "border-b border-border-subtle" : "")}>
                       {open && (
-                        <div className="px-1 py-0.5 text-[9.5px] font-medium text-text-subtle uppercase">
+                        <div className="px-2 py-1 text-[10.5px] font-bold text-text-subtle uppercase tracking-wider">
                           Media Engines
                         </div>
                       )}
                       {MEDIA_ITEMS.map((item) => (
                         open ? (
-                          <Link
+                          <SubRailLink
                             key={item.href}
                             href={item.href}
+                            icon={item.icon}
+                            label={item.label}
+                            active={pathname.startsWith(item.href)}
                             onClick={() => setExpandedGroup(null)}
-                            title={item.label}
-                            className={cn(
-                              "flex items-center gap-2 rounded-sm px-2 py-1 text-[12px] transition-colors",
-                              pathname.startsWith(item.href)
-                                ? "bg-primary/15 text-primary font-medium"
-                                : "text-text-main/70 hover:bg-surface-2 hover:text-text-main"
-                            )}
-                          >
-                            <span className={cn("material-symbols-outlined shrink-0 text-[15px] leading-none", pathname.startsWith(item.href) ? "text-primary" : "text-text-main/60")}>
-                              {item.icon}
-                            </span>
-                            <span className="truncate">{item.label}</span>
-                          </Link>
+                          />
                         ) : (
                           <RailRow
                             key={item.href}
@@ -482,23 +486,14 @@ export default function LeftRail() {
 
                   {debugItems.map((item) => (
                     open ? (
-                      <Link
+                      <SubRailLink
                         key={item.href}
                         href={item.href}
+                        icon={item.icon}
+                        label={item.label}
+                        active={isActive(item.href)}
                         onClick={() => setExpandedGroup(null)}
-                        title={item.label}
-                        className={cn(
-                          "flex items-center gap-2 rounded-sm px-2 py-1 text-[12px] transition-colors",
-                          isActive(item.href)
-                            ? "bg-primary/15 text-primary font-medium"
-                            : "text-text-main/70 hover:bg-surface-2 hover:text-text-main"
-                        )}
-                      >
-                        <span className={cn("material-symbols-outlined shrink-0 text-[15px] leading-none", isActive(item.href) ? "text-primary" : "text-text-main/60")}>
-                          {item.icon}
-                        </span>
-                        <span className="truncate">{item.label}</span>
-                      </Link>
+                      />
                     ) : (
                       <RailRow
                         key={item.href}
@@ -514,23 +509,14 @@ export default function LeftRail() {
 
                   {systemItems.map((item) => (
                     open ? (
-                      <Link
+                      <SubRailLink
                         key={item.href}
                         href={item.href}
+                        icon={item.icon}
+                        label={item.label}
+                        active={isActive(item.href)}
                         onClick={() => setExpandedGroup(null)}
-                        title={item.label}
-                        className={cn(
-                          "flex items-center gap-2 rounded-sm px-2 py-1 text-[12px] transition-colors",
-                          isActive(item.href)
-                            ? "bg-primary/15 text-primary font-medium"
-                            : "text-text-main/70 hover:bg-surface-2 hover:text-text-main"
-                        )}
-                      >
-                        <span className={cn("material-symbols-outlined shrink-0 text-[15px] leading-none", isActive(item.href) ? "text-primary" : "text-text-main/60")}>
-                          {item.icon}
-                        </span>
-                        <span className="truncate">{item.label}</span>
-                      </Link>
+                      />
                     ) : (
                       <RailRow
                         key={item.href}
@@ -552,22 +538,22 @@ export default function LeftRail() {
                   </div>
 
       {/* Footer controls & user menu */}
-      <div className="border-t border-border p-2 bg-surface-2 flex items-center justify-between gap-2 shrink-0">
-        <div className={cn("flex items-center gap-2 min-w-0", !open && "w-full justify-center")}>
+      <div className="border-t border-border px-2.5 py-2.5 bg-surface-2 flex items-center justify-between gap-2.5 shrink-0">
+        <div className={cn("flex items-center gap-2.5 min-w-0", !open && "w-full justify-center")}>
           {!isApiKeyUser ? (
             <HeaderMenu onLogout={handleLogout} placement="top-left" />
           ) : (
             <div className="flex items-center justify-center p-2 rounded-md text-primary" title="API Session Active">
-              <span className="material-symbols-outlined text-[20px]">key</span>
+              <span className="material-symbols-outlined text-[21px]">key</span>
             </div>
           )}
           {open && (
             <div className="min-w-0 flex flex-col">
-              <span className="text-[11.5px] font-semibold text-text-main truncate">
+              <span className="text-[13px] font-bold text-text-main truncate">
                 {isApiKeyUser ? "API Session" : "Instance Admin"}
               </span>
-              <span className="text-[9.5px] text-success flex items-center gap-1 font-mono">
-                <span className="size-1.5 rounded-full bg-success shrink-0" />
+              <span className="text-[10.5px] font-semibold text-success flex items-center gap-1.5 font-mono">
+                <span className="size-2 rounded-full bg-success shrink-0" />
                 Live {displayPort}
               </span>
             </div>
@@ -579,7 +565,7 @@ export default function LeftRail() {
             className="flex items-center justify-center p-1.5 rounded-md text-primary hover:bg-primary/10 transition-colors"
             title="Log Out"
           >
-            <span className="material-symbols-outlined text-[18px]">logout</span>
+            <span className="material-symbols-outlined text-[20px]">logout</span>
           </button>
         )}
       </div>
