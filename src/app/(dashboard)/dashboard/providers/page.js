@@ -34,7 +34,7 @@ function getStatusDisplay(connected, error, errorCode) {
   const parts = [];
   if (connected > 0) {
     parts.push(
-      <Badge key="connected" variant="success" size="sm" dot>
+      <Badge key="connected" variant="success" size="md" dot className="font-semibold">
         {connected} Active
       </Badge>,
     );
@@ -44,15 +44,15 @@ function getStatusDisplay(connected, error, errorCode) {
       ? `${error} Error (${errorCode})`
       : `${error} Error`;
     parts.push(
-      <Badge key="error" variant="error" size="sm" dot>
+      <Badge key="error" variant="error" size="md" dot className="font-semibold">
         {errText}
       </Badge>,
     );
   }
   if (parts.length === 0) {
     return (
-      <span className="text-[11px] text-text-muted group-hover:text-primary transition-colors flex items-center gap-1 font-medium">
-        <span className="material-symbols-outlined text-[13px]">add_circle</span>
+      <span className="text-[12px] text-text-muted group-hover:text-primary transition-colors flex items-center gap-1 font-semibold">
+        <span className="material-symbols-outlined text-[14px]">add_circle</span>
         Setup
       </span>
     );
@@ -1002,7 +1002,7 @@ function ProviderCard({
             <div className="min-w-0">
               <h3
                 className={cn(
-                  "truncate font-semibold text-sm transition-colors",
+                  "truncate font-semibold text-[15px] transition-colors",
                   allDisabled
                     ? "text-text-muted group-hover:text-text-main group-focus-visible:text-text-main"
                     : "text-text-main"
@@ -1042,14 +1042,14 @@ function ProviderCard({
         <div className="mt-2 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             {allDisabled ? (
-              <Badge variant="default" size="sm">
+              <Badge variant="default" size="lg" className="font-semibold">
                 <span className="flex items-center gap-1">
-                  <span className="material-symbols-outlined text-[12px]">pause_circle</span>
+                  <span className="material-symbols-outlined text-[14px]">pause_circle</span>
                   Disabled
                 </span>
               </Badge>
             ) : isNoAuth ? (
-              <Badge variant={provider.statusBadge?.variant || "success"} size="sm" dot>
+              <Badge variant={provider.statusBadge?.variant || "success"} size="md" dot className="font-semibold">
                 {provider.statusBadge?.label || "Ready"}
               </Badge>
             ) : (
