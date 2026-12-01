@@ -983,11 +983,6 @@ function ProviderCard({
                   : isCustomCompatible
                     ? "var(--color-primary, #E56A4A)"
                     : provider.color ? `${provider.color}55` : undefined,
-                boxShadow: mutedAccent
-                  ? undefined
-                  : isCustomCompatible
-                    ? "0 0 14px color-mix(in srgb, var(--color-primary, #E56A4A) 25%, transparent)"
-                    : provider.color ? `0 0 14px ${provider.color}25` : undefined,
               }}
             >
               <ProviderIcon
