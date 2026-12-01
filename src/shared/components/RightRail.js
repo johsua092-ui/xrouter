@@ -346,7 +346,7 @@ export default function RightRail() {
           {open && <span className="truncate text-[13px] leading-none">Repository</span>}
         </a>
         <div className={cn("flex h-9 items-center", open ? "justify-start" : "justify-center")}>
-          <HeaderMenu onLogout={handleLogout} />
+          <HeaderMenu onLogout={handleLogout} placement="top-right" />
         </div>
       </div>
 

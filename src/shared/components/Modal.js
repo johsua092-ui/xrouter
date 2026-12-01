@@ -93,7 +93,7 @@ export default function Modal({
         role="dialog"
         aria-modal="true"
         className={cn(
-          "relative w-full flex flex-col bg-surface border border-border rounded-md",
+          "relative w-full flex flex-col bg-surface border border-border rounded-xl overflow-hidden",
           "shadow-[var(--shadow-elev)] modal-in shrink-0 my-auto",
           measuredCap.maxHeight ? "" : fallbackCap.maxHeight,
           sizes[size],

@@ -42,7 +42,7 @@ export default function DonateModal({ isOpen, onClose }) {
       <div className="absolute inset-0 bg-black/70" onClick={onClose} />
       <div
         ref={modalRef}
-        className="relative w-full bg-surface border border-border rounded-md shadow-[var(--shadow-elev)] animate-in fade-in zoom-in-95 duration-200 max-w-3xl flex flex-col max-h-[calc(min(100dvh,100svh)-2rem)]"
+        className="relative w-full bg-surface border border-border rounded-xl overflow-hidden shadow-[var(--shadow-elev)] animate-in fade-in zoom-in-95 duration-200 max-w-3xl flex flex-col max-h-[calc(min(100dvh,100svh)-2rem)]"
       >
         <div className="flex items-center justify-between p-3 border-b border-border-subtle">
           <h2 className="text-lg font-semibold text-text-main flex items-center gap-2">

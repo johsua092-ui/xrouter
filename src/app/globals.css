@@ -108,7 +108,7 @@
   --radius-xl: 12px;
   --radius-2xl: 16px;
   --radius-brand: 10px;
-  --radius-brand-lg: 14px;
+  --radius-brand-lg: var(--radius-xl);
 
   /* Shadows */
   --shadow-soft: 0 1px 2px 0 rgba(0,0,0,0.04);
@@ -295,12 +295,12 @@ select {
   --color-text-muted-dark: #9ca3af;
 
   /* Radius */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
-  --radius-2xl: 16px;
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-2xl: var(--radius-2xl);
   --radius-brand: var(--radius-brand);
   --radius-brand-lg: var(--radius-brand-lg);
 
@@ -767,32 +767,31 @@ button:disabled,
    Ember theme — SOLID warm panels (no frosted/translucent surfaces)
    Applied as `<html class="dark ember">` (default in X Router).
 
-   Same explicit-colour approach as before: `@theme inline` bakes tokens into
-   utilities, so token overrides alone do not repaint `.bg-surface`.
+   Overrides the semantic CSS variables directly so utilities like
+   `bg-surface`, `hover:bg-surface-2`, `field-control`, and `[role="dialog"]`
+   all follow Ember without `!important` conflicts.
    ============================================================ */
+.dark.ember {
+  --color-bg: #12100f;
+  --color-bg-alt: #171413;
+  --color-surface: #1a1715;
+  --color-surface-2: #221d1a;
+  --color-surface-3: #2c2622;
+  --color-sidebar: #171413;
+  --color-border: #332b26;
+  --color-border-subtle: #26201c;
+  --color-field: #16130f;
+  --color-field-border: #332b26;
+}
 .dark.ember,
 .dark.ember body {
-  background-color: #12100f;
+  background-color: var(--color-bg);
 }
 .dark.ember body {
   background-image:
     radial-gradient(46rem 30rem at 92% -4%, rgba(229, 106, 74, 0.10), transparent 62%),
     radial-gradient(38rem 26rem at -6% 104%, rgba(229, 106, 74, 0.05), transparent 60%);
   background-attachment: fixed;
-}
-
-.dark.ember .bg-surface  { background-color: #1a1715 !important; }
-.dark.ember .bg-surface-2 { background-color: #221d1a !important; }
-.dark.ember .bg-surface-3 { background-color: #2c2622 !important; }
-.dark.ember .bg-bg-alt   { background-color: #171413 !important; }
-.dark.ember .bg-bg       { background-color: #12100f !important; }
-
-/* Inputs: fully opaque field, lifted off black to match the panels. */
-.dark.ember input,
-.dark.ember select,
-.dark.ember textarea {
-  background-color: #16130f !important;
-  border-color: #332b26 !important;
 }
 
 .dark.ember ::-webkit-scrollbar-thumb {
@@ -898,14 +897,6 @@ h1, h2, h3 {
 }
 [data-toast] {
   animation: toast-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* Native select in Ember: solid field, warm border */
-.dark.ember select,
-.dark.ember input,
-.dark.ember textarea {
-  background-color: var(--color-field) !important;
-  border-color: var(--color-field-border) !important;
 }
 
 /* Modals and dialogs: solid surface matching X Router design language */

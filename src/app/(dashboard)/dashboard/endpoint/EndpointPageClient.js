@@ -1249,7 +1249,7 @@ console.log(res.choices[0].message.content);`;
   return (
     <div className="flex flex-col gap-5 pb-16 lg:pb-8">
       {/* 1. Master Gateway Console Card */}
-      <div className="rounded-lg border border-border bg-surface p-4 sm:p-5 shadow-[var(--shadow-elev)] overflow-hidden">
+      <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-[var(--shadow-elev)] overflow-hidden">
         {/* Header */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2 flex-wrap">
@@ -1392,7 +1392,7 @@ console.log(res.choices[0].message.content);`;
 
       {/* 2. Network Routing & Exposure Matrix */}
       {!isApiKeyUser && (
-        <div className="rounded-lg border border-border bg-surface p-4 sm:p-5 shadow-[var(--shadow-elev)] space-y-3.5">
+        <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-[var(--shadow-elev)] space-y-3.5">
           {/* Section Header */}
           <div className="flex items-center justify-between border-b border-border-subtle pb-2.5">
             <div className="flex items-center gap-2">

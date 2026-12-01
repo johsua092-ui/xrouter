@@ -26,7 +26,7 @@ function TrendCard({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col justify-between rounded-md border border-border bg-surface p-3.5 shadow-[var(--shadow-elev)] transition-all duration-150 hover:border-brand-500/50 hover:bg-surface-2 overflow-hidden",
+        "flex min-w-0 flex-col justify-between rounded-xl border border-border bg-surface p-3.5 shadow-[var(--shadow-elev)] transition-all duration-150 hover:border-brand-500/50 hover:bg-surface-2 overflow-hidden",
         className
       )}
     >

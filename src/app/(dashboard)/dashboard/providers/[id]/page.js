@@ -1524,11 +1524,11 @@ export default function ProviderDetailPage() {
             }}
           >
             {/custom-openai/i.test(getHeaderIconPath()) ? (
-              <CustomCompatibleIcon variant="openai" size={48} className="rounded-lg" />
+              <CustomCompatibleIcon variant="openai" size={34} />
             ) : /custom-anthropic/i.test(getHeaderIconPath()) ? (
-              <CustomCompatibleIcon variant="anthropic" size={48} className="rounded-lg" />
+              <CustomCompatibleIcon variant="anthropic" size={34} />
             ) : /custom-moonshot/i.test(getHeaderIconPath()) ? (
-              <CustomCompatibleIcon variant="moonshot" size={48} className="rounded-lg" />
+              <CustomCompatibleIcon variant="moonshot" size={34} />
             ) : headerImgError || !getHeaderIconPath() ? (
               <span className="text-sm font-bold text-primary">
                 {providerInfo.textIcon || providerInfo.id.slice(0, 2).toUpperCase()}

@@ -886,7 +886,7 @@ export default function ProvidersPage() {
             className="relative bg-surface border border-border rounded-xl w-full max-w-[600px] max-h-[calc(min(100dvh,100svh)-2rem)] overflow-y-auto overscroll-contain shadow-[var(--shadow-elev)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-3 border-b border-border bg-surface rounded-t-md">
+            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-3 border-b border-border bg-surface rounded-t-xl">
               <h3 className="font-semibold text-text-main text-sm">Test Results</h3>
               <button
                 type="button"
@@ -928,7 +928,7 @@ function ProviderCard({
       providerId.startsWith("moonshot-") ||
       /moonshot|kimi/i.test(provider.name || ""));
 
-  // Custom compatible tiles draw their logo in the theme accent. A disabled one
+  // Custom compatible tiles draw their frame in the theme accent. A disabled one
   // goes neutral so the grid does not read as switched on; built-in brands keep
   // their own colour whether or not they are enabled.
   const isCustomCompatible = isCompatible || isAnthropicCompatible;
@@ -960,29 +960,32 @@ function ProviderCard({
               : "API Key";
 
   return (
-    <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full">
+    <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full rounded-xl">
       <div
         className={cn(
-          "relative flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-xl border duration-200 overflow-hidden",
+          "flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-xl border transition-[border-color,background-color,translate] duration-200 overflow-hidden hover:border-primary/50 hover:bg-surface-2 motion-safe:hover:-translate-y-px group-focus-visible:border-primary/50 group-focus-visible:bg-surface-2",
           allDisabled
-            ? "opacity-60 border-dashed border-border-subtle bg-transparent shadow-none transition-[opacity,background-color,translate] hover:opacity-100 hover:border-solid hover:border-primary/50 hover:bg-surface-2 hover:-translate-y-px"
-            : "bg-surface border-border transition-all hover:border-primary/50 hover:bg-surface-2 hover:-translate-y-px shadow-[var(--shadow-elev)]"
+            ? "border-border-subtle bg-transparent shadow-none"
+            : "bg-surface border-border shadow-[var(--shadow-elev)]"
         )}
       >
         {/* Top row: Icon + Name + Protocol + Toggle */}
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="size-9 sm:size-10 shrink-0 rounded-xl border bg-surface-2 dark:bg-[#1a1a20] flex items-center justify-center p-1.5 transition-all duration-200 group-hover:scale-105 shadow-xs"
+              className={cn(
+                "size-9 sm:size-10 shrink-0 rounded-md border bg-surface-2 flex items-center justify-center p-1.5 transition-all duration-200 motion-safe:group-hover:scale-105 shadow-xs",
+                allDisabled && "opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100"
+              )}
               style={{
                 borderColor: mutedAccent
                   ? "var(--color-border, #e5e7eb)"
-                  : (isCompatible || isAnthropicCompatible)
+                  : isCustomCompatible
                     ? "var(--color-primary, #E56A4A)"
                     : provider.color ? `${provider.color}55` : undefined,
                 boxShadow: mutedAccent
                   ? undefined
-                  : (isCompatible || isAnthropicCompatible)
+                  : isCustomCompatible
                     ? "0 0 14px color-mix(in srgb, var(--color-primary, #E56A4A) 25%, transparent)"
                     : provider.color ? `0 0 14px ${provider.color}25` : undefined,
               }}
@@ -990,14 +993,21 @@ function ProviderCard({
               <ProviderIcon
                 src={getIconPath()}
                 alt={provider.name}
-                size={32}
-                className="object-contain max-w-[32px] max-h-[32px] drop-shadow-sm"
+                size={24}
+                className="object-contain max-w-full max-h-full drop-shadow-sm"
                 fallbackText={provider.textIcon || provider.id.slice(0, 2).toUpperCase()}
                 fallbackColor={provider.color}
               />
             </div>
             <div className="min-w-0">
-              <h3 className="truncate font-semibold text-sm sm:text-[14px] text-text-main">
+              <h3
+                className={cn(
+                  "truncate font-semibold text-sm transition-colors",
+                  allDisabled
+                    ? "text-text-muted group-hover:text-text-main group-focus-visible:text-text-main"
+                    : "text-text-main"
+                )}
+              >
                 {provider.name}
               </h3>
               <span className="mt-0.5 block truncate text-[11px] font-medium text-text-muted" title={typeLabel}>
@@ -1007,11 +1017,11 @@ function ProviderCard({
           </div>
 
           {/* Toggle. The card's badge already states whether the provider is
-              on, so a mouse user gets the switch on hover; a touch or keyboard
-              user always gets it, since hiding it there leaves no way back. */}
+              on, so a hover-capable pointer gets the switch on hover; a touch
+              or keyboard user always gets it via group-focus-within. */}
           {stats.total > 0 && (
             <div
-              className="shrink-0 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100"
+              className="shrink-0 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1028,7 +1038,7 @@ function ProviderCard({
           )}
         </div>
 
-        {/* Bottom row: Status + Arrow */}
+        {/* Bottom row: Status */}
         <div className="mt-2 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             {allDisabled ? (

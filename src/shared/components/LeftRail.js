@@ -11,10 +11,10 @@ import LogoMark from "@/shared/components/LogoMark";
 import { useNavigation } from "@/shared/hooks/useNavigation";
 import { MEDIA_ITEMS } from "@/shared/constants/navigation";
 
-/* Suspended Studio Rail. Navigation is a floating, rounded instrument dock
-   docked to the left edge with 10px margin. Can be compact (58px icon-only)
-   or pinned/expanded (216px). Flyout sub-menus expand rightward into the canvas.
-   Active item is marked with a glowing ember indicator. */
+/* Docked Studio Rail. Navigation is a slim instrument dock pinned flush to the
+   left edge. Can be compact (52px icon-only) or pinned/expanded (212px). Flyout
+   sub-menus expand rightward into the canvas. Active item is marked with a
+   glowing ember indicator. */
 
 function RailRow({ href, icon, label, active, open, onClick, badge = null }) {
   const inner = (
@@ -254,7 +254,7 @@ export default function LeftRail() {
       }}
       className={cn(
         "relative isolate hidden h-full flex-col border-r border-border bg-surface select-none lg:flex z-30 shrink-0",
-        open ? "w-[212px] overflow-hidden" : "w-[52px]"
+        open ? "w-[212px]" : "w-[52px]"
       )}
       aria-label="Application navigation"
     >
@@ -553,11 +553,9 @@ export default function LeftRail() {
 
       {/* Footer controls & user menu */}
       <div className="border-t border-border p-2 bg-surface-2 flex items-center justify-between gap-2 shrink-0">
-        {/* The dev dropdown opens upward out of this box and would be clipped;
-            production keeps the clip that truncates the admin label. */}
-        <div className={cn("flex items-center gap-2 min-w-0", !isDev && "overflow-hidden", !open && "w-full justify-center")}>
+        <div className={cn("flex items-center gap-2 min-w-0", !open && "w-full justify-center")}>
           {!isApiKeyUser ? (
-            <HeaderMenu onLogout={handleLogout} />
+            <HeaderMenu onLogout={handleLogout} placement="top-left" />
           ) : (
             <div className="flex items-center justify-center p-2 rounded-md text-primary" title="API Session Active">
               <span className="material-symbols-outlined text-[20px]">key</span>

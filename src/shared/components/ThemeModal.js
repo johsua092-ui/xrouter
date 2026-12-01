@@ -446,7 +446,7 @@ export default function ThemeModal({ isOpen, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-label="Theme"
-        className="relative w-full bg-surface border border-border rounded-md shadow-[var(--shadow-elev)] animate-in fade-in zoom-in-95 duration-200 max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
+        className="relative w-full bg-surface border border-border rounded-xl shadow-[var(--shadow-elev)] animate-in fade-in zoom-in-95 duration-200 max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
       >
         <div className="flex items-center justify-between gap-3 p-3 border-b border-border-subtle shrink-0 bg-surface">
           <h2 className="text-lg font-semibold text-text-main">Theme</h2>
