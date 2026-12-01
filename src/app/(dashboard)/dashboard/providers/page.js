@@ -994,7 +994,6 @@ function ProviderCard({
                 className="object-contain max-w-[32px] max-h-[32px] drop-shadow-sm"
                 fallbackText={provider.textIcon || provider.id.slice(0, 2).toUpperCase()}
                 fallbackColor={provider.color}
-                accent={mutedAccent ? "var(--color-text-muted, #6B7280)" : undefined}
               />
             </div>
             <div className="min-w-0">
