@@ -253,7 +253,7 @@ export default function LeftRail() {
         setExpandedGroup(null);
       }}
       className={cn(
-        "relative isolate hidden my-2 ml-2 h-[calc(100vh-16px)] flex-col rounded-lg border border-border bg-surface select-none lg:flex z-30 shrink-0 shadow-lg",
+        "relative isolate hidden h-full flex-col border-r border-border bg-surface select-none lg:flex z-30 shrink-0",
         open ? "w-[212px] overflow-hidden" : "w-[52px]"
       )}
       aria-label="Application navigation"
