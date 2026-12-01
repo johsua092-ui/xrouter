@@ -1,3 +1,20 @@
+# v0.1.2 (2026-12-01)
+
+### Fixed — Dashboard Chat: add `/api/dashboard/chat/completions` bridge
+
+- Symptom: `/dashboard/basic-chat` failed on send because `/api/dashboard/chat/completions` was missing.
+- Fix: added `src/app/api/dashboard/chat/completions/route.js` (requires non-`apikey` dashboard session or `requireLogin === false`, fails closed) and `options.dashboardSession` support in `src/sse/handlers/chat.js`.
+- Verified by: `tests/unit/dashboard-chat-route.test.js` (6/6 passed) and live HTTP `401` check.
+
+### Changed — Custom Provider Catalogs, Prefix Validation & Scoped Key Model Read Access
+
+- Fix:
+  - `src/lib/compatibleProviderModels.js` & `src/app/api/usage/available-models/route.js`: surface live compatible provider catalogs in Usage Analytics.
+  - `src/shared/utils/providerPrefix.js`: block reserved built-in provider prefixes on custom node creation/update while keeping XRouter SSRF and dead-route guards.
+  - `open-sse/providers/registry/deepseek-web.js` & `gemini-web.js`: switch transport format to `"openai"` for tool-calling bridge (`tests/unit/web-cookie-tool-calling.test.js` 8/8 passed).
+  - `src/lib/auth/permissionPaths.js`: allow `manageApiKeys` sessions read-only access to provider/node/model catalog endpoints (`permissionPathsSelfCheck.mjs` passed).
+  - `src/app/(dashboard)/dashboard/providers/components/AddCompatibleModal.js`: removed duplicate `submitError` state.
+
 # v0.1.1 (2026-11-30)
 
 ### Changed — OpenCode Free: align provider registry & backend executor with 9router decolua and preserve dynamic green FREE badges

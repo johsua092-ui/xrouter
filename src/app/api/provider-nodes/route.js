@@ -4,6 +4,7 @@ import { OPENAI_COMPATIBLE_PREFIX, ANTHROPIC_COMPATIBLE_PREFIX, CUSTOM_EMBEDDING
 import { generateId } from "@/shared/utils";
 import { normalizeLogo } from "@/shared/utils/providerLogo";
 import { assertPublicUrlResolved } from "@/shared/utils/ssrfGuard";
+import { isReservedProviderPrefix } from "@/shared/utils/providerPrefix.js";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,9 @@ export async function POST(request) {
 
  if (!prefix?.trim()) {
  return NextResponse.json({ error: "Prefix is required" }, { status: 400 });
+ }
+ if (isReservedProviderPrefix(prefix)) {
+ return NextResponse.json({ error: `The prefix "${prefix.trim()}" is reserved by a built-in provider. Choose a unique prefix for this custom node.` }, { status: 400 });
  }
 
  if (baseUrl) {
@@ -157,6 +161,9 @@ export async function PATCH(request) {
  // Sanitize prefix
  if (updateData.prefix !== undefined) {
  updateData.prefix = updateData.prefix.trim().replace(/^\/+|\/+$/g, "");
+ if (isReservedProviderPrefix(updateData.prefix)) {
+ return NextResponse.json({ error: `The prefix "${updateData.prefix}" is reserved by a built-in provider. Choose a unique prefix for this custom node.` }, { status: 400 });
+ }
  }
  // Sanitize baseUrl
  if (updateData.baseUrl !== undefined) {

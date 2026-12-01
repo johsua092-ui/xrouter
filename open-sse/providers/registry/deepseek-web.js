@@ -22,7 +22,8 @@ export default {
   authHint: "Paste userToken dari chat.deepseek.com (Buka chat.deepseek.com -> F12 -> Application -> Local Storage -> https://chat.deepseek.com -> cari key 'userToken' -> copy isinya)",
   transport: {
     baseUrl: "https://chat.deepseek.com/api/v0",
-    format: "deepseek-web",
+    // The cookie executor bridges this text-only web API to OpenAI tool calls.
+    format: "openai",
     authType: "cookie",
   },
   models: [

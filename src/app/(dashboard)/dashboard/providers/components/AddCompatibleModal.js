@@ -78,6 +78,7 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated }) {
 
   const handleSubmit = async () => {
     if (!formData.name.trim() || !formData.prefix.trim() || !formData.baseUrl.trim()) return;
+    setSubmitError("");
     setSubmitting(true);
     setSubmitError("");
     try {
@@ -172,7 +173,10 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated }) {
         <Input
           label="Prefix"
           value={formData.prefix}
-          onChange={(e) => setFormData({ ...formData, prefix: e.target.value })}
+          onChange={(e) => {
+            setFormData({ ...formData, prefix: e.target.value });
+            setSubmitError("");
+          }}
           placeholder={config.prefixPlaceholder}
           hint="The provider prefix used in model IDs"
         />
@@ -215,14 +219,12 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated }) {
           </Button>
           {renderValidationResult()}
         </div>
-
         {submitError && (
-          <div className="flex items-center gap-2 p-2.5 rounded-[6px] bg-danger/10 border border-danger/30 text-danger text-xs">
+          <div role="alert" className="flex items-center gap-2 p-2.5 rounded-[6px] bg-danger/10 border border-danger/30 text-danger text-xs">
             <span className="material-symbols-outlined text-[16px] shrink-0">error</span>
             <span>{submitError}</span>
           </div>
         )}
-
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button
             onClick={handleSubmit}
