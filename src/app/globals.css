@@ -139,21 +139,21 @@
   --color-primary: #E56A4A;
   --color-primary-hover: #b8442a;
 
-  /* Surfaces (dark - near-black instrument panel) */
-  --color-bg: #050505;
-  --color-bg-alt: #0d0d0d;
-  --color-surface: #111111;
-  --color-surface-2: #1a1a1a;
-  --color-surface-3: #242424;
-  --color-sidebar: #0d0d0d;
+  /* Surfaces (dark - soft graphite, lifted off pure black) */
+  --color-bg: #0d0d0e;
+  --color-bg-alt: #141415;
+  --color-surface: #171718;
+  --color-surface-2: #1e1e1f;
+  --color-surface-3: #282829;
+  --color-sidebar: #141415;
 
-  --color-border: #242424;
-  --color-border-subtle: #1a1a1a;
+  --color-border: #2a2a2c;
+  --color-border-subtle: #202021;
 
   --color-text: #ededed;
   --color-text-main: #ededed;
   --color-text-muted: #9ca3af;
-  --color-text-subtle: #808080;
+  --color-text-subtle: #909090;
 
   --color-bg-base: var(--color-bg);
   --color-bg-secondary: var(--color-surface-2);
@@ -186,8 +186,8 @@
   --color-info-fg: #8fbde0;
   --color-info-border: rgba(91, 147, 189, 0.30);
 
-  --color-field: #0b0b0b;
-  --color-field-border: #262626;
+  --color-field: #131314;
+  --color-field-border: #2c2c2e;
 
   --shadow-soft: 0 1px 2px 0 rgba(0,0,0,0.3);
   --shadow-warm: 0 1px 2px rgba(0,0,0,0.4), 0 0 0 1px rgba(229, 106, 74, 0.22);
@@ -772,7 +772,7 @@ button:disabled,
    ============================================================ */
 .dark.ember,
 .dark.ember body {
-  background-color: #050505;
+  background-color: #12100f;
 }
 .dark.ember body {
   background-image:
@@ -781,25 +781,25 @@ button:disabled,
   background-attachment: fixed;
 }
 
-.dark.ember .bg-surface  { background-color: #0e0d0c !important; }
-.dark.ember .bg-surface-2 { background-color: #161412 !important; }
-.dark.ember .bg-surface-3 { background-color: #1f1b18 !important; }
-.dark.ember .bg-bg-alt   { background-color: #0a0908 !important; }
-.dark.ember .bg-bg       { background-color: #050505 !important; }
+.dark.ember .bg-surface  { background-color: #1a1715 !important; }
+.dark.ember .bg-surface-2 { background-color: #221d1a !important; }
+.dark.ember .bg-surface-3 { background-color: #2c2622 !important; }
+.dark.ember .bg-bg-alt   { background-color: #171413 !important; }
+.dark.ember .bg-bg       { background-color: #12100f !important; }
 
-/* Inputs: fully opaque field, near-black. */
+/* Inputs: fully opaque field, lifted off black to match the panels. */
 .dark.ember input,
 .dark.ember select,
 .dark.ember textarea {
-  background-color: #0b0b0b !important;
-  border-color: #262626 !important;
+  background-color: #16130f !important;
+  border-color: #332b26 !important;
 }
 
 .dark.ember ::-webkit-scrollbar-thumb {
-  background: #26221f;
+  background: #332d28;
 }
 .dark.ember ::-webkit-scrollbar-thumb:hover {
-  background: #332d28;
+  background: #453b34;
 }
 
 
