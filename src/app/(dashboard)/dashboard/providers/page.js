@@ -963,10 +963,10 @@ function ProviderCard({
     <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full rounded-xl">
       <div
         className={cn(
-          "flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-xl border transition-[border-color,background-color,translate] duration-200 overflow-hidden hover:border-primary/50 hover:bg-surface-2 motion-safe:hover:-translate-y-px group-focus-visible:border-primary/50 group-focus-visible:bg-surface-2",
+          "flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-xl border border-transparent transition-[background-color,box-shadow,translate] duration-200 overflow-hidden hover:bg-[color-mix(in_srgb,var(--color-primary)_5%,var(--color-surface-2))] hover:shadow-[var(--shadow-elev)] motion-safe:hover:-translate-y-px group-focus-visible:bg-[color-mix(in_srgb,var(--color-primary)_5%,var(--color-surface-2))] group-focus-visible:shadow-[var(--shadow-elev)]",
           allDisabled
-            ? "border-border-subtle bg-transparent shadow-none"
-            : "bg-surface border-border shadow-[var(--shadow-elev)]"
+            ? "bg-surface/55 shadow-none"
+            : "bg-surface shadow-[var(--shadow-elev)]"
         )}
       >
         {/* Top row: Icon + Name + Protocol + Toggle */}
