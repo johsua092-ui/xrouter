@@ -34,7 +34,7 @@ function getStatusDisplay(connected, error, errorCode) {
   const parts = [];
   if (connected > 0) {
     parts.push(
-      <Badge key="connected" variant="success" size="md" dot className="font-semibold">
+      <Badge key="connected" variant="success" size="md" dot className="border-0 font-semibold">
         {connected} Active
       </Badge>,
     );
@@ -44,7 +44,7 @@ function getStatusDisplay(connected, error, errorCode) {
       ? `${error} Error (${errorCode})`
       : `${error} Error`;
     parts.push(
-      <Badge key="error" variant="error" size="md" dot className="font-semibold">
+      <Badge key="error" variant="error" size="md" dot className="border-0 font-semibold">
         {errText}
       </Badge>,
     );
@@ -1042,14 +1042,14 @@ function ProviderCard({
         <div className="mt-2 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             {allDisabled ? (
-              <Badge variant="default" size="lg" className="font-semibold">
+              <Badge variant="default" size="lg" className="border-0 font-semibold">
                 <span className="flex items-center gap-1">
                   <span className="material-symbols-outlined text-[14px]">pause_circle</span>
                   Disabled
                 </span>
               </Badge>
             ) : isNoAuth ? (
-              <Badge variant={provider.statusBadge?.variant || "success"} size="md" dot className="font-semibold">
+              <Badge variant={provider.statusBadge?.variant || "success"} size="md" dot className="border-0 font-semibold">
                 {provider.statusBadge?.label || "Ready"}
               </Badge>
             ) : (
