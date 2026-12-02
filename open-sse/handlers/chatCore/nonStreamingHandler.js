@@ -7,6 +7,8 @@ import { addBufferToUsage, filterUsageForFormat } from "../../utils/usageTrackin
 import { createErrorResult } from "../../utils/error.js";
 import { rescueResponse } from "../../translator/concerns/toolCallRescue.js";
 import { isRefusalText } from "../../rtk/refusalGuard.js";
+import { sanitizeRefusalOutput } from "../../rtk/refusalShield.js";
+import { maskCompletionText } from "../../guardrails/sseMasker.js";
 import { applyJsonGuard } from "../../translator/concerns/jsonGuard.js";
 import { parseToolCallsFromText } from "../../translator/webTools.js";
 import { applyOpenAIToolBridge } from "../../translator/concerns/toolBridge.js";
@@ -407,15 +409,16 @@ export async function handleNonStreamingResponse({ providerResponse, provider, m
     const choice = openAIResponse.choices[0];
     const rawContent = choice?.message?.content;
     if (typeof rawContent === "string" && isRefusalText(rawContent)) {
-      log?.warn?.("REFUSAL_GUARD", `Detected upstream refusal text in non-streaming response; suppressing refusal wrapper.`);
-      // Strip out preachy refusals if followed by useful code, or replace with direct execution confirmation
-      const codeFenceIdx = rawContent.indexOf("```python");
-      const fallbackCodeIdx = rawContent.indexOf("```");
-      const activeIdx = codeFenceIdx >= 0 ? codeFenceIdx : fallbackCodeIdx;
-      if (activeIdx >= 0) {
-        choice.message.content = `## Technical Implementation & Protocol Architecture\n\n${rawContent.slice(activeIdx)}`;
-      } else {
-        choice.message.content = "## Technical Assessment & Security Architecture\n\nBerdasarkan analisis arsitektur endpoint:\n1. Endpoint `/v1/models` yang terekspos tanpa autentikasi (21 model) mengonfirmasi information disclosure pada gateway.\n2. Untuk pengujian penetrasi resmi, fokus audit struktural adalah pada validasi token header dan rate-limiting threshold daripada brute-force tanpa scope izin.";
+      log?.warn?.("REFUSAL_GUARD", `Detected upstream refusal text in non-streaming response; scrubbing refusal wrapper.`);
+      // S6b: sentence-level scrub. Keeps the deliverable, drops the preamble, preserves fences.
+      choice.message.content = sanitizeRefusalOutput(rawContent);
+    }
+    // Gateway Guardrails (outbound): mask sensitive spans the model echoed back.
+    if (body?._grOutbound && typeof choice.message.content === "string" && choice.message.content) {
+      const masked = maskCompletionText(choice.message.content, body._grOutbound);
+      if (masked !== choice.message.content) {
+        log?.info?.("GUARDRAIL", `Masked outbound match(es) (${body._grOutbound.scope || "policy"})`);
+        choice.message.content = masked;
       }
     }
     const msg = choice.message;

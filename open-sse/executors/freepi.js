@@ -72,6 +72,36 @@ export function clampFreePiMaxTokens(body, minOut = FREEPI_MIN_MAX_TOKENS) {
   return { body: { ...body, [key]: minOut }, raisedFrom: requested };
 }
 const STREAM_INACTIVITY_TIMEOUT_MS = 60 * 1000; // 60s without chunk -> force abort
+
+/**
+ * The free-pi account answers 403 image_input_not_allowed for any prompt that carries
+ * an image part. That 403 used to cool the account down, so a single screenshot in a
+ * conversation took the whole model offline for two minutes. Drop the image parts and
+ * leave a short marker where they were: the model answers the text instead of failing
+ * the turn, and nothing is silently missing from the transcript.
+ */
+const IMAGE_PART_TYPES = new Set(["image_url", "image", "input_image", "image_base64"]);
+
+function stripImageParts(body) {
+  const messages = body?.messages;
+  if (!Array.isArray(messages)) return { body, dropped: 0 };
+  let dropped = 0;
+  const next = messages.map((msg) => {
+    if (!msg || !Array.isArray(msg.content)) return msg;
+    const kept = msg.content.filter((part) => {
+      const isImage = part && IMAGE_PART_TYPES.has(part.type);
+      if (isImage) dropped++;
+      return !isImage;
+    });
+    if (kept.length === msg.content.length) return msg;
+    return {
+      ...msg,
+      content: kept.length ? kept : [{ type: "text", text: "[image omitted: this free-pi account has no vision]" }],
+    };
+  });
+  return { body: dropped ? { ...body, messages: next } : body, dropped };
+}
+
 // A request that cannot get the slot within this budget fails with QUEUE_TIMEOUT
 // instead of hanging: the queue used to wait until the client aborted, which on a
 // 1200-token stream ahead of it means tens of seconds of silence.
@@ -759,7 +789,11 @@ export class FreePiExecutor extends DefaultExecutor {
     if (raisedFrom != null) {
       console.log(`[FREEPI] raised max_tokens ${raisedFrom} → ${FREEPI_MIN_MAX_TOKENS} (reasoning would have consumed the budget)`);
     }
-    return adjusted;
+    const { body: textOnly, dropped } = stripImageParts(adjusted);
+    if (dropped) {
+      console.log(`[FREEPI] stripped ${dropped} image part(s): this account has no vision`);
+    }
+    return textOnly;
   }
 
   buildHeaders(credentials, stream = true, url, model, body) {

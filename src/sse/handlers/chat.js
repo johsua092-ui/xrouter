@@ -208,6 +208,33 @@ export async function handleChat(request, clientRawRequest = null, options = {})
   }
   const comboModels = await getComboModels(comboEntryName);
 
+  // Gateway Guardrails (inbound): scan the prompt before it leaves the gateway.
+  // A secret hit is a hard gate; other matches follow the policy action.
+  try {
+    const { applyInboundGuardrails, buildOutboundPlan } = await import("@/lib/guardrails/hook.js");
+    let guardIp = "";
+    try { guardIp = getClientIp(request) || ""; } catch { guardIp = ""; }
+    const guardResult = await applyInboundGuardrails(body, {
+      apiKey,
+      model: modelStr,
+      combo: comboModels ? comboEntryName : "",
+      ip: guardIp,
+      actor: apiKey ? apiKey.slice(0, 8) : null,
+      userAgent,
+      path: "/v1/chat/completions",
+      guardrailsEnabled: settings?.guardrailsEnabled,
+    });
+    if (guardResult?.blocked) {
+      log.warn("GUARDRAIL", `Blocked request on ${guardResult.policy?.id}: ${JSON.stringify(guardResult.findings)}`);
+      return errorResponse(guardResult.status || 451, guardResult.reason || "Blocked by gateway guardrail policy");
+    }
+    if (guardResult?.policy) {
+      const outboundPlan = buildOutboundPlan(guardResult.policy);
+      if (outboundPlan) body._grOutbound = outboundPlan;
+    }
+    if (guardResult?.masked) log.info("GUARDRAIL", `Masked ${guardResult.masked} match(es) inbound (${guardResult.policy?.id})`);
+  } catch { /* guardrails fail open — routing must not depend on the policy store */ }
+
   // Apply Gateway Prompt Injections for Combo or Model
   try {
     const { applyPromptInjectionsToBody } = await import("@/lib/db/repos/promptInjectionRepo.js");
@@ -436,7 +463,6 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
 
   // If Semantic Cache hit, return immediately without touching accounts or upstream
   const chatSettingsEarly = await getSettings();
-  console.log(`[EARLY_CACHE_CHECK] model: ${provider}/${effectiveModel}, enabled: ${chatSettingsEarly.semanticCacheEnabled}`);
   if (chatSettingsEarly.semanticCacheEnabled) {
     const cached = checkSemanticCache(body, `${provider}/${effectiveModel}`);
     if (cached) {

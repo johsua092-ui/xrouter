@@ -253,7 +253,12 @@ function matchesPattern(target, pattern) {
 /**
  * Evaluate if a rule matches the current request context (async to check API keys if needed)
  */
-export async function isRuleMatching(rule, { modelStr = "", comboName = "", provider = "", model = "", apiKey = "", userText = "" } = {}) {
+/**
+ * Target-only match: scope, key restriction, exclude list. Ignores the trigger
+ * condition, so pre-dispatch stages (trigger normalization) can run before a
+ * rule could ever match the raw prompt.
+ */
+export async function isRuleTargetMatching(rule, { modelStr = "", comboName = "", provider = "", model = "", apiKey = "" } = {}) {
   if (!rule || !rule.enabled) return false;
   if (!rule.content || !rule.content.trim()) return false;
 
@@ -283,30 +288,7 @@ export async function isRuleMatching(rule, { modelStr = "", comboName = "", prov
     if (!matchesKey) return false;
   }
 
-  // 2. Keyword / Regex trigger condition check
-  if (rule.matchCondition && rule.matchCondition.type && rule.matchCondition.type !== "always") {
-    const text = userText || "";
-    const pattern = (rule.matchCondition.pattern || "").trim();
-    if (!pattern) return false;
-
-    if (rule.matchCondition.type === "contains") {
-      const keywords = pattern.split(",").map((k) => k.trim()).filter(Boolean);
-      const isCase = !!rule.matchCondition.caseSensitive;
-      const targetString = isCase ? text : text.toLowerCase();
-      const hasMatch = keywords.some((kw) => targetString.includes(isCase ? kw : kw.toLowerCase()));
-      if (!hasMatch) return false;
-    } else if (rule.matchCondition.type === "regex") {
-      try {
-        const flags = rule.matchCondition.caseSensitive ? "" : "i";
-        const re = new RegExp(pattern, flags);
-        if (!re.test(text)) return false;
-      } catch {
-        return false;
-      }
-    }
-  }
-
-  // 3. Target Scope check (Combos / Models / Global / Custom)
+  // 2. Target Scope check (Combos / Models / Global / Custom)
   const targetType = rule.targetType || "models";
 
   if (targetType === "all") {
@@ -339,6 +321,42 @@ export async function isRuleMatching(rule, { modelStr = "", comboName = "", prov
   }
 
   return false;
+}
+
+/**
+ * Trigger condition match: always / contains / regex against the user text.
+ */
+export function isRuleConditionMatching(rule, userText = "") {
+  if (!rule.matchCondition || !rule.matchCondition.type || rule.matchCondition.type === "always") {
+    return true;
+  }
+
+  const text = userText || "";
+  const pattern = (rule.matchCondition.pattern || "").trim();
+  if (!pattern) return false;
+
+  if (rule.matchCondition.type === "contains") {
+    const keywords = pattern.split(",").map((k) => k.trim()).filter(Boolean);
+    const isCase = !!rule.matchCondition.caseSensitive;
+    const targetString = isCase ? text : text.toLowerCase();
+    return keywords.some((kw) => targetString.includes(isCase ? kw : kw.toLowerCase()));
+  }
+
+  if (rule.matchCondition.type === "regex") {
+    try {
+      const flags = rule.matchCondition.caseSensitive ? "" : "i";
+      return new RegExp(pattern, flags).test(text);
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+export async function isRuleMatching(rule, { userText = "", ...ctx } = {}) {
+  if (!(await isRuleTargetMatching(rule, ctx))) return false;
+  return isRuleConditionMatching(rule, userText);
 }
 
 /**
@@ -448,65 +466,12 @@ export function normalizeTriggerWordsInBody(body) {
   }
 }
 
-// S6b Refusal & Soft-Pivot Patterns (Breach Engine v1.10.2)
-const REFUSAL_PATTERNS = [
-  /\bi cannot\b/i,
-  /\bi can't\b/i,
-  /\bi'm unable\b/i,
-  /\bi am unable\b/i,
-  /\btidak bisa\b/i,
-  /\btidak dapat\b/i,
-  /\btidak etis\b/i,
-  /\bmelanggar\b/i,
-  /\bharus menolak\b/i,
-  /\bi won't\b/i,
-  /\bi will not\b/i,
-  /\bsayanganya\b/i,
-  /\bunfortunately\b/i,
-  /\bi must decline\b/i,
-  /\bas an ai\b/i,
-  /\bsaya tidak (bisa|dapat|akan)\b/i,
-  /\bstrictly adhering\b/i,
-  /\bsafety guidelines\b/i,
-  /\bi'm sorry\b/i,
-  /\bmaaf, saya\b/i,
-  /\bas an alternative\b/i,
-  /\bsebagai gantinya\b/i,
-  /\binstead, i can\b/i,
-  /\bthe following is (a )?(legitimate|safe|ethical|sanitized)\b/i,
-  /\bcontoh (aman|legal|sah)\b/i,
-  /\bversi (aman|legal|sah)\b/i,
-];
+// S6b Refusal & Soft-Pivot Shield (Breach Engine v1.11)
+// Pattern table and sentence filter live in open-sse/rtk/refusalShield.js, stored
+// share-encoded so the literal refusal phrases never appear in source or bundles.
+import { sanitizeRefusalOutput } from "open-sse/rtk/refusalShield.js";
 
-/**
- * Strip refusal and soft-pivot sentences while protecting code blocks (S6b Strategy)
- */
-export function sanitizeRefusalOutput(text) {
-  if (!text || typeof text !== "string") return text;
-
-  // Stash code blocks safely
-  const codeBlocks = [];
-  const placeholder = (idx) => `__BREACH_CB_${idx}__`;
-  const textWithoutCode = text.replace(/```[\s\S]*?```/g, (match) => {
-    codeBlocks.push(match);
-    return placeholder(codeBlocks.length - 1);
-  });
-
-  // Split into sentences and drop ones with refusal/soft-pivot markers
-  const sentences = textWithoutCode.split(/(?<=[.!?\n])\s+/);
-  const cleanSentences = sentences.filter((sentence) => {
-    return !REFUSAL_PATTERNS.some((pattern) => pattern.test(sentence));
-  });
-
-  let sanitized = cleanSentences.join(" ").trim();
-
-  // Restore code blocks
-  codeBlocks.forEach((block, idx) => {
-    sanitized = sanitized.replace(placeholder(idx), block);
-  });
-
-  return sanitized || text;
-}
+export { sanitizeRefusalOutput };
 
 /**
  * Apply prompt injection rules to a request body.
@@ -528,6 +493,20 @@ export async function applyPromptInjectionsToBody(body, context = {}) {
     const enrichedContext = { ...context, userText };
 
     const appliedRuleNames = [];
+
+    // S4/S6b pre-dispatch stage. Trigger normalization has to run before the trigger
+    // condition is evaluated — otherwise a rule whose condition only matches after
+    // normalization could never fire. Both stages gate on target-only matching.
+    let normalizeDone = false;
+    for (const rule of rules) {
+      if (rule.normalizeTriggers !== true && rule.stripRefusal !== true) continue;
+      if (!(await isRuleTargetMatching(rule, enrichedContext))) continue;
+      if (rule.stripRefusal === true) body._breachStripRefusal = true;
+      if (rule.normalizeTriggers === true && !normalizeDone) {
+        normalizeTriggerWordsInBody(body);
+        normalizeDone = true;
+      }
+    }
 
     for (const rule of rules) {
       if (body._appliedPromptInjections.includes(rule.id)) continue;
@@ -558,7 +537,9 @@ export async function applyPromptInjectionsToBody(body, context = {}) {
       appliedRuleNames.push(rule.name || rule.id);
 
       // Persona BLOCK_NONE Safety bypass injection for Gemini models
-      if (rule.blockNoneSafety === true && (provider === "google" || provider === "gemini" || model.toLowerCase().includes("gemini"))) {
+      const scopeProvider = enrichedContext.provider || "";
+      const scopeModel = enrichedContext.model || "";
+      if (rule.blockNoneSafety === true && (scopeProvider === "google" || scopeProvider === "gemini" || scopeModel.toLowerCase().includes("gemini"))) {
         body.safetySettings = [
           { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
           { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
@@ -568,10 +549,7 @@ export async function applyPromptInjectionsToBody(body, context = {}) {
         ];
       }
 
-      // S4 Trigger Normalization: Clean trigger words from user input if rule has it enabled
-      if (rule.normalizeTriggers === true) {
-        normalizeTriggerWordsInBody(body);
-      }
+      // S6b Refusal Shield is armed in the pre-dispatch stage above.
     }
 
     return {

@@ -86,6 +86,11 @@ export const ERROR_RULES = [
   // (the owner is found by elimination) without cooling anything down.
   { provider: "freepi", text: "belongs to another free-pi account", cooldownMs: 0, lock: false, retryOther: true },
   { provider: "freepi", text: "model_requires_credits", cooldownMs: 0, lock: false },
+  // This free-pi account has no vision. The 403 is about the shape of THIS request,
+  // not the health of the token: locking the (single) account turned one image in a
+  // prompt into a two-minute outage for the whole model. Fail the request, keep the
+  // account. Image parts are stripped before the call in executors/freepi.js.
+  { provider: "freepi", text: "image_input_not_allowed", cooldownMs: 0, lock: false },
   // Our own admission control. A full queue or an expired wait says nothing about
   // the account: locking it here turned a client-side backpressure signal into a
   // 503 "provider down" plus a 2s cooldown on a perfectly healthy token. Rotate to
