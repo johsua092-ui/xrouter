@@ -57,13 +57,16 @@ async function runImportJob(jobId) {
 
   try {
     const { importDbProgressive } = await import("./index.js");
-    await importDbProgressive(job.payload, (progress) => {
+    const imported = await importDbProgressive(job.payload, (progress) => {
       const current = store.get(jobId);
       if (!current) return;
       current.progress = progress;
       current.message = `Importing ${progress.currentSection} (${progress.done}/${progress.total})`;
       touch(current);
     });
+    const unrecoverableConnections = (imported?.providerConnections || []).filter(
+      (c) => c?.needsReauth === true
+    ).length;
 
     const current = store.get(jobId);
     if (!current) return;
@@ -74,7 +77,6 @@ async function runImportJob(jobId) {
       currentSection: "done",
     };
     current.payload = null;
-    current.pollTokenHash = null;
 
     try {
       const { getSettings } = await import("./repos/settingsRepo.js");
@@ -93,6 +95,11 @@ async function runImportJob(jobId) {
     }
 
     current.status = "done";
+    current.unrecoverableConnections = unrecoverableConnections;
+    current.warning =
+      unrecoverableConnections > 0
+        ? `Database imported, but ${unrecoverableConnections} connection(s) from another machine could not be decrypted and require re-authentication.`
+        : null;
     current.message = "Import completed";
     touch(current);
   } catch (err) {
@@ -102,7 +109,6 @@ async function runImportJob(jobId) {
     current.error = err?.message || "Failed to import database";
     current.message = "Import failed";
     current.payload = null;
-    current.pollTokenHash = null;
     touch(current);
   } finally {
     scheduleResultCleanup(jobId);

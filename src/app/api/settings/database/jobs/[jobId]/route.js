@@ -43,6 +43,8 @@ export async function GET(request, context) {
       progress: job.progress?.percent ?? 0,
       section: job.progress?.currentSection || null,
       message: job.message || null,
+      unrecoverableConnections: job.unrecoverableConnections || 0,
+      warning: job.warning || null,
     };
     if (job.status === "error") {
       response.error = job.error || "Failed to import database";

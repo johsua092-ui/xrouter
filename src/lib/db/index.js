@@ -1,6 +1,67 @@
 // Public API barrel — all DB functions
 import { getAdapter } from "./driver.js";
 import { stringifyJson, parseJson } from "./helpers/jsonCol.js";
+import { sealCredential, unsealCredential, tryUnsealCredential } from "../vault/credentialVault.js";
+
+const CONNECTION_CREDENTIAL_FIELDS = ["apiKey", "accessToken", "refreshToken"];
+const IMPORT_UNSEAL_ERROR_MSG =
+  "Credential cannot be decrypted on this machine; please re-authenticate or re-enter your API key.";
+
+function mapConnectionCredentials(data, transformFn) {
+  if (!data || typeof data !== "object") return data;
+  const next = { ...data };
+  for (const field of CONNECTION_CREDENTIAL_FIELDS) {
+    if (typeof next[field] === "string" && next[field]) {
+      next[field] = transformFn(next[field]);
+    }
+  }
+  return next;
+}
+
+function prepareImportedConnection(conn) {
+  const { id, provider, authType, name, email, priority, isActive, createdAt, updatedAt, ...rest } = conn;
+  const nextRest = { ...rest };
+  let unrecoverable = false;
+
+  for (const field of CONNECTION_CREDENTIAL_FIELDS) {
+    const val = nextRest[field];
+    if (typeof val !== "string" || !val) continue;
+    if (val.startsWith("enc:v1:")) {
+      const res = tryUnsealCredential(val, { silent: true });
+      if (res.needsReauth) {
+        unrecoverable = true;
+      } else {
+        nextRest[field] = sealCredential(res.value);
+      }
+    } else {
+      nextRest[field] = sealCredential(val);
+    }
+  }
+
+  let effectiveIsActive = isActive === false ? 0 : 1;
+  if (unrecoverable) {
+    nextRest.needsReauth = true;
+    nextRest.testStatus = "needs_reauth";
+    nextRest.lastError = IMPORT_UNSEAL_ERROR_MSG;
+    effectiveIsActive = 0;
+  }
+
+  return {
+    row: [
+      id,
+      provider,
+      authType || "oauth",
+      name || null,
+      email || null,
+      priority || null,
+      effectiveIsActive,
+      stringifyJson(nextRest),
+      createdAt || new Date().toISOString(),
+      updatedAt || new Date().toISOString(),
+    ],
+    unrecoverable,
+  };
+}
 
 // Settings
 export {
@@ -121,7 +182,7 @@ export async function exportDb(options = null) {
     out.settings = await exportSettings();
   }
   if (isIncluded("providers")) {
-    out.providerConnections = db.all(`SELECT * FROM providerConnections`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, provider: r.provider, authType: r.authType, name: r.name, email: r.email, priority: r.priority, isActive: r.isActive === 1, createdAt: r.createdAt, updatedAt: r.updatedAt }));
+    out.providerConnections = db.all(`SELECT * FROM providerConnections`).map((r) => ({ ...mapConnectionCredentials(parseJson(r.data, {}), unsealCredential), id: r.id, provider: r.provider, authType: r.authType, name: r.name, email: r.email, priority: r.priority, isActive: r.isActive === 1, createdAt: r.createdAt, updatedAt: r.updatedAt }));
     out.providerNodes = db.all(`SELECT * FROM providerNodes`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, type: r.type, name: r.name, createdAt: r.createdAt, updatedAt: r.updatedAt }));
     out.proxyPools = db.all(`SELECT * FROM proxyPools`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, isActive: r.isActive === 1, testStatus: r.testStatus, createdAt: r.createdAt, updatedAt: r.updatedAt }));
   }
@@ -230,6 +291,8 @@ export async function importDb(payload) {
     existingApiKeys[r.id] = r;
   }
 
+  let unrecoverableConnections = 0;
+
   db.transaction(() => {
     // Selectively wipe and restore only sections present in payload (allows partial backups & backward compatibility)
     if (payload.settings !== undefined) {
@@ -240,10 +303,11 @@ export async function importDb(payload) {
     if (payload.providerConnections !== undefined) {
       db.run(`DELETE FROM providerConnections`);
       for (const c of payload.providerConnections || []) {
-        const { id, provider, authType, name, email, priority, isActive, createdAt, updatedAt, ...rest } = c;
+        const prepared = prepareImportedConnection(c);
+        if (prepared.unrecoverable) unrecoverableConnections++;
         db.run(
           `INSERT OR REPLACE INTO providerConnections(id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [id, provider, authType || "oauth", name || null, email || null, priority || null, isActive === false ? 0 : 1, stringifyJson(rest), createdAt || new Date().toISOString(), updatedAt || new Date().toISOString()]
+          prepared.row
         );
       }
     }
@@ -408,6 +472,12 @@ export async function importDb(payload) {
     }
   });
 
+  if (unrecoverableConnections > 0) {
+    console.warn(
+      `[CredentialVault] ${unrecoverableConnections} imported connection(s) could not be decrypted (machine ID mismatch) and were marked needs_reauth.`
+    );
+  }
+
   return await exportDb();
 }
 
@@ -478,15 +548,18 @@ export async function importDbProgressive(payload, onProgress) {
     await finishStage("settings", stages.findIndex(([name]) => name === "settings"));
   }
 
+  let unrecoverableConnections = 0;
+
   if (has("providerConnections") || has("providerNodes") || has("proxyPools")) {
     db.transaction(() => {
       if (payload.providerConnections !== undefined) {
         db.run(`DELETE FROM providerConnections`);
         for (const c of payload.providerConnections || []) {
-          const { id, provider, authType, name, email, priority, isActive, createdAt, updatedAt, ...rest } = c;
+          const prepared = prepareImportedConnection(c);
+          if (prepared.unrecoverable) unrecoverableConnections++;
           db.run(
             `INSERT OR REPLACE INTO providerConnections(id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [id, provider, authType || "oauth", name || null, email || null, priority || null, isActive === false ? 0 : 1, stringifyJson(rest), createdAt || new Date().toISOString(), updatedAt || new Date().toISOString()]
+            prepared.row
           );
         }
       }
@@ -674,6 +747,12 @@ export async function importDbProgressive(payload, onProgress) {
       }
     });
     await finishStage("autoBackup", stages.findIndex(([name]) => name === "autoBackup"));
+  }
+
+  if (unrecoverableConnections > 0) {
+    console.warn(
+      `[CredentialVault] ${unrecoverableConnections} imported connection(s) could not be decrypted (machine ID mismatch) and were marked needs_reauth.`
+    );
   }
 
   return await exportDb();

@@ -1,3 +1,23 @@
+# v0.1.3 (2026-12-02)
+
+### Bug Fix — CredentialVault: Portable DB Backup/Restore, Auto-Quarantine & Summary Logging
+
+- **Symptom** — restoring a DB backup onto another machine or after an OS/container rebuild triggered repeated `[CredentialVault] Failed to unseal credential: Unsupported state or unable to authenticate data` errors and left broken connections active.
+- **Root cause** — `exportDb()` exported raw `enc:v1:...` ciphertexts bound to the source machine's `machineIdSync()`, `importDb()` / `importDbProgressive()` wrote them without re-sealing or checking decryptability, and `unsealCredential()` logged on every read without quarantining unrecoverable connections.
+- **Fix** —
+  - `src/lib/vault/credentialVault.js`: added `tryUnsealCredential(stored, options)` with `{ silent }` support and deduplicated error logging (`failedUnsealLogCache`).
+  - `src/lib/db/repos/connectionsRepo.js`: consolidated lazy credential getters via `defineLazyCredentialField()`; on unseal failure, persists `isActive = 0`, `needsReauth = true`, and `testStatus = "needs_reauth"` to SQLite, invalidates router snapshot, and emits a single batched summary warning.
+  - `src/lib/db/index.js`: unseals `providerConnections` credentials in `exportDb()`, re-seals plaintext credentials for the target machine in `importDb()` / `importDbProgressive()`, and marks unrecoverable foreign `enc:v1:...` rows as `needs_reauth`.
+
+### Bug Fix — Database Import: Preserve Poll Token & Prevent Mid-Import 401 "Invalid password"
+
+- **Symptom** — importing a DB backup with a valid password showed an `"Invalid password"` error notification even though the import succeeded in the background.
+- **Root cause** — `POST /api/settings/database/jobs` omitted `pollToken` from its `202` response (causing the dashboard to fall back to `x-9r-password` polling while `importDbProgressive()` overwrote `settings`), and `importJobs.js` cleared `pollTokenHash = null` before `configureTelegramBackup()` and `status = "done"`.
+- **Fix** —
+  - `src/app/api/settings/database/jobs/route.js`: included `pollToken: job.pollToken` in the `202` JSON response.
+  - `src/lib/db/importJobs.js`, `src/app/api/settings/database/jobs/[jobId]/route.js`, `src/app/api/settings/database/route.js`, `src/app/(dashboard)/dashboard/profile/page.js`: retained `pollTokenHash` for the job TTL and surfaced `unrecoverableConnections` / `warning` in import responses and dashboard status.
+- **Verified by** — `tests/unit/credential-vault.test.js` (7/7 passed), `tests/unit/import-job-poll-token.test.js` (5/5 passed), and Next.js Turbopack production build.
+
 # v0.1.2 (2026-12-01)
 
 ### Bug Fix — Dashboard Chat: Add `/api/dashboard/chat/completions` Route
