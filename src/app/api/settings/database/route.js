@@ -42,7 +42,14 @@ export async function POST(request) {
     if (!isCliRequest(request) && !(await verifyDashboardPassword(password))) {
       return NextResponse.json({ error: "Invalid password" }, { status: 401 });
     }
-    await importDb(payload);
+    const imported = await importDb(payload);
+    const unrecoverableConnections = (imported?.providerConnections || []).filter(
+      (c) => c?.needsReauth === true
+    ).length;
+    const warning =
+      unrecoverableConnections > 0
+        ? `Database imported, but ${unrecoverableConnections} connection(s) from another machine could not be decrypted and require re-authentication.`
+        : null;
 
     // Ensure proxy settings take effect immediately after a DB import.
     try {
@@ -61,7 +68,7 @@ export async function POST(request) {
       console.warn("[Settings][DatabaseImport] Failed to reschedule auto backup:", err.message);
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, unrecoverableConnections, warning });
   } catch (error) {
     console.log("Error importing database:", error);
     return NextResponse.json(

@@ -1018,7 +1018,7 @@ export default function ProfilePage() {
           progress: data.progress,
         });
       }
-      if (status === "done" || status === "completed" || status === "success") return;
+      if (status === "done" || status === "completed" || status === "success") return data;
       if (status === "failed" || status === "error") {
         throw new Error(data.error || "Failed to import database");
       }
@@ -1040,6 +1040,7 @@ export default function ProfilePage() {
     if (!res.ok) {
       throw new Error(data.error || "Failed to import database");
     }
+    return data;
   };
 
   const runImportDatabase = async (password) => {
@@ -1056,6 +1057,7 @@ export default function ProfilePage() {
       // Prefer the background job flow (agent B); fall back to the direct
       // POST when the job endpoint answers 404/405 (not built yet).
       let usedJob = false;
+      let importResult = null;
       try {
         const jobRes = await fetch(IMPORT_JOB_ENDPOINT, {
           method: "POST",
@@ -1063,7 +1065,7 @@ export default function ProfilePage() {
           body: JSON.stringify(body),
         });
         if (jobRes.status === 404 || jobRes.status === 405) {
-          await runDirectImport(body);
+          importResult = await runDirectImport(body);
         } else {
           const jobData = await jobRes.json().catch(() => ({}));
           if (!jobRes.ok) {
@@ -1077,23 +1079,27 @@ export default function ProfilePage() {
               section: jobData.section || "",
               progress: jobData.progress,
             });
-            await pollImportJob(jobData.jobId, password, jobData.pollToken);
+            importResult = await pollImportJob(jobData.jobId, password, jobData.pollToken);
           } else {
-            await runDirectImport(body);
+            importResult = await runDirectImport(body);
           }
         }
       } catch (err) {
         // Network-level failure of the job endpoint (not a job failure) also
         // falls back to the direct import instead of failing the restore.
         if (!usedJob && (err instanceof TypeError)) {
-          await runDirectImport(body);
+          importResult = await runDirectImport(body);
         } else {
           throw err;
         }
       }
 
       await reloadSettings();
-      setDbStatus({ type: "success", message: "Database imported successfully" });
+      if (importResult?.warning) {
+        setDbStatus({ type: "error", message: importResult.warning });
+      } else {
+        setDbStatus({ type: "success", message: "Database imported successfully" });
+      }
     } catch (err) {
       setDbStatus({ type: "error", message: err.message || "Invalid backup file" });
     } finally {

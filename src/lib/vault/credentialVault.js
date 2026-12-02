@@ -6,11 +6,13 @@ const VAULT_SALT = "xrouter-credential-vault-salt-2026";
 
 let customMasterKey = null;
 let cachedDerivedKey = null;
+const failedUnsealLogCache = new Set();
 
 export function setVaultMasterKey(key) {
   if (typeof key === "string" && key.trim()) {
     customMasterKey = crypto.createHash("sha256").update(key.trim()).digest();
     cachedDerivedKey = null;
+    failedUnsealLogCache.clear();
   }
 }
 
@@ -44,26 +46,51 @@ export function sealCredential(plaintext) {
 }
 
 /**
- * Decrypt credential sealed with sealCredential.
- * Backward compatible with plaintext legacy values.
+ * Attempt to decrypt a credential sealed with sealCredential.
+ * Returns { value, ok, needsReauth } and deduplicates repeated error logs
+ * for the same unrecoverable ciphertext.
  */
-export function unsealCredential(stored) {
-  if (typeof stored !== "string" || !stored) return stored;
-  if (!stored.startsWith("enc:v1:")) return stored; // Plaintext legacy, return as-is
+export function tryUnsealCredential(stored, options = {}) {
+  if (typeof stored !== "string" || !stored) {
+    return { value: stored, ok: true, needsReauth: false };
+  }
+  if (!stored.startsWith("enc:v1:")) {
+    return { value: stored, ok: true, needsReauth: false }; // Plaintext legacy, return as-is
+  }
 
   const parts = stored.split(":");
-  if (parts.length !== 5) return stored;
+  if (parts.length !== 5) {
+    return { value: stored, ok: false, needsReauth: true };
+  }
   const [, , ivHex, tagHex, dataHex] = parts;
 
   try {
     const key = deriveKey();
     const decipher = crypto.createDecipheriv(ENCRYPT_ALGO, key, Buffer.from(ivHex, "hex"));
     decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-    return decipher.update(Buffer.from(dataHex, "hex")) + decipher.final("utf8");
+    const plaintext = decipher.update(Buffer.from(dataHex, "hex")) + decipher.final("utf8");
+    return { value: plaintext, ok: true, needsReauth: false };
   } catch (err) {
-    console.error("[CredentialVault] Failed to unseal credential:", err.message);
-    return stored;
+    if (!options.silent && !failedUnsealLogCache.has(stored)) {
+      if (failedUnsealLogCache.size >= 1000) {
+        failedUnsealLogCache.clear();
+      }
+      failedUnsealLogCache.add(stored);
+      console.error(
+        "[CredentialVault] Failed to unseal credential (machine ID mismatch or corrupted data):",
+        err.message
+      );
+    }
+    return { value: stored, ok: false, needsReauth: true };
   }
+}
+
+/**
+ * Decrypt credential sealed with sealCredential.
+ * Backward compatible with plaintext legacy values.
+ */
+export function unsealCredential(stored) {
+  return tryUnsealCredential(stored).value;
 }
 
 /**

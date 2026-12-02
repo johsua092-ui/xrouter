@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
-import { sealCredential, unsealCredential } from "../../vault/credentialVault.js";
+import { sealCredential, tryUnsealCredential } from "../../vault/credentialVault.js";
 
 const OPTIONAL_FIELDS = [
   "displayName", "email", "globalPriority", "defaultModel",
@@ -33,13 +33,91 @@ function resetHealthStateOnActivation(existing, patch) {
   return normalized;
 }
 
+const CREDENTIAL_FIELDS = ["apiKey", "accessToken", "refreshToken"];
+const UNSEAL_ERROR_MSG =
+  "Credential cannot be decrypted on this machine; please re-authenticate or re-enter your API key.";
+
+const quarantinedIds = new Set();
+const pendingSummaryIds = new Set();
+let summaryTimer = null;
+
+function scheduleQuarantineSummaryLog(id) {
+  pendingSummaryIds.add(id);
+  if (summaryTimer) return;
+  summaryTimer = setTimeout(() => {
+    const count = pendingSummaryIds.size;
+    pendingSummaryIds.clear();
+    summaryTimer = null;
+    if (count > 0) {
+      console.warn(
+        `[CredentialVault] ${count} connection(s) could not be decrypted (machine ID mismatch) and were marked needs_reauth.`
+      );
+    }
+  }, 50);
+  if (typeof summaryTimer.unref === "function") summaryTimer.unref();
+}
+
+function quarantineConnectionInDb(id, extra) {
+  if (!id || quarantinedIds.has(id)) return;
+  quarantinedIds.add(id);
+  scheduleQuarantineSummaryLog(id);
+
+  const nextData = {
+    ...extra,
+    needsReauth: true,
+    testStatus: "needs_reauth",
+    lastError: UNSEAL_ERROR_MSG,
+  };
+  Promise.resolve()
+    .then(async () => {
+      const db = await getAdapter();
+      db.run(
+        `UPDATE providerConnections SET isActive = 0, data = ?, updatedAt = ? WHERE id = ?`,
+        [stringifyJson(nextData), new Date().toISOString(), id]
+      );
+      invalidateConnectionSnapshot();
+    })
+    .catch(() => {});
+}
+
+function defineLazyCredentialField(conn, extra, field) {
+  if (!extra[field] || typeof extra[field] !== "string" || !extra[field].startsWith("enc:v1:")) {
+    return;
+  }
+  let unsealedValue;
+  Object.defineProperty(conn, field, {
+    get() {
+      if (unsealedValue === undefined) {
+        if (conn.needsReauth === true || conn.testStatus === "needs_reauth") {
+          unsealedValue = null;
+          return unsealedValue;
+        }
+        const result = tryUnsealCredential(extra[field], { silent: true });
+        if (result.needsReauth) {
+          conn.needsReauth = true;
+          conn.testStatus = "needs_reauth";
+          conn.isActive = false;
+          conn.lastError = UNSEAL_ERROR_MSG;
+          quarantineConnectionInDb(conn.id, extra);
+          unsealedValue = null;
+        } else {
+          unsealedValue = result.value;
+        }
+      }
+      return unsealedValue;
+    },
+    set(v) {
+      unsealedValue = v;
+      extra[field] = v;
+    },
+    enumerable: true,
+    configurable: true,
+  });
+}
+
 function rowToConn(row) {
   if (!row) return null;
   const extra = parseJson(row.data, {});
-
-  let unsealedApiKey;
-  let unsealedAccessToken;
-  let unsealedRefreshToken;
 
   const conn = {
     ...extra,
@@ -55,38 +133,8 @@ function rowToConn(row) {
   };
 
   // Lazy unseal credentials on demand to prevent CPU stalls when loading thousands of rows
-  if (extra.apiKey && typeof extra.apiKey === "string" && extra.apiKey.startsWith("enc:v1:")) {
-    Object.defineProperty(conn, "apiKey", {
-      get() {
-        if (unsealedApiKey === undefined) unsealedApiKey = unsealCredential(extra.apiKey);
-        return unsealedApiKey;
-      },
-      set(v) { unsealedApiKey = v; extra.apiKey = v; },
-      enumerable: true,
-      configurable: true,
-    });
-  }
-  if (extra.accessToken && typeof extra.accessToken === "string" && extra.accessToken.startsWith("enc:v1:")) {
-    Object.defineProperty(conn, "accessToken", {
-      get() {
-        if (unsealedAccessToken === undefined) unsealedAccessToken = unsealCredential(extra.accessToken);
-        return unsealedAccessToken;
-      },
-      set(v) { unsealedAccessToken = v; extra.accessToken = v; },
-      enumerable: true,
-      configurable: true,
-    });
-  }
-  if (extra.refreshToken && typeof extra.refreshToken === "string" && extra.refreshToken.startsWith("enc:v1:")) {
-    Object.defineProperty(conn, "refreshToken", {
-      get() {
-        if (unsealedRefreshToken === undefined) unsealedRefreshToken = unsealCredential(extra.refreshToken);
-        return unsealedRefreshToken;
-      },
-      set(v) { unsealedRefreshToken = v; extra.refreshToken = v; },
-      enumerable: true,
-      configurable: true,
-    });
+  for (const field of CREDENTIAL_FIELDS) {
+    defineLazyCredentialField(conn, extra, field);
   }
 
   return conn;
