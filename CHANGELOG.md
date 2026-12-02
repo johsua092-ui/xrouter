@@ -1,5 +1,13 @@
 # v0.1.3 (2026-12-02)
 
+### Enhancement — UI: Provider Cards, Sidebar Layout & Dark Theme Surfaces (#50 + Local Polish)
+
+- **UI Polish (#50)** —
+  - `src/app/(dashboard)/dashboard/providers/page.js`, `src/app/globals.css`, `src/shared/components/*`: polished provider card spacing/heights (`min-h-[110px]`), refined off-state toggle visibility, unified corner radius scale across components, enlarged sidebar text, and improved dark/ember surface contrast.
+  - `next.config.mjs`: updated dev watcher ignore pattern to `.next[^/]*` and moved dev indicator to bottom-right so sidebar footer controls remain clickable.
+- **Provider Card Active Indicator Restoration** —
+  - `src/app/(dashboard)/dashboard/providers/page.js`: restored the `2px` top accent hairline & glow following the active theme palette (`bg-primary` / `var(--color-primary)`) on active `ProviderCard`s (`!allDisabled && (connected > 0 || isNoAuth)`) and kept the enable/disable `Toggle` switch always visible.
+
 ### Bug Fix — CredentialVault: Portable DB Backup/Restore, Auto-Quarantine & Summary Logging
 
 - **Symptom** — restoring a DB backup onto another machine or after an OS/container rebuild triggered repeated `[CredentialVault] Failed to unseal credential: Unsupported state or unable to authenticate data` errors and left broken connections active.

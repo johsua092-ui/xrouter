@@ -959,16 +959,23 @@ function ProviderCard({
               ? "Session Cookie"
               : "API Key";
 
+  const hasActive = !allDisabled && (connected > 0 || isNoAuth);
+
   return (
     <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full rounded-xl">
       <div
         className={cn(
-          "flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-xl border transition-[border-color,background-color,translate] duration-200 overflow-hidden hover:border-primary/50 hover:bg-surface-2 motion-safe:hover:-translate-y-px group-focus-visible:border-primary/50 group-focus-visible:bg-surface-2",
+          "relative flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-xl border transition-[border-color,background-color,translate] duration-200 overflow-hidden hover:border-primary/50 hover:bg-surface-2 motion-safe:hover:-translate-y-px group-focus-visible:border-primary/50 group-focus-visible:bg-surface-2",
           allDisabled
             ? "border-border-subtle bg-transparent shadow-none"
             : "bg-surface border-border shadow-[var(--shadow-elev)]"
         )}
       >
+        {hasActive && (
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-primary shadow-[0_0_8px_var(--color-primary)]"
+          />
+        )}
         {/* Top row: Icon + Name + Protocol + Toggle */}
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -1011,12 +1018,10 @@ function ProviderCard({
             </div>
           </div>
 
-          {/* Toggle. The card's badge already states whether the provider is
-              on, so a hover-capable pointer gets the switch on hover; a touch
-              or keyboard user always gets it via group-focus-within. */}
+          {/* Toggle */}
           {stats.total > 0 && (
             <div
-              className="shrink-0 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
+              className="shrink-0"
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
