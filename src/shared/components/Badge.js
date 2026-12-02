@@ -36,10 +36,12 @@ export default function Badge({
   icon,
   className,
 }) {
+  const isPrimitiveChild = typeof children === "string" || typeof children === "number";
+
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-[4px] border font-medium whitespace-nowrap",
+        "inline-flex items-center rounded-sm border font-medium whitespace-nowrap",
         variants[variant],
         sizes[size],
         className
@@ -47,7 +49,9 @@ export default function Badge({
     >
       {dot && <span className={cn("size-1.5 rounded-full shrink-0", dotColors[variant])} />}
       {icon && <span className="material-symbols-outlined text-[13px] leading-none">{icon}</span>}
-      {children}
+      {/* Primitive labels get their own inline-flex item box so descender-less
+          strings align with the status dot; JSX children stay direct flex items. */}
+      {isPrimitiveChild ? <span className="leading-none">{children}</span> : children}
     </span>
   );
 }

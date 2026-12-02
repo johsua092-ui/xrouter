@@ -651,7 +651,7 @@ export default function ClaimPage() {
       {/* Top Console Bar */}
       <header className="relative z-10 flex h-13 w-full items-center justify-between border-b border-border bg-surface px-4 sm:px-8">
         <div className="flex items-center gap-3">
-          <div className="flex size-7 items-center justify-center rounded-[5px] border border-primary/40 bg-surface-2 shrink-0 shadow-xs overflow-hidden p-0.5">
+          <div className="flex size-7 items-center justify-center rounded-sm border border-primary/40 bg-surface-2 shrink-0 shadow-xs overflow-hidden p-0.5">
             <LogoMark className="size-full" />
           </div>
           <div className="flex items-center gap-2">
@@ -672,7 +672,7 @@ export default function ClaimPage() {
         <div className="w-full max-w-xl">
           {!result ? (
             /* Intended Claim Container */
-            <div className="rounded-[6px] border border-border bg-surface p-6 sm:p-7 shadow-[var(--shadow-elev)] space-y-5">
+            <div className="rounded-md border border-border bg-surface p-6 sm:p-7 shadow-[var(--shadow-elev)] space-y-5">
               
               <div className="border-b border-border pb-4">
                 <div className="flex items-center gap-2 mb-1">
@@ -688,9 +688,9 @@ export default function ClaimPage() {
 
               {/* VOUCHER & FAUCET DETAILS (IF ACTIVE) */}
               {faucetInfo && (
-                <div className="rounded-[6px] border border-border bg-surface-2 p-3.5 space-y-2.5">
+                <div className="rounded-md border border-border bg-surface-2 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="rounded-[3px] bg-surface px-2 py-0.5 font-mono text-[10px] font-bold text-text-main border border-border">
+                    <span className="rounded-xs bg-surface px-2 py-0.5 font-mono text-[10px] font-bold text-text-main border border-border">
                       {faucetInfo.isCustomCode ? `VOUCHER: ${faucetInfo.code}` : "PUBLIC FAUCET (BANSOS)"}
                     </span>
                     <span className="font-mono text-[11px] text-emerald-500 font-semibold">
@@ -708,19 +708,19 @@ export default function ClaimPage() {
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 font-mono text-[11px] py-0.5">
-                    <div className="rounded-[4px] bg-surface p-2 border border-border">
+                    <div className="rounded-sm bg-surface p-2 border border-border">
                       <span className="text-text-muted block text-[9.5px]">ALLOCATION</span>
                       <span className="font-semibold text-text-main">
                         {faucetInfo.tokenLimit != null ? formatTokenLimit(faucetInfo.tokenLimit) : "—"}
                       </span>
                     </div>
-                    <div className="rounded-[4px] bg-surface p-2 border border-border">
+                    <div className="rounded-sm bg-surface p-2 border border-border">
                       <span className="text-text-muted block text-[9.5px]">MODELS</span>
                       <span className="font-semibold text-text-main truncate block">
                         {faucetInfo.allowedModels ? (faucetInfo.allowedModels === "*" ? "All (*)" : faucetInfo.allowedModels) : "—"}
                       </span>
                     </div>
-                    <div className="rounded-[4px] bg-surface p-2 border border-border">
+                    <div className="rounded-sm bg-surface p-2 border border-border">
                       <span className="text-text-muted block text-[9.5px]">LIFESPAN</span>
                       <span className="font-semibold text-text-main">{faucetInfo.expiresInDays != null ? `${faucetInfo.expiresInDays} Days` : "—"}</span>
                     </div>
@@ -755,7 +755,7 @@ export default function ClaimPage() {
                       setCode(val);
                       if (val.trim()) loadSecurityChallenge(val.trim(), true);
                     }}
-                    className="w-full rounded-[5px] border border-border bg-surface-2 px-3.5 py-2.5 font-mono text-xs tracking-wider text-text-main uppercase placeholder:text-text-muted focus:border-primary focus:outline-none"
+                    className="w-full rounded-sm border border-border bg-surface-2 px-3.5 py-2.5 font-mono text-xs tracking-wider text-text-main uppercase placeholder:text-text-muted focus:border-primary focus:outline-none"
                   />
                 </div>
 
@@ -779,14 +779,14 @@ export default function ClaimPage() {
                       <img
                         src={captchaImage}
                         alt="captcha"
-                        className="h-[44px] rounded-[5px] border border-border bg-surface-2"
+                        className="h-[44px] rounded-sm border border-border bg-surface-2"
                       />
                       <input
                         type="text"
                         placeholder="Hitung jawaban..."
                         value={captchaInput}
                         onChange={(e) => setCaptchaInput(e.target.value)}
-                        className="flex-1 rounded-[5px] border border-border bg-surface-2 px-3.5 py-2.5 font-mono text-xs text-text-main placeholder:text-text-muted focus:border-primary focus:outline-none"
+                        className="flex-1 rounded-sm border border-border bg-surface-2 px-3.5 py-2.5 font-mono text-xs text-text-main placeholder:text-text-muted focus:border-primary focus:outline-none"
                       />
                     </div>
                   </div>
@@ -799,7 +799,7 @@ export default function ClaimPage() {
                 <button
                   type="submit"
                   disabled={loading || (!code.trim() && !faucetInfo) || (captchaImage && !captchaInput.trim())}
-                  className="w-full rounded-[5px] bg-primary py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-primary/90 active:scale-[0.99] disabled:opacity-50 transition-all flex items-center justify-center gap-2 cursor-pointer mt-2"
+                  className="w-full rounded-sm bg-primary py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-primary/90 active:scale-[0.99] disabled:opacity-50 transition-all flex items-center justify-center gap-2 cursor-pointer mt-2"
                 >
                   {loading ? (
                     <span className="font-mono">Memverifikasi & Menerbitkan Key...</span>
@@ -813,7 +813,7 @@ export default function ClaimPage() {
               </form>
 
               {error && (
-                <div className="rounded-[5px] border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-500 flex items-start gap-2">
+                <div className="rounded-sm border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-500 flex items-start gap-2">
                   <span className="material-symbols-outlined text-[15px] shrink-0 mt-0.5">error</span>
                   <span>{error}</span>
                 </div>
@@ -835,13 +835,13 @@ export default function ClaimPage() {
             </div>
           ) : (
             /* Result Panel */
-            <div className="rounded-[6px] border border-border bg-surface p-6 sm:p-7 shadow-[var(--shadow-elev)] space-y-5">
+            <div className="rounded-md border border-border bg-surface p-6 sm:p-7 shadow-[var(--shadow-elev)] space-y-5">
               <div className="border-b border-border pb-3 flex items-center justify-between">
                 <div>
                   <h2 className="text-base font-bold text-text-main">Credential Provisioned</h2>
                   <p className="text-xs text-text-muted mt-0.5">Copy this API key now. It is permanently active for your allocated quota.</p>
                 </div>
-                <span className="rounded-[3px] bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-mono text-emerald-500 font-bold">
+                <span className="rounded-xs bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-mono text-emerald-500 font-bold">
                   ACTIVE
                 </span>
               </div>
@@ -849,7 +849,7 @@ export default function ClaimPage() {
               {/* API Key Display */}
               <div className="space-y-1.5">
                 <span className="text-[10px] font-mono text-text-muted uppercase">API KEY</span>
-                <div className="flex items-center gap-2 rounded-[5px] border border-border bg-surface-2 p-2">
+                <div className="flex items-center gap-2 rounded-sm border border-border bg-surface-2 p-2">
                   <input
                     type="text"
                     readOnly
@@ -859,7 +859,7 @@ export default function ClaimPage() {
                   <button
                     type="button"
                     onClick={() => copyToClipboard(result.apiKey, "key")}
-                    className="rounded-[4px] bg-primary px-3 py-1 text-xs font-semibold text-white hover:bg-primary/90 transition-colors cursor-pointer"
+                    className="rounded-sm bg-primary px-3 py-1 text-xs font-semibold text-white hover:bg-primary/90 transition-colors cursor-pointer"
                   >
                     {copiedKey ? "Copied" : "Copy Key"}
                   </button>
@@ -868,19 +868,19 @@ export default function ClaimPage() {
 
               {/* Metadata strip */}
               <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
-                <div className="rounded-[4px] bg-surface-2 p-2 border border-border">
+                <div className="rounded-sm bg-surface-2 p-2 border border-border">
                   <span className="text-text-muted block text-[9.5px]">TOKEN LIMIT</span>
                   <span className="font-semibold text-text-main">
                     {formatTokenLimit(result.tokenLimit)}
                   </span>
                 </div>
-                <div className="rounded-[4px] bg-surface-2 p-2 border border-border">
+                <div className="rounded-sm bg-surface-2 p-2 border border-border">
                   <span className="text-text-muted block text-[9.5px]">MODELS</span>
                   <span className="font-semibold text-text-main truncate block" title={result.allowedModels}>
                     {result.allowedModels === "*" ? "All Models (*)" : result.allowedModels}
                   </span>
                 </div>
-                <div className="rounded-[4px] bg-surface-2 p-2 border border-border">
+                <div className="rounded-sm bg-surface-2 p-2 border border-border">
                   <span className="text-text-muted block text-[9.5px]">EXPIRES</span>
                   <span className="font-semibold text-text-main">
                     {result.expiresAt ? new Date(result.expiresAt).toLocaleDateString() : "Never"}
@@ -891,7 +891,7 @@ export default function ClaimPage() {
               {/* Base URL */}
               <div className="space-y-1.5">
                 <span className="text-[10px] font-mono text-text-muted uppercase">BASE URL (OPENAI COMPATIBLE)</span>
-                <div className="flex items-center gap-2 rounded-[5px] border border-border bg-surface-2 p-2 text-xs font-mono">
+                <div className="flex items-center gap-2 rounded-sm border border-border bg-surface-2 p-2 text-xs font-mono">
                   <span className="flex-1 text-text-main truncate">{result.baseUrl}</span>
                   <button
                     type="button"
@@ -915,7 +915,7 @@ export default function ClaimPage() {
                         key={tab}
                         type="button"
                         onClick={() => setActiveSnippetTab(tab)}
-                        className={`px-2 py-0.5 rounded-[3px] uppercase text-[10px] transition-colors cursor-pointer ${
+                        className={`px-2 py-0.5 rounded-xs uppercase text-[10px] transition-colors cursor-pointer ${
                           activeSnippetTab === tab
                             ? "bg-primary text-white font-bold"
                             : "text-text-muted hover:text-text-main"
@@ -930,11 +930,11 @@ export default function ClaimPage() {
                 {activeSnippetTab === "curl" && (() => {
                   const curlCode = result.configs?.curl || `curl ${result.baseUrl || "http://127.0.0.1:8080/v1"}/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer ***" \\\n  -d '{"model": "${result.allowedModels === "*" ? "gpt-4o" : (result.allowedModels || "").split(",")[0].trim() || "gpt-4o"}", "messages": [{"role": "user", "content": "Hello!"}]}'`;
                   return (
-                    <div className="relative rounded-[5px] border border-border bg-surface-2 p-3 text-[11px] font-mono">
+                    <div className="relative rounded-sm border border-border bg-surface-2 p-3 text-[11px] font-mono">
                       <button
                         type="button"
                         onClick={() => copyToClipboard(curlCode, "curl")}
-                        className="absolute right-2 top-2 rounded-[3px] bg-surface-3 px-2 py-0.5 text-[10px] text-text-muted hover:text-text-main cursor-pointer"
+                        className="absolute right-2 top-2 rounded-xs bg-surface-3 px-2 py-0.5 text-[10px] text-text-muted hover:text-text-main cursor-pointer"
                       >
                         {copiedSnippet === "curl" ? "Copied" : "Copy"}
                       </button>
@@ -946,11 +946,11 @@ export default function ClaimPage() {
                 {activeSnippetTab === "python" && (() => {
                   const pythonCode = result.configs?.python || `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="${result.baseUrl || "http://127.0.0.1:8080/v1"}",\n    api_key="${result.apiKey}"\n)\n\nresponse = client.chat.completions.create(\n    model="${result.allowedModels === "*" ? "gpt-4o" : (result.allowedModels || "").split(",")[0].trim() || "gpt-4o"}",\n    messages=[{"role": "user", "content": "Hello X Router!"}]\n)\nprint(response.choices[0].message.content)`;
                   return (
-                    <div className="relative rounded-[5px] border border-border bg-surface-2 p-3 text-[11px] font-mono">
+                    <div className="relative rounded-sm border border-border bg-surface-2 p-3 text-[11px] font-mono">
                       <button
                         type="button"
                         onClick={() => copyToClipboard(pythonCode, "python")}
-                        className="absolute right-2 top-2 rounded-[3px] bg-surface-3 px-2 py-0.5 text-[10px] text-text-muted hover:text-text-main cursor-pointer"
+                        className="absolute right-2 top-2 rounded-xs bg-surface-3 px-2 py-0.5 text-[10px] text-text-muted hover:text-text-main cursor-pointer"
                       >
                         {copiedSnippet === "python" ? "Copied" : "Copy"}
                       </button>
@@ -960,7 +960,7 @@ export default function ClaimPage() {
                 })()}
 
                 {activeSnippetTab === "cursor" && (
-                  <div className="rounded-[5px] border border-border bg-surface-2 p-3 space-y-2 text-xs font-mono">
+                  <div className="rounded-sm border border-border bg-surface-2 p-3 space-y-2 text-xs font-mono">
                     <div className="flex justify-between bg-surface p-2 rounded border border-border">
                       <span className="text-text-muted">Base URL:</span>
                       <span className="text-text-main select-all">{result.baseUrl}</span>
@@ -973,7 +973,7 @@ export default function ClaimPage() {
                 )}
 
                 {activeSnippetTab === "cline" && (
-                  <div className="rounded-[5px] border border-border bg-surface-2 p-3 space-y-2 text-xs font-mono">
+                  <div className="rounded-sm border border-border bg-surface-2 p-3 space-y-2 text-xs font-mono">
                     <div className="flex justify-between bg-surface p-2 rounded border border-border">
                       <span className="text-text-muted">Base URL:</span>
                       <span className="text-text-main select-all">{result.baseUrl}</span>

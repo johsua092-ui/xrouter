@@ -49,7 +49,7 @@ export function CenterLoading({ message, progress = null, fixed = true, classNam
       aria-live="polite"
       className={cn(
         "flex items-center justify-center bg-black/70",
-        fixed ? "fixed inset-0 z-[70]" : "absolute inset-0 z-10 rounded-[6px]",
+        fixed ? "fixed inset-0 z-[70]" : "absolute inset-0 z-10 rounded-md",
         className
       )}
     >
@@ -90,11 +90,11 @@ export function ProgressCard({ title, message, section, progress = null, fixed =
       aria-live="polite"
       className={cn(
         "flex items-center justify-center bg-black/70",
-        fixed ? "fixed inset-0 z-[70]" : "absolute inset-0 z-10 rounded-[6px]",
+        fixed ? "fixed inset-0 z-[70]" : "absolute inset-0 z-10 rounded-md",
         className
       )}
     >
-      <div className="w-full max-w-sm rounded-[6px] border border-border bg-surface p-4 shadow-[var(--shadow-elev)] mx-4">
+      <div className="w-full max-w-sm rounded-md border border-border bg-surface p-4 shadow-[var(--shadow-elev)] mx-4">
         <div className="flex items-center gap-3">
           <Spinner size="md" />
           <div className="min-w-0">
@@ -124,7 +124,7 @@ export function Skeleton({ className, ...props }) {
   return (
     <div
       className={cn(
-        "animate-pulse rounded-[6px] bg-surface-2",
+        "animate-pulse rounded-md bg-surface-2",
         className
       )}
       {...props}
@@ -135,10 +135,10 @@ export function Skeleton({ className, ...props }) {
 // Card skeleton
 export function CardSkeleton() {
   return (
-    <div className="p-6 rounded-[6px] border border-border-subtle bg-surface shadow-[var(--shadow-elev)]">
+    <div className="p-6 rounded-xl border border-border-subtle bg-surface shadow-[var(--shadow-elev)]">
       <div className="flex items-center justify-between mb-4">
         <Skeleton className="h-4 w-24" />
-        <Skeleton className="size-10 rounded-[6px]" />
+        <Skeleton className="size-10 rounded-md" />
       </div>
       <Skeleton className="h-8 w-16 mb-2" />
       <Skeleton className="h-3 w-20" />

@@ -250,7 +250,7 @@ export default function ChangelogModal({ isOpen, onClose }) {
       />
       <div
         ref={modalRef}
-        className="relative w-full bg-surface border border-border rounded-[6px] shadow-[var(--shadow-elev)] animate-in fade-in zoom-in-95 duration-200 max-w-3xl flex flex-col max-h-[calc(min(100dvh,100svh)-2rem)] min-h-0 min-w-0 overflow-hidden"
+        className="relative w-full bg-surface border border-border rounded-xl shadow-[var(--shadow-elev)] animate-in fade-in zoom-in-95 duration-200 max-w-3xl flex flex-col max-h-[calc(min(100dvh,100svh)-2rem)] min-h-0 min-w-0 overflow-hidden"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 border-b border-border-subtle shrink-0 min-w-0">
           <div className="flex items-center justify-between w-full sm:w-auto">

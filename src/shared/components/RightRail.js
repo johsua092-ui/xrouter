@@ -43,7 +43,7 @@ function RailRow({ href, icon, label, active, open, onClick, badge = null }) {
   );
 
   const cls = cn(
-    "relative flex h-9 w-full items-center gap-3 rounded-[8px] transition-colors duration-150",
+    "relative flex h-9 w-full items-center gap-3 rounded-lg transition-colors duration-150",
     open ? "px-2.5" : "justify-center px-0",
     active ? "text-text-main" : "text-text-muted hover:bg-surface-3 hover:text-text-main"
   );
@@ -80,7 +80,7 @@ function GroupRow({ icon, label, active, open, expanded, onClick }) {
       title={label}
       aria-expanded={expanded}
       className={cn(
-        "relative flex h-9 w-full items-center gap-3 rounded-[8px] transition-colors duration-150",
+        "relative flex h-9 w-full items-center gap-3 rounded-lg transition-colors duration-150",
         open ? "px-2.5" : "justify-center px-0",
         active || expanded ? "text-text-main" : "text-text-muted hover:bg-surface-3 hover:text-text-main"
       )}
@@ -124,7 +124,7 @@ GroupRow.propTypes = {
 
 function Flyout({ children }) {
   return (
-    <div className="fade-in absolute right-full top-2.5 z-50 mr-2 w-[236px] rounded-[6px] border border-border bg-surface p-1.5 shadow-[var(--shadow-elev)]">
+    <div className="fade-in absolute right-full top-2.5 z-50 mr-2 w-[236px] rounded-md border border-border bg-surface p-1.5 shadow-[var(--shadow-elev)]">
       {children}
     </div>
   );
@@ -139,7 +139,7 @@ export function FlyoutLink({ href, icon, label, active, onClick, badge = null })
       onClick={onClick}
       title={label}
       className={cn(
-        "flex items-center gap-2.5 rounded-[6px] px-2.5 py-[7px] transition-colors",
+        "flex items-center gap-2.5 rounded-md px-2.5 py-[7px] transition-colors",
         active ? "bg-brand-500/12 text-text-main" : "text-text-muted hover:bg-surface-2 hover:text-text-main"
       )}
     >
@@ -238,12 +238,12 @@ export default function RightRail() {
         href="/dashboard"
         title={APP_CONFIG.name}
         className={cn(
-          "flex h-10 items-center gap-2.5 rounded-[8px] transition-colors hover:bg-surface-3",
+          "flex h-10 items-center gap-2.5 rounded-lg transition-colors hover:bg-surface-3",
           open ? "px-2" : "justify-center"
         )}
       >
         <span
-          className="relative flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border bg-surface-2 p-0.5"
+          className="relative flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-surface-2 p-0.5"
           style={{ borderColor: "var(--color-primary, #E56A4A)" }}
         >
           <LogoMark className="size-full" />
@@ -314,7 +314,7 @@ export default function RightRail() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={searchPlaceholder}
-              className="h-8 w-full rounded-[6px] border border-border bg-bg-alt pl-7 pr-2 text-[12.5px] focus:border-primary/50 focus:outline-none"
+              className="h-8 w-full rounded-md border border-border bg-bg-alt pl-7 pr-2 text-[12.5px] focus:border-primary/50 focus:outline-none"
             />
           </div>
         )}
@@ -336,7 +336,7 @@ export default function RightRail() {
           rel="noopener noreferrer"
           title="GitHub Repository"
           className={cn(
-            "flex h-9 items-center gap-3 rounded-[8px] text-text-muted transition-colors hover:bg-surface-3 hover:text-text-main",
+            "flex h-9 items-center gap-3 rounded-lg text-text-muted transition-colors hover:bg-surface-3 hover:text-text-main",
             open ? "px-2.5" : "justify-center"
           )}
         >
@@ -346,7 +346,7 @@ export default function RightRail() {
           {open && <span className="truncate text-[13px] leading-none">Repository</span>}
         </a>
         <div className={cn("flex h-9 items-center", open ? "justify-start" : "justify-center")}>
-          <HeaderMenu onLogout={handleLogout} />
+          <HeaderMenu onLogout={handleLogout} placement="top-right" />
         </div>
       </div>
 
@@ -384,7 +384,7 @@ export default function RightRail() {
                     onClick={() => setExpandedGroup(null)}
                     badge={
                       item.href === "/dashboard/media-providers/web" && hasMediaNew ? (
-                        <span className="rounded-[3px] bg-brand-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary">
+                        <span className="rounded-xs bg-brand-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary">
                           Baru
                         </span>
                       ) : null

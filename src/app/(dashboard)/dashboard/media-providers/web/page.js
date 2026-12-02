@@ -129,7 +129,7 @@ function Section({ title, icon, kind, providers, connections, combos, onCreateCo
 
       {/* Providers grid — bottom */}
       {providers.length === 0 ? (
-        <div className="text-center py-8 border border-dashed border-border rounded-[6px] text-text-muted text-sm">
+        <div className="text-center py-8 border border-dashed border-border rounded-md text-text-muted text-sm">
           No providers.
         </div>
       ) : (

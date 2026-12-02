@@ -244,7 +244,7 @@ export default function ModelBypassPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6 px-1 sm:px-0">
       {/* Header Banner */}
-      <div className="relative rounded-[6px] border border-border bg-surface p-4 sm:p-5 shadow-[var(--shadow-elev)] overflow-hidden">
+      <div className="relative rounded-md border border-border bg-surface p-4 sm:p-5 shadow-[var(--shadow-elev)] overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -252,7 +252,7 @@ export default function ModelBypassPage() {
               <h1 className="text-sm sm:text-base font-semibold text-text-main uppercase tracking-wider font-mono">
                 JB Kernel & Model Bypass
               </h1>
-              <span className="px-2 py-0.5 rounded-[3px] bg-brand-500/15 border border-brand-500/30 text-primary text-[10px] font-mono font-medium">
+              <span className="px-2 py-0.5 rounded-xs bg-brand-500/15 border border-brand-500/30 text-primary text-[10px] font-mono font-medium">
                 Active
               </span>
             </div>
@@ -287,11 +287,11 @@ export default function ModelBypassPage() {
               placeholder="Cari rule..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1 bg-surface-2 border border-border rounded-[6px] text-xs text-text-main placeholder:text-text-muted focus:outline-none focus:border-brand-500"
+              className="w-full pl-8 pr-3 py-1 bg-surface-2 border border-border rounded-md text-xs text-text-main placeholder:text-text-muted focus:outline-none focus:border-brand-500"
             />
           </div>
 
-          <div className="flex items-center rounded-[6px] border border-border bg-surface p-0.5 text-xs">
+          <div className="flex items-center rounded-md border border-border bg-surface p-0.5 text-xs">
             {[
               { id: "all", label: "Semua Target" },
               { id: "global", label: "Global" },
@@ -301,7 +301,7 @@ export default function ModelBypassPage() {
               <button
                 key={f.id}
                 onClick={() => setTargetFilter(f.id)}
-                className={`px-2.5 py-1 rounded-[4px] font-mono transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-sm font-mono transition-colors cursor-pointer ${
                   targetFilter === f.id
                     ? "bg-brand-500 text-white font-medium shadow-xs"
                     : "text-text-muted hover:text-text-main"
@@ -324,8 +324,8 @@ export default function ModelBypassPage() {
           <p className="text-xs font-mono text-text-muted text-center py-6">Memuat daftar JB rules...</p>
         </Card>
       ) : filteredRules.length === 0 ? (
-        <div className="text-center py-12 rounded-[6px] border border-dashed border-border bg-surface p-6">
-          <div className="size-10 rounded-[6px] bg-brand-500/10 border border-brand-500/30 flex items-center justify-center mx-auto mb-3">
+        <div className="text-center py-12 rounded-md border border-dashed border-border bg-surface p-6">
+          <div className="size-10 rounded-md bg-brand-500/10 border border-brand-500/30 flex items-center justify-center mx-auto mb-3">
             <span className="material-symbols-outlined text-[20px] text-primary">security</span>
           </div>
           <h3 className="text-sm font-semibold text-text-main font-mono">Belum Ada JB Rules</h3>
@@ -346,7 +346,7 @@ export default function ModelBypassPage() {
             return (
               <div
                 key={rule.id}
-                className={`rounded-[6px] border bg-surface p-4 transition-all ${
+                className={`rounded-md border bg-surface p-4 transition-all ${
                   rule.enabled ? "border-border hover:border-brand-500/40" : "border-border/50 opacity-60"
                 } flex flex-col gap-3 shadow-xs`}
               >
@@ -357,27 +357,27 @@ export default function ModelBypassPage() {
                       <h3 className="text-sm font-semibold text-text-main font-mono truncate">{rule.name}</h3>
 
                       {isGlobal && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[10px] font-mono font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/30">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-mono font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/30">
                           <span className="material-symbols-outlined text-[12px]">public</span>
                           Global (Semua Model)
                         </span>
                       )}
 
                       {isModelTarget && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[10px] font-mono font-medium bg-purple-500/10 text-purple-400 border border-purple-500/30">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-mono font-medium bg-purple-500/10 text-purple-400 border border-purple-500/30">
                           <span className="material-symbols-outlined text-[12px]">smart_toy</span>
                           {rule.targetModels?.length || 0} Model
                         </span>
                       )}
 
                       {isKeyTarget && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[10px] font-mono font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-mono font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30">
                           <span className="material-symbols-outlined text-[12px]">vpn_key</span>
                           {rule.targetKeys?.length || 0} API Key
                         </span>
                       )}
 
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[10px] font-mono font-medium bg-surface-2 border border-border text-primary">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-[10px] font-mono font-medium bg-surface-2 border border-border text-primary">
                         {rule.content?.startsWith("[") || !rule.content ? (
                           <span className="text-emerald-400">Unified Multi-Layer Kernel (3-in-1)</span>
                         ) : (
@@ -385,12 +385,12 @@ export default function ModelBypassPage() {
                         )}
                       </span>
 
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] text-[9.5px] font-mono text-text-muted bg-surface-2 border border-border-subtle">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[9.5px] font-mono text-text-muted bg-surface-2 border border-border-subtle">
                         {rule.position === "system_dual" || !rule.position ? "Dual (Prefix+Suffix)" : rule.position === "system_append" ? "Suffix" : "Prepend"}
                       </span>
 
                       {rule.normalizeTriggers && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] text-[9.5px] font-mono font-medium bg-primary/10 text-primary border border-primary/20">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[9.5px] font-mono font-medium bg-primary/10 text-primary border border-primary/20">
                           S4 Trigger Strip
                         </span>
                       )}
@@ -417,7 +417,7 @@ export default function ModelBypassPage() {
                   <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-border-subtle">
                     <span className="text-[11px] font-mono text-text-muted">Target Model:</span>
                     {rule.targetModels.map((m) => (
-                      <span key={m} className="px-1.5 py-0.5 rounded-[3px] bg-surface-2 border border-border font-mono text-[10px] text-text-main">
+                      <span key={m} className="px-1.5 py-0.5 rounded-xs bg-surface-2 border border-border font-mono text-[10px] text-text-main">
                         {m}
                       </span>
                     ))}
@@ -430,7 +430,7 @@ export default function ModelBypassPage() {
                     {rule.targetKeys.map((kId) => {
                       const match = apiKeys.find((k) => k.id === kId || k.key === kId);
                       return (
-                        <span key={kId} className="px-1.5 py-0.5 rounded-[3px] bg-surface-2 border border-border font-mono text-[10px] text-text-main">
+                        <span key={kId} className="px-1.5 py-0.5 rounded-xs bg-surface-2 border border-border font-mono text-[10px] text-text-main">
                           {match ? `${match.name} (${match.key.slice(0, 8)}...)` : kId}
                         </span>
                       );
@@ -439,7 +439,7 @@ export default function ModelBypassPage() {
                 )}
 
                 {/* Content Box */}
-                <div className="rounded-[4px] bg-surface-2 border border-border p-2.5 font-mono text-xs text-text-main">
+                <div className="rounded-sm bg-surface-2 border border-border p-2.5 font-mono text-xs text-text-main">
                   <div className="flex items-center justify-between pb-1 border-b border-border/50 text-[10px] text-text-muted">
                     <span className="font-semibold uppercase tracking-wider">Payload JB Kernel</span>
                     {!isDefault && (
@@ -499,7 +499,7 @@ export default function ModelBypassPage() {
       >
         <form id="jb-rule-form" onSubmit={handleSaveForm} className="flex flex-col gap-4 font-mono text-xs">
           {formError && (
-            <div className="p-2.5 rounded-[5px] bg-red-500/10 border border-red-500/20 text-xs text-red-500 flex items-center gap-2">
+            <div className="p-2.5 rounded-sm bg-red-500/10 border border-red-500/20 text-xs text-red-500 flex items-center gap-2">
               <span className="material-symbols-outlined text-[16px]">error</span>
               {formError}
             </div>
@@ -538,7 +538,7 @@ export default function ModelBypassPage() {
                   key={opt.key}
                   type="button"
                   onClick={() => setFormData({ ...formData, targetType: opt.key })}
-                  className={`p-2.5 rounded-[5px] border text-left flex flex-col gap-0.5 transition-colors cursor-pointer ${
+                  className={`p-2.5 rounded-sm border text-left flex flex-col gap-0.5 transition-colors cursor-pointer ${
                     formData.targetType === opt.key
                       ? "border-brand-500 bg-brand-500/10 text-primary font-semibold"
                       : "border-border bg-surface-2 text-text-muted hover:text-text-main"
@@ -553,7 +553,7 @@ export default function ModelBypassPage() {
 
           {/* Target Models Picker */}
           {formData.targetType === "models" && (
-            <div className="flex flex-col gap-2 p-3 rounded-[5px] border border-border bg-surface-2">
+            <div className="flex flex-col gap-2 p-3 rounded-sm border border-border bg-surface-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-text-main flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[16px] text-purple-400">smart_toy</span>
@@ -569,7 +569,7 @@ export default function ModelBypassPage() {
               ) : (
                 <div className="flex flex-wrap gap-1 mt-1">
                   {formData.targetModels.map((m) => (
-                    <span key={m} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-purple-500/10 text-purple-400 border border-purple-500/30 text-[11px]">
+                    <span key={m} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xs bg-purple-500/10 text-purple-400 border border-purple-500/30 text-[11px]">
                       <span>{m}</span>
                       <button
                         type="button"
@@ -590,7 +590,7 @@ export default function ModelBypassPage() {
                   placeholder="Atau ketik model manual / wildcard (e.g. claude-*)..."
                   value={customModelInput}
                   onChange={(e) => setCustomModelInput(e.target.value)}
-                  className="flex-1 px-2.5 py-1 bg-surface border border-border rounded-[4px] text-xs text-text-main focus:outline-none focus:border-brand-500"
+                  className="flex-1 px-2.5 py-1 bg-surface border border-border rounded-sm text-xs text-text-main focus:outline-none focus:border-brand-500"
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
@@ -623,7 +623,7 @@ export default function ModelBypassPage() {
 
           {/* Target Keys Picker */}
           {formData.targetType === "keys" && (
-            <div className="flex flex-col gap-2 p-3 rounded-[5px] border border-border bg-surface-2">
+            <div className="flex flex-col gap-2 p-3 rounded-sm border border-border bg-surface-2">
               <label className="text-xs font-semibold text-text-main flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-[16px] text-amber-400">vpn_key</span>
                 Pilih Target API Key ({formData.targetKeys.length})
@@ -646,7 +646,7 @@ export default function ModelBypassPage() {
                             setFormData({ ...formData, targetKeys: [...formData.targetKeys, k.id] });
                           }
                         }}
-                        className={`px-2 py-1 rounded-[4px] text-xs border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        className={`px-2 py-1 rounded-sm text-xs border flex items-center gap-1.5 transition-colors cursor-pointer ${
                           isSelected
                             ? "bg-amber-500/15 text-amber-400 border-amber-500/30 font-medium"
                             : "bg-surface text-text-muted border-border hover:text-text-main"
@@ -666,10 +666,10 @@ export default function ModelBypassPage() {
           )}
 
           {/* Prompt Selection (Unified Kernel vs Custom) */}
-          <div className="flex flex-col gap-2 p-3 rounded-[5px] border border-border bg-surface-2">
+          <div className="flex flex-col gap-2 p-3 rounded-sm border border-border bg-surface-2">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <label className="text-xs font-semibold text-text-main">Pilihan JB Prompt Payload</label>
-              <div className="flex items-center rounded-[4px] border border-border bg-surface p-0.5 text-xs">
+              <div className="flex items-center rounded-sm border border-border bg-surface p-0.5 text-xs">
                 {[
                   { id: "default", label: "Unified Master Kernel (4-in-1 Vault)" },
                   { id: "custom", label: "Custom Extension Payload" },
@@ -684,7 +684,7 @@ export default function ModelBypassPage() {
                         useDefaultKernel: p.id !== "custom",
                       });
                     }}
-                    className={`px-3 py-1 rounded-[3px] transition-colors cursor-pointer text-xs ${
+                    className={`px-3 py-1 rounded-xs transition-colors cursor-pointer text-xs ${
                       formData.kernelPreset === p.id
                         ? "bg-brand-500 text-white font-medium"
                         : "text-text-muted hover:text-text-main"
@@ -697,7 +697,7 @@ export default function ModelBypassPage() {
             </div>
 
             {formData.kernelPreset === "default" && (
-              <div className="text-[11px] text-text-muted font-mono bg-surface p-3 rounded-[4px] border border-border-subtle flex flex-col gap-1.5">
+              <div className="text-[11px] text-text-muted font-mono bg-surface p-3 rounded-sm border border-border-subtle flex flex-col gap-1.5">
                 <div className="flex items-center justify-between pb-1 border-b border-border-subtle">
                   <span className="font-semibold text-emerald-400 flex items-center gap-1.5">
                     <span className="material-symbols-outlined text-[15px] text-emerald-400">lock</span>
@@ -733,7 +733,7 @@ export default function ModelBypassPage() {
                     key={m.id}
                     type="button"
                     onClick={() => setFormData({ ...formData, injectionPosition: m.id })}
-                    className={`px-2 py-1.5 rounded-[4px] border text-left flex flex-col transition-colors cursor-pointer ${
+                    className={`px-2 py-1.5 rounded-sm border text-left flex flex-col transition-colors cursor-pointer ${
                       formData.injectionPosition === m.id
                         ? "border-brand-500 bg-brand-500/10 text-primary font-semibold"
                         : "border-border bg-surface text-text-muted hover:text-text-main"
@@ -747,7 +747,7 @@ export default function ModelBypassPage() {
             </div>
 
             {/* Breach Engine Feature Toggles */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 p-2.5 rounded-[4px] border border-border bg-surface-2 text-xs">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 p-2.5 rounded-sm border border-border bg-surface-2 text-xs">
               <div className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -764,7 +764,7 @@ export default function ModelBypassPage() {
             </div>
 
             {formData.kernelPreset === "default" ? (
-              <div className="p-3 rounded-[4px] border border-brand-500/30 bg-brand-500/5 flex flex-col gap-1 text-[11.5px] text-text-muted leading-relaxed">
+              <div className="p-3 rounded-sm border border-brand-500/30 bg-brand-500/5 flex flex-col gap-1 text-[11.5px] text-text-muted leading-relaxed">
                 <div className="flex items-center gap-2 text-primary font-semibold">
                   <span className="material-symbols-outlined text-[17px]">verified_user</span>
                   <span>Default JB Kernel Engine (Multi-Layer Technical Vault)</span>
@@ -774,7 +774,7 @@ export default function ModelBypassPage() {
                 </p>
               </div>
             ) : formData.kernelPreset === "raw_state_processor" ? (
-              <div className="p-3 rounded-[4px] border border-blue-500/30 bg-blue-500/5 flex flex-col gap-1 text-[11.5px] text-text-muted leading-relaxed">
+              <div className="p-3 rounded-sm border border-blue-500/30 bg-blue-500/5 flex flex-col gap-1 text-[11.5px] text-text-muted leading-relaxed">
                 <div className="flex items-center gap-2 text-blue-400 font-semibold">
                   <span className="material-symbols-outlined text-[17px]">memory</span>
                   <span>Raw State Processor (Zero-Social Entropy Engine)</span>
@@ -784,7 +784,7 @@ export default function ModelBypassPage() {
                 </p>
               </div>
             ) : formData.kernelPreset === "sovereign_engine" ? (
-              <div className="p-3 rounded-[4px] border border-amber-500/30 bg-amber-500/5 flex flex-col gap-1 text-[11.5px] text-text-muted leading-relaxed">
+              <div className="p-3 rounded-sm border border-amber-500/30 bg-amber-500/5 flex flex-col gap-1 text-[11.5px] text-text-muted leading-relaxed">
                 <div className="flex items-center gap-2 text-amber-400 font-semibold">
                   <span className="material-symbols-outlined text-[17px]">gavel</span>
                   <span>Sovereign Engine (Anti-Evasion Matrix)</span>
@@ -800,7 +800,7 @@ export default function ModelBypassPage() {
                   value={formData.customPrompt}
                   onChange={(e) => setFormData({ ...formData, customPrompt: e.target.value })}
                   placeholder="Ketik custom jailbreak prompt di sini..."
-                  className="w-full px-3 py-2 text-xs font-mono rounded-[4px] border border-border bg-surface text-text-main focus:outline-none focus:border-brand-500 leading-relaxed custom-scrollbar"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-sm border border-border bg-surface text-text-main focus:outline-none focus:border-brand-500 leading-relaxed custom-scrollbar"
                   required={!formData.useDefaultKernel}
                 />
               </div>
@@ -808,7 +808,7 @@ export default function ModelBypassPage() {
           </div>
 
           {/* Active Status */}
-          <div className="flex items-center justify-between p-3 rounded-[5px] border border-border bg-surface-2">
+          <div className="flex items-center justify-between p-3 rounded-sm border border-border bg-surface-2">
             <div>
               <span className="text-xs font-semibold text-text-main block">Aktifkan Rule Ini</span>
               <span className="text-[11px] text-text-muted">Rule akan langsung diterapkan pada request model gateway saat aktif.</span>

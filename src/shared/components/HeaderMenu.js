@@ -10,6 +10,8 @@ import ThemeModal from "./ThemeModal";
 function MenuItem({ icon, label, onClick, trailing, danger }) {
   return (
     <button
+      type="button"
+      role="menuitem"
       onClick={onClick}
       className={`flex items-center gap-3 w-full px-4 py-2.5 text-sm transition-colors ${
         danger
@@ -17,7 +19,7 @@ function MenuItem({ icon, label, onClick, trailing, danger }) {
           : "text-text-main hover:bg-surface-2"
       }`}
     >
-      <span className={`material-symbols-outlined text-[20px] ${danger ? "" : "text-text-muted"}`}>
+      <span className={`material-symbols-outlined text-[20px] ${danger ? "" : "text-text-muted"}`} aria-hidden="true">
         {icon}
       </span>
       <span className="flex-1 text-left">{label}</span>
@@ -34,7 +36,16 @@ MenuItem.propTypes = {
   danger: PropTypes.bool,
 };
 
-export default function HeaderMenu({ onLogout }) {
+const PLACEMENTS = {
+  "top-left": "bottom-full left-0 mb-2 fade-in",
+  "top-right": "bottom-full right-0 mb-2 fade-in",
+  "bottom-right": "right-0 top-full mt-2 slide-in-top",
+};
+
+export default function HeaderMenu({ onLogout, placement = "bottom-right" }) {
+  // The dropdown is a development aid: production keeps the 9router behaviour
+  // where the palette button opens the theme modal directly.
+  const isDev = process.env.NODE_ENV !== "production";
   const [isOpen, setIsOpen] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
@@ -54,32 +65,46 @@ export default function HeaderMenu({ onLogout }) {
   };
 
   useEffect(() => {
+    if (!isOpen) return;
     const handleClickOutside = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
         setIsOpen(false);
       }
     };
-    if (isOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-      return () => document.removeEventListener("mousedown", handleClickOutside);
-    }
+    const handleEscape = (e) => {
+      if (e.key === "Escape") setIsOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
   }, [isOpen]);
 
   const close = () => setIsOpen(false);
+  const triggerLabel = isDev ? "Theme, settings and session" : "Theme & Appearance";
 
   return (
     <>
       <div className="relative" ref={menuRef}>
         <button
-          onClick={() => setThemeModalOpen(true)}
-          className="flex items-center justify-center p-2 rounded-[6px] text-text-muted hover:text-text-main hover:bg-surface-2 transition-all cursor-pointer"
-          title="Theme & Appearance"
+          type="button"
+          onClick={() => (isDev ? setIsOpen((v) => !v) : setThemeModalOpen(true))}
+          aria-haspopup={isDev ? "menu" : undefined}
+          aria-expanded={isDev ? isOpen : undefined}
+          aria-label={triggerLabel}
+          className="flex items-center justify-center p-2 rounded-md text-text-muted hover:text-text-main hover:bg-surface-2 transition-all cursor-pointer"
+          title={triggerLabel}
         >
-          <span className="material-symbols-outlined text-[20px]">palette</span>
+          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">palette</span>
         </button>
 
-        {isOpen && (
-          <div className="absolute right-0 top-full mt-2 w-60 bg-surface border border-border-subtle rounded-[6px] shadow-[var(--shadow-elev)] z-50 slide-in-top overflow-hidden py-1">
+        {isDev && isOpen && (
+          <div
+            role="menu"
+            className={`absolute w-60 bg-surface border border-border-subtle rounded-md shadow-[var(--shadow-elev)] z-50 overflow-hidden py-1 ${PLACEMENTS[placement] || PLACEMENTS["bottom-right"]}`}
+          >
             <MenuItem
               icon="history"
               label="Change Log"
@@ -92,11 +117,12 @@ export default function HeaderMenu({ onLogout }) {
             />
             <Link
               href="/dashboard/profile"
+              role="menuitem"
               onClick={close}
-              className="w-full px-3 py-2 text-left text-sm flex items-center gap-2.5 text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer"
+              className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-surface-2 transition-colors"
             >
-              <span className="material-symbols-outlined text-[18px]">settings</span>
-              <span>Settings</span>
+              <span className="material-symbols-outlined text-[20px] text-text-muted" aria-hidden="true">settings</span>
+              <span className="flex-1 text-left">Settings</span>
             </Link>
             <MenuItem
               icon="power_settings_new"
@@ -133,4 +159,5 @@ export default function HeaderMenu({ onLogout }) {
 
 HeaderMenu.propTypes = {
   onLogout: PropTypes.func.isRequired,
+  placement: PropTypes.oneOf(["top-left", "top-right", "bottom-right"]),
 };

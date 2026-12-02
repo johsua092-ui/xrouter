@@ -130,7 +130,7 @@ export default function UpdateBanner({ pollMs = POLL_MS }) {
     <>
       {visible && (
         <div className="mx-4 sm:mx-6 lg:mx-10 my-3 max-w-7xl slide-in-top">
-          <div className="flex flex-col gap-3 rounded-[6px] border border-warning-border bg-warning-bg p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 rounded-md border border-warning-border bg-warning-bg p-3.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5 min-w-0">
               <span className="material-symbols-outlined shrink-0 text-[20px] text-warning mt-0.5 sm:mt-0">system_update_alt</span>
               <div className="min-w-0 flex-1">

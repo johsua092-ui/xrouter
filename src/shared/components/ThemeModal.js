@@ -186,7 +186,7 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
   };
 
   return (
-    <div className="flex flex-col gap-2.5 p-3 rounded-[6px] border border-border bg-surface-2/70 select-none">
+    <div className="flex flex-col gap-2.5 p-3 rounded-md border border-border bg-surface-2/70 select-none">
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider flex items-center gap-1.5">
           <span className="material-symbols-outlined text-[15px]">palette</span>
@@ -196,7 +196,7 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
           type="button"
           onClick={onApply}
           className={cn(
-            "px-3 py-1 rounded-[4px] text-xs font-semibold transition-all shadow-xs cursor-pointer",
+            "px-3 py-1 rounded-sm text-xs font-semibold transition-all shadow-xs cursor-pointer",
             isActive
               ? "bg-primary text-white ring-1 ring-primary/40"
               : "bg-surface text-text-muted hover:text-text-main border border-border hover:bg-surface-2"
@@ -220,7 +220,7 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
               backgroundColor: `hsl(${hue}, 100%, 50%)`,
               touchAction: "none",
             }}
-            className="relative h-36 w-full rounded-[4px] overflow-hidden cursor-crosshair shadow-inner border border-black/20"
+            className="relative h-36 w-full rounded-sm overflow-hidden cursor-crosshair shadow-inner border border-black/20"
           >
             {/* White to transparent horizontal gradient (Saturation) */}
             <div className="absolute inset-0 bg-gradient-to-r from-white to-transparent pointer-events-none" />
@@ -256,11 +256,11 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
         </div>
 
         {/* Numeric Telemetry & Color Space Breakdown (Photoshop Style) */}
-        <div className="sm:col-span-5 flex flex-col gap-2 bg-surface p-2.5 rounded-[5px] border border-border text-xs font-mono">
+        <div className="sm:col-span-5 flex flex-col gap-2 bg-surface p-2.5 rounded-sm border border-border text-xs font-mono">
           {/* Swatch Preview */}
           <div className="flex items-center gap-2 pb-2 border-b border-border-subtle">
             <div
-              className="h-7 flex-1 rounded-[4px] border border-border shadow-xs"
+              className="h-7 flex-1 rounded-sm border border-border shadow-xs"
               style={{ backgroundColor: internalHex }}
             />
             <div className="flex flex-col text-[11px] leading-tight">
@@ -284,7 +284,7 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
                     const val = e.target.value === "" ? 0 : Number(e.target.value);
                     updateFromHsb(Math.max(0, Math.min(360, val)), sat, bri);
                   }}
-                  className="w-full px-1 py-0.5 pr-3.5 rounded-[3px] border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="w-full px-1 py-0.5 pr-3.5 rounded-xs border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
                 <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[9px] text-text-muted pointer-events-none">°</span>
               </div>
@@ -302,7 +302,7 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
                   const val = e.target.value === "" ? 0 : Number(e.target.value);
                   updateFromRgb(Math.max(0, Math.min(255, val)), rgb.g, rgb.b);
                 }}
-                className="w-full px-1 py-0.5 rounded-[3px] border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                className="w-full px-1 py-0.5 rounded-xs border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
             </div>
 
@@ -319,7 +319,7 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
                     const val = e.target.value === "" ? 0 : Number(e.target.value);
                     updateFromHsb(hue, Math.max(0, Math.min(100, val)), bri);
                   }}
-                  className="w-full px-1 py-0.5 pr-3.5 rounded-[3px] border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="w-full px-1 py-0.5 pr-3.5 rounded-xs border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
                 <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[9px] text-text-muted pointer-events-none">%</span>
               </div>
@@ -337,7 +337,7 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
                   const val = e.target.value === "" ? 0 : Number(e.target.value);
                   updateFromRgb(rgb.r, Math.max(0, Math.min(255, val)), rgb.b);
                 }}
-                className="w-full px-1 py-0.5 rounded-[3px] border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                className="w-full px-1 py-0.5 rounded-xs border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
             </div>
 
@@ -354,7 +354,7 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
                     const val = e.target.value === "" ? 0 : Number(e.target.value);
                     updateFromHsb(hue, sat, Math.max(0, Math.min(100, val)));
                   }}
-                  className="w-full px-1 py-0.5 pr-3.5 rounded-[3px] border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="w-full px-1 py-0.5 pr-3.5 rounded-xs border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
                 <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[9px] text-text-muted pointer-events-none">%</span>
               </div>
@@ -372,7 +372,7 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
                   const val = e.target.value === "" ? 0 : Number(e.target.value);
                   updateFromRgb(rgb.r, rgb.g, Math.max(0, Math.min(255, val)));
                 }}
-                className="w-full px-1 py-0.5 rounded-[3px] border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                className="w-full px-1 py-0.5 rounded-xs border border-border bg-surface-2 text-[11px] font-mono text-text-main text-right focus:border-primary focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
             </div>
           </div>
@@ -394,7 +394,7 @@ function PhotoshopColorPicker({ color, onChange, onApply, isActive }) {
                   }
                 }
               }}
-              className="w-full px-1.5 py-0.5 rounded-[3px] border border-border bg-surface-2 text-xs font-mono text-center text-text-main uppercase focus:border-primary focus:outline-none"
+              className="w-full px-1.5 py-0.5 rounded-xs border border-border bg-surface-2 text-xs font-mono text-center text-text-main uppercase focus:border-primary focus:outline-none"
             />
           </div>
         </div>
@@ -446,7 +446,7 @@ export default function ThemeModal({ isOpen, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-label="Theme"
-        className="relative w-full bg-surface border border-border rounded-[6px] shadow-[var(--shadow-elev)] animate-in fade-in zoom-in-95 duration-200 max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
+        className="relative w-full bg-surface border border-border rounded-xl shadow-[var(--shadow-elev)] animate-in fade-in zoom-in-95 duration-200 max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
       >
         <div className="flex items-center justify-between gap-3 p-3 border-b border-border-subtle shrink-0 bg-surface">
           <h2 className="text-lg font-semibold text-text-main">Theme</h2>
@@ -471,13 +471,13 @@ export default function ThemeModal({ isOpen, onClose }) {
                 onClick={() => setTheme(id)}
                 aria-pressed={active}
                 className={cn(
-                  "flex items-center gap-3 w-full p-2.5 rounded-[6px] border text-left transition-colors",
+                  "flex items-center gap-3 w-full p-2.5 rounded-md border text-left transition-colors",
                   active
                     ? "border-primary/50 bg-primary/10"
                     : "border-border-subtle hover:bg-surface-2",
                 )}
               >
-                <span className="flex shrink-0 overflow-hidden rounded-[6px] border border-border">
+                <span className="flex shrink-0 overflow-hidden rounded-md border border-border">
                   {mode.swatches.map((c, i) => (
                     <span key={i} className="block h-8 w-3" style={{ backgroundColor: c }} />
                   ))}
@@ -512,7 +512,7 @@ export default function ThemeModal({ isOpen, onClose }) {
                   key={pal.id}
                   onClick={() => setAccent(pal.id)}
                   className={cn(
-                    "flex items-center gap-2 p-2 rounded-[6px] border text-left transition-all",
+                    "flex items-center gap-2 p-2 rounded-md border text-left transition-all",
                     active ? "border-primary bg-primary/10 shadow-sm" : "border-border-subtle hover:bg-surface-2"
                   )}
                 >

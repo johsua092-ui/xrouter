@@ -40,10 +40,12 @@ export default function PageHeading({
     <div className={cn("relative z-20 border-b border-border bg-surface/40 backdrop-blur-sm", className)}>
       <div className="flex flex-wrap items-end justify-between gap-3 px-4 pb-3 pt-3.5 lg:px-7">
         <div className="min-w-0">
-          {/* Eyebrow: ember tick + crumb path, or the section label. */}
-          <div className="mb-1 flex min-w-0 items-center gap-2">
-            <span className="ember-rule-left w-5 shrink-0" aria-hidden="true" />
-            {hasCrumbs ? (
+          {/* Eyebrow: ember tick + crumb path. Only drawn when there is a real
+              path to show, because without one it repeated the title above the
+              <h1> and every page opened with its name twice. */}
+          {hasCrumbs ? (
+            <div className="mb-1 flex min-w-0 items-center gap-2">
+              <span className="ember-rule-left w-5 shrink-0" aria-hidden="true" />
               <div className="flex min-w-0 items-center gap-1.5">
                 {resolvedCrumbs.map((crumb, index) => (
                   <div key={`${crumb.label}-${crumb.href || "current"}`} className="flex min-w-0 items-center gap-1.5">
@@ -76,10 +78,8 @@ export default function PageHeading({
                   </div>
                 ))}
               </div>
-            ) : (
-              <span className="micro-label truncate">{translate(resolvedTitle)}</span>
-            )}
-          </div>
+            </div>
+          ) : null}
 
           <div className="flex min-w-0 items-center gap-2.5 py-0.5">
             {resolvedIcon && (

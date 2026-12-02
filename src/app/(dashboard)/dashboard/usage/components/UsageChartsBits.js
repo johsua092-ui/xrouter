@@ -122,7 +122,7 @@ export function ActivityHeatmap({ grid = [], max = 0, cell = 14, gap = 3 }) {
                 <div
                   key={hi}
                   title={`${dayNames[di]} ${String(hi).padStart(2, "0")}:00 — ${v} request${v === 1 ? "" : "s"}`}
-                  className="rounded-[2px] border border-border"
+                  className="rounded-xs border border-border"
                   style={{ width: cell, height: cell, backgroundColor: cellColor(v, max) }}
                 />
               ))}
@@ -150,7 +150,7 @@ export function ActivityHeatmap({ grid = [], max = 0, cell = 14, gap = 3 }) {
         {[0, 1, 2, 3].map((s) => (
           <span
             key={s}
-            className="rounded-[2px] border border-border"
+            className="rounded-xs border border-border"
             style={{ width: 9, height: 9, backgroundColor: cellColor(s === 0 ? 0 : (s + 1), 4) }}
           />
         ))}

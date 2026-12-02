@@ -1114,7 +1114,7 @@ function StudioFormModal({
               onDragOver={(e) => e.preventDefault()}
               placeholder="Instructions prepended to every request that uses this model/mask (drag & drop or import .md/.txt)..."
               rows={3}
-              className="w-full rounded-[6px] border border-border/50 bg-surface-2 p-2.5 text-sm text-text-main placeholder-text-muted/70 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/50 transition-all duration-150 ease-out resize-y"
+              className="w-full rounded-md border border-border/50 bg-surface-2 p-2.5 text-sm text-text-main placeholder-text-muted/70 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/50 transition-all duration-150 ease-out resize-y"
             />
             {importedPromptFileName && (
               <p className="text-[11px] text-text-muted mt-1 flex items-center gap-1">

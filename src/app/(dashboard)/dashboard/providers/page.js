@@ -34,7 +34,7 @@ function getStatusDisplay(connected, error, errorCode) {
   const parts = [];
   if (connected > 0) {
     parts.push(
-      <Badge key="connected" variant="success" size="sm" dot>
+      <Badge key="connected" variant="success" size="md" dot className="border-0 font-semibold">
         {connected} Active
       </Badge>,
     );
@@ -44,15 +44,15 @@ function getStatusDisplay(connected, error, errorCode) {
       ? `${error} Error (${errorCode})`
       : `${error} Error`;
     parts.push(
-      <Badge key="error" variant="error" size="sm" dot>
+      <Badge key="error" variant="error" size="md" dot className="border-0 font-semibold">
         {errText}
       </Badge>,
     );
   }
   if (parts.length === 0) {
     return (
-      <span className="text-[11px] text-text-muted group-hover:text-primary transition-colors flex items-center gap-1 font-medium">
-        <span className="material-symbols-outlined text-[13px]">add_circle</span>
+      <span className="text-[12px] text-text-muted group-hover:text-primary transition-colors flex items-center gap-1 font-semibold">
+        <span className="material-symbols-outlined text-[14px]">add_circle</span>
         Setup
       </span>
     );
@@ -419,7 +419,7 @@ export default function ProvidersPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {/* Top Filter and Actions Toolbar */}
-      <div className="flex flex-col gap-3 rounded-[6px] border border-border bg-surface p-3.5 shadow-[var(--shadow-elev)]">
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3.5 shadow-[var(--shadow-elev)]">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           {/* Search bar */}
           <div className="relative flex-1 max-w-md">
@@ -431,7 +431,7 @@ export default function ProvidersPage() {
               placeholder="Search providers by name, protocol, or ID..."
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
-              className="w-full pl-9 pr-8 py-1.5 bg-surface-2 border border-border rounded-[6px] text-xs text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/40"
+              className="w-full pl-9 pr-8 py-1.5 bg-surface-2 border border-border rounded-lg text-xs text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/40"
             />
             {localSearch && (
               <button
@@ -450,7 +450,7 @@ export default function ProvidersPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-8 rounded-[6px] border border-border bg-surface-2 px-2.5 text-xs text-text-main outline-none transition-colors hover:border-primary/50 cursor-pointer"
+              className="h-8 rounded-lg border border-border bg-surface-2 px-2.5 text-xs text-text-main outline-none transition-colors hover:border-primary/50 cursor-pointer"
               aria-label="Filter providers by connection status"
             >
               {STATUS_FILTER_OPTIONS.map((option) => (
@@ -472,7 +472,7 @@ export default function ProvidersPage() {
               </Button>
 
               {showAddCompatibleModal && (
-                <div className="absolute right-0 top-full mt-1.5 w-48 rounded-[6px] border border-border bg-surface p-1 shadow-[var(--shadow-elev)] z-50 slide-in-top">
+                <div className="absolute right-0 top-full mt-1.5 w-48 rounded-lg border border-border bg-surface p-1 shadow-[var(--shadow-elev)] z-50 slide-in-top">
                   <button
                     type="button"
                     onClick={() => {
@@ -518,7 +518,7 @@ export default function ProvidersPage() {
             type="button"
             onClick={() => setCategoryTab("all")}
             className={cn(
-              "px-3 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors shrink-0 flex items-center gap-1.5 cursor-pointer",
+              "px-3 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors shrink-0 flex items-center gap-1.5 cursor-pointer",
               categoryTab === "all"
                 ? "bg-primary text-white border-primary font-semibold shadow-xs"
                 : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -533,7 +533,7 @@ export default function ProvidersPage() {
             type="button"
             onClick={() => setCategoryTab("custom")}
             className={cn(
-              "px-3 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
+              "px-3 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
               categoryTab === "custom"
                 ? "bg-primary text-white border-primary font-semibold shadow-xs"
                 : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -548,7 +548,7 @@ export default function ProvidersPage() {
             type="button"
             onClick={() => setCategoryTab("oauth")}
             className={cn(
-              "px-3 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
+              "px-3 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
               categoryTab === "oauth"
                 ? "bg-primary text-white border-primary font-semibold shadow-xs"
                 : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -563,7 +563,7 @@ export default function ProvidersPage() {
             type="button"
             onClick={() => setCategoryTab("apikey")}
             className={cn(
-              "px-3 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
+              "px-3 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
               categoryTab === "apikey"
                 ? "bg-primary text-white border-primary font-semibold shadow-xs"
                 : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -578,7 +578,7 @@ export default function ProvidersPage() {
             type="button"
             onClick={() => setCategoryTab("free")}
             className={cn(
-              "px-3 py-1 rounded-[4px] font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
+              "px-3 py-1 rounded-sm font-medium whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer",
               categoryTab === "free"
                 ? "bg-primary text-white border-primary font-semibold shadow-xs"
                 : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:bg-surface-3"
@@ -592,7 +592,7 @@ export default function ProvidersPage() {
       </div>
 
       {!hasAnyResult && (
-        <div className="text-center py-12 border border-dashed border-border rounded-[6px] bg-surface">
+        <div className="text-center py-12 border border-dashed border-border rounded-xl bg-surface">
           <span className="material-symbols-outlined text-[36px] text-text-muted mb-2 block opacity-40">
             search_off
           </span>
@@ -615,12 +615,12 @@ export default function ProvidersPage() {
           </div>
 
           {compatibleProviders.length === 0 && anthropicCompatibleProviders.length === 0 ? (
-            <div className="flex items-center justify-center gap-2 py-6 border border-dashed border-border rounded-[6px] text-text-muted text-xs bg-surface-2">
+            <div className="flex items-center justify-center gap-2 py-6 border border-dashed border-border rounded-xl text-text-muted text-xs bg-surface-2">
               <span className="material-symbols-outlined text-[16px]">extension</span>
               <span>No custom providers configured yet. Use buttons above to connect any OpenAI or Anthropic compatible API.</span>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {[...compatibleProviders, ...anthropicCompatibleProviders].map((info) => (
                 <ApiKeyProviderCard
                   key={info.id}
@@ -655,7 +655,7 @@ export default function ProvidersPage() {
                 onClick={() => handleBatchTest("oauth")}
                 disabled={!!testingMode}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                  "flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
                   testingMode === "oauth"
                     ? "bg-primary/20 border-primary/40 text-primary animate-pulse"
                     : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:border-primary/50"
@@ -670,7 +670,7 @@ export default function ProvidersPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {oauthEntries.map(([key, info]) => {
               const authTypes = dualAuthTypes(info, key);
               return (
@@ -705,7 +705,7 @@ export default function ProvidersPage() {
               onClick={() => handleBatchTest("free")}
               disabled={!!testingMode}
               className={cn(
-                "flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                "flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
                 testingMode === "free"
                   ? "bg-primary/20 border-primary/40 text-primary animate-pulse"
                   : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:border-primary/50"
@@ -719,7 +719,7 @@ export default function ProvidersPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {freeEntries.map(([key, info]) => {
               const freeAuthTypes = dualAuthTypes(info, key);
               return (
@@ -761,7 +761,7 @@ export default function ProvidersPage() {
             <span className="text-xs font-mono text-text-muted">({webCookieEntries.length})</span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {webCookieEntries.map(([key, info]) => (
               <ApiKeyProviderCard
                 key={key}
@@ -793,7 +793,7 @@ export default function ProvidersPage() {
               onClick={() => handleBatchTest("apikey")}
               disabled={!!testingMode}
               className={cn(
-                "flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                "flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
                 testingMode === "apikey"
                   ? "bg-primary/20 border-primary/40 text-primary animate-pulse"
                   : "bg-surface-2 border-border text-text-muted hover:text-text-main hover:border-primary/50"
@@ -807,7 +807,7 @@ export default function ProvidersPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {visibleApikeyEntries.map(([key, info]) => (
               <ApiKeyProviderCard
                 key={key}
@@ -883,15 +883,15 @@ export default function ProvidersPage() {
         >
           <div className="absolute inset-0 bg-black/70" />
           <div
-            className="relative bg-surface border border-border rounded-[6px] w-full max-w-[600px] max-h-[calc(min(100dvh,100svh)-2rem)] overflow-y-auto overscroll-contain shadow-[var(--shadow-elev)]"
+            className="relative bg-surface border border-border rounded-xl w-full max-w-[600px] max-h-[calc(min(100dvh,100svh)-2rem)] overflow-y-auto overscroll-contain shadow-[var(--shadow-elev)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-3 border-b border-border bg-surface rounded-t-[6px]">
+            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-3 border-b border-border bg-surface rounded-t-xl">
               <h3 className="font-semibold text-text-main text-sm">Test Results</h3>
               <button
                 type="button"
                 onClick={() => setTestResults(null)}
-                className="p-1 rounded-[4px] hover:bg-surface-2 text-text-muted hover:text-text-main transition-colors"
+                className="p-1 rounded-sm hover:bg-surface-2 text-text-muted hover:text-text-main transition-colors"
                 aria-label="Close test results"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
@@ -928,6 +928,12 @@ function ProviderCard({
       providerId.startsWith("moonshot-") ||
       /moonshot|kimi/i.test(provider.name || ""));
 
+  // Custom compatible tiles draw their frame in the theme accent. A disabled one
+  // goes neutral so the grid does not read as switched on; built-in brands keep
+  // their own colour whether or not they are enabled.
+  const isCustomCompatible = isCompatible || isAnthropicCompatible;
+  const mutedAccent = allDisabled && isCustomCompatible;
+
   const getIconPath = () => {
     const customLogo = getCustomLogo(provider);
     if (customLogo) return customLogo;
@@ -954,63 +960,63 @@ function ProviderCard({
               : "API Key";
 
   return (
-    <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full">
+    <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full rounded-xl">
       <div
         className={cn(
-          "relative flex flex-col justify-between h-full p-4 rounded-[6px] border bg-surface transition-all duration-200 overflow-hidden",
+          "flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-xl border transition-[border-color,background-color,translate] duration-200 overflow-hidden hover:border-primary/50 hover:bg-surface-2 motion-safe:hover:-translate-y-px group-focus-visible:border-primary/50 group-focus-visible:bg-surface-2",
           allDisabled
-            ? "opacity-60 border-border bg-surface-2"
-            : "border-border hover:border-primary/50 hover:bg-surface-2 hover:-translate-y-px shadow-[var(--shadow-elev)]"
+            ? "border-border-subtle bg-transparent shadow-none"
+            : "bg-surface border-border shadow-[var(--shadow-elev)]"
         )}
       >
-        {/* Top hairline accent in theme primary color when connected */}
-        <span
-          className={cn(
-            "absolute top-0 inset-x-0 h-[2px] transition-colors",
-            connected > 0
-              ? "bg-primary shadow-[0_0_8px_rgba(var(--color-primary-rgb,229,106,74),0.6)]"
-              : "bg-transparent group-hover:bg-border"
-          )}
-          aria-hidden="true"
-        />
-
         {/* Top row: Icon + Name + Protocol + Toggle */}
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="size-11 sm:size-12 shrink-0 rounded-[6px] border bg-surface-2 dark:bg-[#1a1a20] flex items-center justify-center p-1.5 transition-all duration-200 group-hover:scale-105 shadow-xs"
+              className={cn(
+                "size-9 sm:size-10 shrink-0 rounded-md border bg-surface-2 flex items-center justify-center p-1.5 transition-all duration-200 motion-safe:group-hover:scale-105 shadow-xs",
+                allDisabled && "opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100"
+              )}
               style={{
-                borderColor: (isCompatible || isAnthropicCompatible)
-                  ? "var(--color-primary, #E56A4A)"
-                  : provider.color ? `${provider.color}55` : undefined,
-                boxShadow: (isCompatible || isAnthropicCompatible)
-                  ? "0 0 14px color-mix(in srgb, var(--color-primary, #E56A4A) 25%, transparent)"
-                  : provider.color ? `0 0 14px ${provider.color}25` : undefined,
+                borderColor: mutedAccent
+                  ? "var(--color-border, #e5e7eb)"
+                  : isCustomCompatible
+                    ? "var(--color-primary, #E56A4A)"
+                    : provider.color ? `${provider.color}55` : undefined,
               }}
             >
               <ProviderIcon
                 src={getIconPath()}
                 alt={provider.name}
-                size={32}
-                className="object-contain max-w-[32px] max-h-[32px] drop-shadow-sm"
+                size={24}
+                className="object-contain max-w-full max-h-full drop-shadow-sm"
                 fallbackText={provider.textIcon || provider.id.slice(0, 2).toUpperCase()}
                 fallbackColor={provider.color}
               />
             </div>
             <div className="min-w-0">
-              <h3 className="truncate font-semibold text-sm sm:text-[14.5px] text-text-main group-hover:text-primary transition-colors">
+              <h3
+                className={cn(
+                  "truncate font-semibold text-[15px] transition-colors",
+                  allDisabled
+                    ? "text-text-muted group-hover:text-text-main group-focus-visible:text-text-main"
+                    : "text-text-main"
+                )}
+              >
                 {provider.name}
               </h3>
-              <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted mt-0.5 block">
+              <span className="mt-0.5 block truncate text-[11px] font-medium text-text-muted" title={typeLabel}>
                 {typeLabel}
               </span>
             </div>
           </div>
 
-          {/* Toggle */}
+          {/* Toggle. The card's badge already states whether the provider is
+              on, so a hover-capable pointer gets the switch on hover; a touch
+              or keyboard user always gets it via group-focus-within. */}
           {stats.total > 0 && (
             <div
-              className="shrink-0"
+              className="shrink-0 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1027,18 +1033,18 @@ function ProviderCard({
           )}
         </div>
 
-        {/* Bottom row: Status + Arrow */}
-        <div className="mt-3.5 pt-2.5 border-t border-border-subtle flex items-center justify-between gap-2 text-xs">
+        {/* Bottom row: Status */}
+        <div className="mt-2 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             {allDisabled ? (
-              <Badge variant="default" size="sm">
+              <Badge variant="default" size="lg" className="border-0 font-semibold">
                 <span className="flex items-center gap-1">
-                  <span className="material-symbols-outlined text-[12px]">pause_circle</span>
+                  <span className="material-symbols-outlined text-[14px]">pause_circle</span>
                   Disabled
                 </span>
               </Badge>
             ) : isNoAuth ? (
-              <Badge variant={provider.statusBadge?.variant || "success"} size="sm" dot>
+              <Badge variant={provider.statusBadge?.variant || "success"} size="md" dot className="border-0 font-semibold">
                 {provider.statusBadge?.label || "Ready"}
               </Badge>
             ) : (
@@ -1049,9 +1055,6 @@ function ProviderCard({
             )}
           </div>
 
-          <span className="material-symbols-outlined text-[15px] text-text-muted opacity-40 group-hover:opacity-100 group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0">
-            arrow_forward
-          </span>
         </div>
       </div>
     </Link>
@@ -1128,7 +1131,7 @@ function ProviderTestResultsView({ results }) {
       {items.map((r, i) => (
         <div
           key={r.connectionId || i}
-          className="flex min-w-0 flex-wrap items-center gap-2 rounded-[6px] border border-border bg-surface-2 px-3 py-2 text-xs sm:flex-nowrap"
+          className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs sm:flex-nowrap"
         >
           <span
             className={`material-symbols-outlined text-[16px] ${r.valid ? "text-success" : "text-danger"}`}

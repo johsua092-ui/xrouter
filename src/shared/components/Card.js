@@ -34,7 +34,7 @@ export default function Card({
   return (
     <div
       className={cn(
-        "relative overflow-hidden bg-surface border border-border rounded-[6px]",
+        "relative overflow-hidden bg-surface border border-border rounded-xl",
         elev ? "shadow-[var(--shadow-elev)]" : "shadow-none",
         hover &&
           "transition-[border-color,transform] duration-200 cursor-pointer hover:border-brand-500/55 hover:-translate-y-px",
@@ -86,7 +86,7 @@ export default function Card({
 Card.Section = function CardSection({ children, className, ...props }) {
   return (
     <div
-      className={cn("rounded-[4px] border border-border-subtle bg-bg-alt p-4", className)}
+      className={cn("rounded-sm border border-border-subtle bg-bg-alt p-4", className)}
       {...props}
     >
       {children}

@@ -220,7 +220,7 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated }) {
           {renderValidationResult()}
         </div>
         {submitError && (
-          <div role="alert" className="flex items-center gap-2 p-2.5 rounded-[6px] bg-danger/10 border border-danger/30 text-danger text-xs">
+          <div role="alert" className="flex items-center gap-2 p-2.5 rounded-md bg-danger/10 border border-danger/30 text-danger text-xs">
             <span className="material-symbols-outlined text-[16px] shrink-0">error</span>
             <span>{submitError}</span>
           </div>

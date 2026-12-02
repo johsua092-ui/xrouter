@@ -10,14 +10,13 @@ const fmtCost = (n) => `$${(n || 0).toFixed(2)}`;
 
 /**
  * Industrial Telemetry Card. High-density, left-aligned, crisp typography,
- * top hairline accent strip, and sparkline trend.
+ * and sparkline trend.
  */
 function TrendCard({
   label,
   value,
   title = "",
   icon,
-  accentColor = "bg-border",
   tone = "text-text-main",
   footnote = null,
   trend = [],
@@ -27,13 +26,10 @@ function TrendCard({
   return (
     <div
       className={cn(
-        "relative flex min-w-0 flex-col justify-between rounded-[6px] border border-border bg-surface p-3.5 shadow-[var(--shadow-elev)] transition-all duration-150 hover:border-brand-500/50 hover:bg-surface-2 overflow-hidden",
+        "flex min-w-0 flex-col justify-between rounded-xl border border-border bg-surface p-3.5 shadow-[var(--shadow-elev)] transition-all duration-150 hover:border-brand-500/50 hover:bg-surface-2 overflow-hidden",
         className
       )}
     >
-      {/* Top metric accent rule */}
-      <span className={cn("absolute top-0 inset-x-0 h-[2px]", accentColor)} aria-hidden="true" />
-
       {/* Header: Icon + Monospace Label */}
       <div className="flex items-center justify-between gap-2 min-w-0">
         <span className="flex items-center gap-1.5 text-[10.5px] font-mono font-semibold uppercase tracking-wider text-text-muted truncate">
@@ -74,7 +70,6 @@ TrendCard.propTypes = {
   value: PropTypes.node.isRequired,
   title: PropTypes.string,
   icon: PropTypes.string,
-  accentColor: PropTypes.string,
   tone: PropTypes.string,
   footnote: PropTypes.node,
   trend: PropTypes.arrayOf(PropTypes.number),
@@ -98,7 +93,6 @@ export default function OverviewCards({ stats, trends = null }) {
         value={fmt(stats.totalRequests)}
         title={fmt(stats.totalRequests)}
         icon="call_made"
-        accentColor="bg-text-subtle"
         trend={t.requests}
         trendLabel={`Requests per day over the last ${days} days`}
       />
@@ -108,7 +102,6 @@ export default function OverviewCards({ stats, trends = null }) {
         value={fmt(stats.totalPromptTokens)}
         title={fmt(stats.totalPromptTokens)}
         icon="arrow_downward"
-        accentColor="bg-brand-500"
         tone="text-primary"
         trend={t.input}
         trendLabel={`Input tokens per day over the last ${days} days`}
@@ -119,7 +112,6 @@ export default function OverviewCards({ stats, trends = null }) {
         value={fmt(stats.totalCachedTokens)}
         title={fmt(stats.totalCachedTokens)}
         icon="cached"
-        accentColor="bg-info"
         tone="text-info"
         footnote={
           cacheHitRate > 0 ? (
@@ -139,7 +131,6 @@ export default function OverviewCards({ stats, trends = null }) {
         value={fmt(stats.totalCompletionTokens)}
         title={fmt(stats.totalCompletionTokens)}
         icon="arrow_upward"
-        accentColor="bg-success"
         tone="text-success"
         trend={t.output}
         trendLabel={`Output tokens per day over the last ${days} days`}
@@ -150,7 +141,6 @@ export default function OverviewCards({ stats, trends = null }) {
         value={`~${fmtCost(stats.totalCost)}`}
         title={`~${fmtCost(stats.totalCost)}`}
         icon="payments"
-        accentColor="bg-warning"
         tone="text-warning"
         footnote={<span className="text-[10px] text-text-muted font-mono truncate">est. billing</span>}
         trend={t.cost}

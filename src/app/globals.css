@@ -13,21 +13,6 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Material Symbols Outlined Icon styling */
-.material-symbols-outlined {
-  font-family: "Material Symbols Outlined";
-  font-weight: normal;
-  font-style: normal;
-  display: inline-block;
-  line-height: 1;
-  text-transform: none;
-  letter-spacing: normal;
-  word-wrap: normal;
-  white-space: nowrap;
-  direction: ltr;
-  opacity: 1;
-}
-
 /* ============================================================
    X Router palette — adopted from 9remote_private/web
    Brand orange (dark) / soft coral (light), neutral warm bases
@@ -114,9 +99,16 @@
   --color-muted: var(--color-text-muted);
   --color-info-solid: #1f6f9e;
 
-  /* Radius */
+  /* Radius scale. Every rounded utility and every arbitrary rounded-[Npx] in
+     the app maps onto one of these, so the whole surface shares a rhythm. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
   --radius-brand: 10px;
-  --radius-brand-lg: 14px;
+  --radius-brand-lg: var(--radius-xl);
 
   /* Shadows */
   --shadow-soft: 0 1px 2px 0 rgba(0,0,0,0.04);
@@ -147,21 +139,21 @@
   --color-primary: #E56A4A;
   --color-primary-hover: #b8442a;
 
-  /* Surfaces (dark - near-black instrument panel) */
-  --color-bg: #050505;
-  --color-bg-alt: #0d0d0d;
-  --color-surface: #111111;
-  --color-surface-2: #1a1a1a;
-  --color-surface-3: #242424;
-  --color-sidebar: #0d0d0d;
+  /* Surfaces (dark - soft graphite, lifted off pure black) */
+  --color-bg: #0d0d0e;
+  --color-bg-alt: #141415;
+  --color-surface: #171718;
+  --color-surface-2: #1e1e1f;
+  --color-surface-3: #282829;
+  --color-sidebar: #141415;
 
-  --color-border: #242424;
-  --color-border-subtle: #1a1a1a;
+  --color-border: #2a2a2c;
+  --color-border-subtle: #202021;
 
   --color-text: #ededed;
   --color-text-main: #ededed;
   --color-text-muted: #9ca3af;
-  --color-text-subtle: #808080;
+  --color-text-subtle: #909090;
 
   --color-bg-base: var(--color-bg);
   --color-bg-secondary: var(--color-surface-2);
@@ -194,8 +186,8 @@
   --color-info-fg: #8fbde0;
   --color-info-border: rgba(91, 147, 189, 0.30);
 
-  --color-field: #0b0b0b;
-  --color-field-border: #262626;
+  --color-field: #131314;
+  --color-field-border: #2c2c2e;
 
   --shadow-soft: 0 1px 2px 0 rgba(0,0,0,0.3);
   --shadow-warm: 0 1px 2px rgba(0,0,0,0.4), 0 0 0 1px rgba(229, 106, 74, 0.22);
@@ -303,6 +295,12 @@ select {
   --color-text-muted-dark: #9ca3af;
 
   /* Radius */
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-2xl: var(--radius-2xl);
   --radius-brand: var(--radius-brand);
   --radius-brand-lg: var(--radius-brand-lg);
 
@@ -688,7 +686,7 @@ button:disabled,
 .react-flow-controls-custom {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-soft);
   overflow: hidden;
 }
@@ -741,7 +739,7 @@ button:disabled,
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--color-bg-alt);
   padding: 0.75rem 1rem;
   margin: 0.75rem 0;
@@ -749,7 +747,7 @@ button:disabled,
 .changelog-body code {
   background: var(--color-bg-alt);
   padding: 0.1rem 0.35rem;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-size: 0.875em;
   font-family: var(--font-mono);
   word-break: break-word;
@@ -769,12 +767,25 @@ button:disabled,
    Ember theme — SOLID warm panels (no frosted/translucent surfaces)
    Applied as `<html class="dark ember">` (default in X Router).
 
-   Same explicit-colour approach as before: `@theme inline` bakes tokens into
-   utilities, so token overrides alone do not repaint `.bg-surface`.
+   Overrides the semantic CSS variables directly so utilities like
+   `bg-surface`, `hover:bg-surface-2`, `field-control`, and `[role="dialog"]`
+   all follow Ember without `!important` conflicts.
    ============================================================ */
+.dark.ember {
+  --color-bg: #12100f;
+  --color-bg-alt: #171413;
+  --color-surface: #1a1715;
+  --color-surface-2: #221d1a;
+  --color-surface-3: #2c2622;
+  --color-sidebar: #171413;
+  --color-border: #332b26;
+  --color-border-subtle: #26201c;
+  --color-field: #16130f;
+  --color-field-border: #332b26;
+}
 .dark.ember,
 .dark.ember body {
-  background-color: #050505;
+  background-color: var(--color-bg);
 }
 .dark.ember body {
   background-image:
@@ -783,25 +794,11 @@ button:disabled,
   background-attachment: fixed;
 }
 
-.dark.ember .bg-surface  { background-color: #0e0d0c !important; }
-.dark.ember .bg-surface-2 { background-color: #161412 !important; }
-.dark.ember .bg-surface-3 { background-color: #1f1b18 !important; }
-.dark.ember .bg-bg-alt   { background-color: #0a0908 !important; }
-.dark.ember .bg-bg       { background-color: #050505 !important; }
-
-/* Inputs: fully opaque field, near-black. */
-.dark.ember input,
-.dark.ember select,
-.dark.ember textarea {
-  background-color: #0b0b0b !important;
-  border-color: #262626 !important;
-}
-
 .dark.ember ::-webkit-scrollbar-thumb {
-  background: #26221f;
+  background: #332d28;
 }
 .dark.ember ::-webkit-scrollbar-thumb:hover {
-  background: #332d28;
+  background: #453b34;
 }
 
 
@@ -847,7 +844,7 @@ button:disabled,
 .field-control {
   background-color: var(--color-field);
   border: 1px solid var(--color-field-border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--color-text-main);
   transition: border-color 0.15s ease-out, box-shadow 0.15s ease-out;
 }
@@ -879,7 +876,7 @@ button:disabled,
 :focus-visible {
   outline: 2px solid var(--color-brand-500);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 /* Heading scale: tracking lebih ketat biar modern */
@@ -900,14 +897,6 @@ h1, h2, h3 {
 }
 [data-toast] {
   animation: toast-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* Native select in Ember: solid field, warm border */
-.dark.ember select,
-.dark.ember input,
-.dark.ember textarea {
-  background-color: var(--color-field) !important;
-  border-color: var(--color-field-border) !important;
 }
 
 /* Modals and dialogs: solid surface matching X Router design language */

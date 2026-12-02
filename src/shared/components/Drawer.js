@@ -62,7 +62,7 @@ export default function Drawer({ isOpen, onClose, title, children, width = "md",
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="-mt-0.5 -mr-1 shrink-0 p-1.5 rounded-[6px] text-text-subtle hover:bg-surface-2 hover:text-text-main transition-colors"
+              className="-mt-0.5 -mr-1 shrink-0 p-1.5 rounded-md text-text-subtle hover:bg-surface-2 hover:text-text-main transition-colors"
             >
               <span className="material-symbols-outlined text-[18px] leading-none">close</span>
             </button>

@@ -9,6 +9,8 @@ export default function Toggle({
   onChange,
   label,
   description,
+  title,
+  ariaLabel,
   disabled = false,
   size = "md",
   className,
@@ -35,6 +37,8 @@ export default function Toggle({
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={ariaLabel || label || title}
+        title={title}
         disabled={disabled}
         onClick={handleClick}
         className={cn(
@@ -42,15 +46,16 @@ export default function Toggle({
           "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
           checked
             ? "bg-primary border-primary"
-            : "bg-surface-3 border-border",
+            : "bg-surface-3 border-text-subtle/85",
           sizes[size].track,
           disabled && "cursor-not-allowed"
         )}
       >
         <span
           className={cn(
-            "pointer-events-none inline-block rounded-full bg-surface shadow-[var(--shadow-elev)]",
+            "pointer-events-none inline-block rounded-full shadow-[var(--shadow-elev)]",
             "transition-transform duration-200 ease-out",
+            checked ? "bg-white" : "bg-text-subtle",
             checked ? sizes[size].on : sizes[size].off,
             sizes[size].thumb
           )}

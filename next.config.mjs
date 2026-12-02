@@ -124,6 +124,9 @@ const nextConfig = {
   poweredByHeader: false,
   distDir: process.env.NEXT_DIST_DIR || ".next",
   output: "standalone",
+  // The default bottom-left position lands on the dashboard sidebar's footer
+  // controls, where the dev overlay swallows their clicks.
+  devIndicators: { position: "bottom-right" },
   // Dev-only: dashboard is opened via 127.0.0.1 and the HMR websocket to
   // /_next/hmr is otherwise rejected as a cross-origin dev resource.
   allowedDevOrigins: ["127.0.0.1", "localhost"],
@@ -186,11 +189,13 @@ const nextConfig = {
         path: false,
       };
     }
-    // Exclude non-source dirs from watcher to reduce inotify load
+    // Exclude non-source dirs from watcher to reduce inotify load. `.next-dev`
+    // holds the dev build (package.json sets NEXT_DIST_DIR), and a watcher that
+    // sees its own output recompiles forever; match every `.next*` build dir.
     config.watchOptions = {
       ...config.watchOptions,
       aggregateTimeout: 300,
-      ignored: /[\\/](node_modules|\.git|logs|\.next|\.next-cli-build|gitbook|cli|open-sse\.old|tests|docs)[\\/]/,
+      ignored: /[\\/](node_modules|\.git|logs|\.next[^\\/]*|gitbook|cli|open-sse\.old|tests|docs)[\\/]/,
     };
     // Defense in depth: bun:sqlite is never used on Node 22 runners, and the
     // runtime import is already guarded + dynamic — keep it out of the bundle.

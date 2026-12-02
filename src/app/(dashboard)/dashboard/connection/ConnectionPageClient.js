@@ -305,7 +305,7 @@ export default function ConnectionPageClient() {
               type="text"
               readOnly
               value={derivedWebhook}
-              className="w-full rounded-[6px] border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-text-muted select-all focus:outline-none"
+              className="w-full rounded-md border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-text-muted select-all focus:outline-none"
             />
           </div>
           <span className="text-[11px] text-text-muted">
@@ -358,7 +358,7 @@ export default function ConnectionPageClient() {
       {/* Developer & Bot Engine Specification (@zphyrinee integration) */}
       <Card className="flex flex-col gap-4 p-4 sm:p-6 bg-surface-2/40">
         <div className="flex items-center gap-2.5">
-          <div className="flex size-8 items-center justify-center rounded-[6px] border border-border bg-surface text-primary">
+          <div className="flex size-8 items-center justify-center rounded-md border border-border bg-surface text-primary">
             <span className="material-symbols-outlined text-[18px]">terminal</span>
           </div>
           <div className="flex flex-col">
@@ -373,37 +373,37 @@ export default function ConnectionPageClient() {
 
         {/* Command Reference Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 text-xs font-mono">
-          <div className="rounded-[6px] border border-border bg-surface p-2.5">
+          <div className="rounded-md border border-border bg-surface p-2.5">
             <div className="font-bold text-primary">/status</div>
             <div className="text-[11px] text-text-muted font-sans mt-0.5">
               Cek real-time metrics, RAM, uptime, dan active connections.
             </div>
           </div>
-          <div className="rounded-[6px] border border-border bg-surface p-2.5">
+          <div className="rounded-md border border-border bg-surface p-2.5">
             <div className="font-bold text-primary">/providers</div>
             <div className="text-[11px] text-text-muted font-sans mt-0.5">
               Daftar seluruh provider terhubung dan status aktif.
             </div>
           </div>
-          <div className="rounded-[6px] border border-border bg-surface p-2.5">
+          <div className="rounded-md border border-border bg-surface p-2.5">
             <div className="font-bold text-primary">/pools</div>
             <div className="text-[11px] text-text-muted font-sans mt-0.5">
               Lihat jumlah proxy pool hidup vs mati/timeout.
             </div>
           </div>
-          <div className="rounded-[6px] border border-border bg-surface p-2.5">
+          <div className="rounded-md border border-border bg-surface p-2.5">
             <div className="font-bold text-primary">/prune</div>
             <div className="text-[11px] text-text-muted font-sans mt-0.5">
               Bersihkan proxy mati dari pool secara instan.
             </div>
           </div>
-          <div className="rounded-[6px] border border-border bg-surface p-2.5">
+          <div className="rounded-md border border-border bg-surface p-2.5">
             <div className="font-bold text-primary">/ping</div>
             <div className="text-[11px] text-text-muted font-sans mt-0.5">
               Cek responsivitas gateway router.
             </div>
           </div>
-          <div className="rounded-[6px] border border-border bg-surface p-2.5">
+          <div className="rounded-md border border-border bg-surface p-2.5">
             <div className="font-bold text-primary">/help</div>
             <div className="text-[11px] text-text-muted font-sans mt-0.5">
               Tampilkan dokumentasi dan daftar perintah bot.
@@ -422,7 +422,7 @@ export default function ConnectionPageClient() {
             <select
               value={simCommand}
               onChange={(e) => setSimCommand(e.target.value)}
-              className="rounded-[6px] border border-border bg-surface-2 px-2.5 py-1.5 font-mono text-xs text-text-main focus:border-primary focus:outline-none"
+              className="rounded-md border border-border bg-surface-2 px-2.5 py-1.5 font-mono text-xs text-text-main focus:border-primary focus:outline-none"
             >
               <option value="/status">/status</option>
               <option value="/providers">/providers</option>
@@ -443,7 +443,7 @@ export default function ConnectionPageClient() {
           </div>
 
           {simOutput && (
-            <div className="mt-2 rounded-[6px] border border-border-subtle bg-surface-2 p-3 font-mono text-xs text-text-main whitespace-pre-wrap">
+            <div className="mt-2 rounded-md border border-border-subtle bg-surface-2 p-3 font-mono text-xs text-text-main whitespace-pre-wrap">
               {simOutput}
             </div>
           )}

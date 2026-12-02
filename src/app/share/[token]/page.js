@@ -179,7 +179,7 @@ function Plate({ label, value, unit, footnote, tone = "main", className = "" }) 
   }[tone];
 
   return (
-    <div className={`relative overflow-hidden rounded-[6px] border border-border bg-surface ${className}`}>
+    <div className={`relative overflow-hidden rounded-md border border-border bg-surface ${className}`}>
       <span className="absolute inset-y-0 left-0 w-[2px] bg-primary/70" aria-hidden="true" />
       <div className="flex items-baseline justify-between gap-2 border-b border-border py-2 pl-[18px] pr-4">
         <span className="text-[11px] uppercase tracking-[0.08em] text-text-muted">{label}</span>
@@ -195,7 +195,7 @@ function Plate({ label, value, unit, footnote, tone = "main", className = "" }) 
 
 function Section({ title, note, children, className = "" }) {
   return (
-    <section className={`overflow-hidden rounded-[6px] border border-border bg-surface ${className}`}>
+    <section className={`overflow-hidden rounded-md border border-border bg-surface ${className}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-[18px] py-2">
         <span className="text-[11px] uppercase tracking-[0.08em] text-text-muted">{title}</span>
         {note ? <span className="text-[10px] text-text-muted/70">{note}</span> : null}
@@ -209,7 +209,7 @@ function Wordmark() {
   return (
     <div className="flex items-center gap-2">
       <span
-        className="grid size-7 place-items-center rounded-[5px] bg-primary text-[13px] font-bold text-white"
+        className="grid size-7 place-items-center rounded-sm bg-primary text-[13px] font-bold text-white"
         aria-hidden="true"
       >
         X
@@ -354,12 +354,12 @@ function StatusSplit({ statuses, total }) {
       </div>
       <div className="mt-3 grid grid-cols-2 gap-3 text-[11px]">
         <div className="flex items-center gap-2">
-          <span className="size-2 rounded-[2px] bg-success" aria-hidden="true" />
+          <span className="size-2 rounded-xs bg-success" aria-hidden="true" />
           <span className="text-text-muted">succeeded</span>
           <span className="ml-auto tabular-nums text-text-main">{fmt(values.ok)}</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="size-2 rounded-[2px] bg-danger" aria-hidden="true" />
+          <span className="size-2 rounded-xs bg-danger" aria-hidden="true" />
           <span className="text-text-muted">failed</span>
           <span className="ml-auto tabular-nums text-text-main">{fmt(values.failed)}</span>
         </div>
@@ -396,7 +396,7 @@ export default async function SharePage({ params }) {
       <main className="min-h-screen bg-bg text-text-main">
         <div className="mx-auto w-full max-w-[980px] px-5 py-10">
           <Wordmark />
-          <div className="relative mt-8 overflow-hidden rounded-[6px] border border-border bg-surface">
+          <div className="relative mt-8 overflow-hidden rounded-md border border-border bg-surface">
             <span className="absolute inset-y-0 left-0 w-[2px] bg-danger/70" aria-hidden="true" />
             <div className="border-b border-border px-[18px] py-2">
               <span className="text-[11px] uppercase tracking-[0.08em] text-text-muted">Link unavailable</span>

@@ -64,7 +64,7 @@ export default function ProviderLogoField({ logo, onChange, hint = DEFAULT_HINT 
 
       <div className="flex items-start gap-3">
         {/* Thumbnail */}
-        <span className="mt-0.5 size-10 shrink-0 rounded-[6px] border border-border/50 bg-surface-2 flex items-center justify-center overflow-hidden">
+        <span className="mt-0.5 size-10 shrink-0 rounded-md border border-border/50 bg-surface-2 flex items-center justify-center overflow-hidden">
           {preview ? (
             <img src={preview} alt="" className="size-full object-contain" loading="lazy" decoding="async" />
           ) : (

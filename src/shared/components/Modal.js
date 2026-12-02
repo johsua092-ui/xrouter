@@ -93,7 +93,7 @@ export default function Modal({
         role="dialog"
         aria-modal="true"
         className={cn(
-          "relative w-full flex flex-col bg-surface border border-border rounded-[6px]",
+          "relative w-full flex flex-col bg-surface border border-border rounded-xl overflow-hidden",
           "shadow-[var(--shadow-elev)] modal-in shrink-0 my-auto",
           measuredCap.maxHeight ? "" : fallbackCap.maxHeight,
           sizes[size],
@@ -114,7 +114,7 @@ export default function Modal({
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="-mt-0.5 -mr-1 shrink-0 p-1.5 rounded-[6px] text-text-subtle hover:bg-surface-2 hover:text-text-main transition-colors"
+              className="-mt-0.5 -mr-1 shrink-0 p-1.5 rounded-md text-text-subtle hover:bg-surface-2 hover:text-text-main transition-colors"
             >
               <span className="material-symbols-outlined text-[18px] leading-none">close</span>
             </button>
@@ -127,7 +127,7 @@ export default function Modal({
         <div className="px-5 py-4 overflow-y-auto overscroll-contain custom-scrollbar min-h-0">{children}</div>
 
         {footer && (
-          <div className="shrink-0 flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border-subtle bg-bg-alt rounded-b-[12px]">
+          <div className="shrink-0 flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border-subtle bg-bg-alt rounded-b-xl">
             {footer}
           </div>
         )}
