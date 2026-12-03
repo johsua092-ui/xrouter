@@ -1,3 +1,12 @@
+# v0.1.5 (2026-12-03)
+
+### Bug Fix — Auth: entitlement 403 treated as an expired token → 5-12s hang before "provider failed after retries"
+
+- **Symptom** — any request to a model the account is not entitled to (e.g. freepi `kimi-k3.1-pro`, `gpt-6.2-astra`, `gemini-4-neon`, `uncensored-1.2`) hung 5-12s and then returned `provider failed after retries`, indistinguishable from an upstream outage. Measured in the live log: 5023ms, 11339ms, 12125ms, 12907ms for four consecutive 403s.
+- **Root cause** — `open-sse/handlers/chatCore.js` treated every `401`/`403` as an auth failure and ran `refreshWithRetry(..., 3)`. Entitlement answers (`model_requires_credits`, `insufficient_quota`, `image_input_not_allowed`, `ads_required`, `permission`, `quota`, `credit`, `billing`, `policy`) carry the same `403` status, so three refresh attempts ran against a perfectly valid token and the real error only surfaced after they failed.
+- **Fix** — `open-sse/handlers/chatCore.js`: a `403` is now peeked via `isNonAuthForbidden()` (cloned body, 256 KB cap) before the refresh path. Entitlement/policy `403`s skip the refresh and pass the upstream error through immediately; `401`s and genuine auth `403`s keep refreshing as before. Fail-open: an unreadable body falls back to the previous behaviour.
+- **Verified** — post-deploy, same key: `fp/kimi-k3.1-pro` `403` in 1.10s (was 11.34s), `fp/uncensored-1.2` `403` in 1.39s (was 12.91s), `fp/deepseek-v4.1-flash` `200` 2.59s, `fp/particle` and `fp/glm-5.3-flash` `200`, 110k-token + 20-tool stream `200` in 3.85s, zero `refresh failed` lines after restart.
+
 # v0.1.4 (2026-12-03)
 
 ### Bug Fix — Deploy: standalone build ships without `open-sse/rtk` → AuthGuard fail-closed 503

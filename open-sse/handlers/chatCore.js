@@ -67,6 +67,38 @@ import { applyCustomPlugins } from "@/lib/plugins/customPluginsRuntime.js";
  * assistant-message field and answer every turn with a literal "400" body
  * (observed with multi-turn Codex sessions via OpenAI-compatible nodes).
  */
+/**
+ * Entitlement / policy 403s answer with the same status as an expired token, so
+ * the refresh path used to treat them as auth failures. Peek the error body and
+ * report whether this 403 is really about permissions, quota or credits.
+ * Fail-open: an unreadable body keeps the old behaviour (refresh attempted).
+ */
+const NON_AUTH_403_HINTS = [
+  "model_requires_credits",
+  "insufficient_quota",
+  "image_input_not_allowed",
+  "ads_required",
+  "model_not_allowed",
+  "not_allowed_for_this_api_key",
+  "permission",
+  "quota",
+  "credit",
+  "billing",
+  "policy",
+];
+
+async function isNonAuthForbidden(response) {
+  if (!response || typeof response.clone !== "function") return false;
+  try {
+    const declaredSize = Number(response.headers?.get?.("content-length") || 0);
+    if (declaredSize > 256 * 1024) return true;
+    const text = String(await response.clone().text()).toLowerCase();
+    return NON_AUTH_403_HINTS.some((hint) => text.includes(hint));
+  } catch {
+    return false;
+  }
+}
+
 export function stripContinuityFields(body) {
   if (!body || !Array.isArray(body.messages)) return body;
   for (const msg of body.messages) {
@@ -581,9 +613,15 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     return createErrorResult(HTTP_STATUS.BAD_GATEWAY, errMsg);
   }
 
-  // Handle 401/403 - try token refresh (skip for noAuth and cookie providers)
+  // Handle 401/403 - try token refresh (skip for noAuth and cookie providers).
+  // A 403 is not automatically an auth failure: entitlement answers (free tier
+  // model needs credits, image parts rejected, ads required, quota/permission)
+  // carry the same status as an expired token. Refreshing on those burned three
+  // refresh attempts (~6-12s) and then reported "provider failed after retries"
+  // for an error the caller could have seen immediately.
   const isCookieAuth = credentials?.authType === "cookie" || executor.config?.authType === "cookie";
-  if (!executor.noAuth && !isCookieAuth && (providerResponse.status === HTTP_STATUS.UNAUTHORIZED || providerResponse.status === HTTP_STATUS.FORBIDDEN)) {
+  const forbiddenIsAuth = providerResponse.status !== HTTP_STATUS.FORBIDDEN || !(await isNonAuthForbidden(providerResponse));
+  if (!executor.noAuth && !isCookieAuth && (providerResponse.status === HTTP_STATUS.UNAUTHORIZED || (providerResponse.status === HTTP_STATUS.FORBIDDEN && forbiddenIsAuth))) {
     try {
       // Mutate credentials after each successful refresh: rotating refresh_token
       // providers (xAI/grok-cli) issue a new RT on every refresh; without this,
