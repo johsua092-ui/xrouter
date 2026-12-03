@@ -1,5 +1,46 @@
 "use client";
 
+import { useRef } from "react";
+import { motion, useInView } from "motion/react";
+import { emberStandard, emberStagger, useEmberReducedMotion } from "@/shared/motion/presets";
+
+/**
+ * Staggered-in card for the landing feature grid. The inner div keeps all
+ * existing group/hover classes (they stay CSS, unchanged); the motion wrapper
+ * only handles the in-view entrance. No fixed-position descendants inside.
+ */
+function FeatureCard({ index, className = "", children }) {
+  const ref = useRef(null);
+  const inView = useInView(ref, { once: true, margin: "0px 0px -10% 0px" });
+  const reduce = useEmberReducedMotion();
+
+  // Reduced-motion users get a plain element at the final state — never a
+  // `motion.div` whose interrupted spring could stick a transform mid-flight
+  // (see HeroReveal's note on why duration:0 alone is not enough).
+  if (reduce) {
+    return (
+      <div ref={ref}>
+        <div className={className}>{children}</div>
+      </div>
+    );
+  }
+
+  return (
+    <motion.div
+      ref={ref}
+      initial={{ opacity: 0, y: 20 }}
+      animate={inView ? { opacity: 1, y: 0 } : undefined}
+      transition={{
+        duration: emberStandard.duration,
+        ease: emberStandard.ease,
+        delay: emberStagger(index, 0.08),
+      }}
+    >
+      <div className={className}>{children}</div>
+    </motion.div>
+  );
+}
+
 const FEATURES = [
   { 
     icon: "link", 
@@ -111,19 +152,20 @@ export default function Features() {
         </div>
         
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {FEATURES.map((feature) => (
-            <div 
-              key={feature.title}
-              className={`p-6 rounded-md bg-[#23180f] border border-[#3a2f27] ${feature.colors.border} ${feature.colors.bg} transition-all duration-300 group`}
-            >
-              <div className={`w-10 h-10 rounded-lg ${feature.colors.iconBg} flex items-center justify-center mb-4 ${feature.colors.iconText} group-hover:scale-110 transition-transform duration-300`}>
-                <span className="material-symbols-outlined">{feature.icon}</span>
+          {FEATURES.map((feature, i) => (
+            <FeatureCard key={feature.title} index={i}>
+              <div
+                className={`h-full p-6 rounded-md bg-[#23180f] border border-[#3a2f27] ${feature.colors.border} ${feature.colors.bg} transition-all duration-300 group`}
+              >
+                <div className={`w-10 h-10 rounded-lg ${feature.colors.iconBg} flex items-center justify-center mb-4 ${feature.colors.iconText} group-hover:scale-110 transition-transform duration-300`}>
+                  <span className="material-symbols-outlined">{feature.icon}</span>
+                </div>
+                <h3 className={`text-lg font-bold mb-2 ${feature.colors.titleHover} transition-colors`}>
+                  {feature.title}
+                </h3>
+                <p className="text-sm text-text-muted leading-relaxed">{feature.desc}</p>
               </div>
-              <h3 className={`text-lg font-bold mb-2 ${feature.colors.titleHover} transition-colors`}>
-                {feature.title}
-              </h3>
-              <p className="text-sm text-text-muted leading-relaxed">{feature.desc}</p>
-            </div>
+            </FeatureCard>
           ))}
         </div>
       </div>

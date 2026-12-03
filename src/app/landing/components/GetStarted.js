@@ -1,5 +1,45 @@
 "use client";
+import { useRef } from "react";
+import { motion, useInView } from "motion/react";
+import { emberStandard, emberStagger, useEmberReducedMotion } from "@/shared/motion/presets";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
+
+/**
+ * In-view entrance for GetStarted blocks (left steps + right terminal).
+ * Same pattern as the other landing reveals: reduce-motion users get instant,
+ * fully-shown content.
+ */
+function GetStartedReveal({ index, className = "", children }) {
+  const ref = useRef(null);
+  const inView = useInView(ref, { once: true, margin: "0px 0px -8% 0px" });
+  const reduce = useEmberReducedMotion();
+
+  // Reduced-motion: plain element at the final state (see HeroReveal for
+  // why a motion.div with duration 0 can still stick a transform in place).
+  if (reduce) {
+    return (
+      <div ref={ref} className={className}>
+        {children}
+      </div>
+    );
+  }
+
+  return (
+    <motion.div
+      ref={ref}
+      className={className}
+      initial={{ opacity: 0, y: 22 }}
+      animate={inView ? { opacity: 1, y: 0 } : undefined}
+      transition={{
+        duration: emberStandard.duration,
+        ease: emberStandard.ease,
+        delay: emberStagger(index, 0.12),
+      }}
+    >
+      {children}
+    </motion.div>
+  );
+}
 
 export default function GetStarted() {
   const { copied, copy } = useCopyToClipboard();
@@ -20,34 +60,34 @@ export default function GetStarted() {
             </p>
             
             <div className="flex flex-col gap-6">
-              <div className="flex gap-4">
+              <GetStartedReveal index={0} className="flex gap-4">
                 <div className="flex-none w-8 h-8 rounded-full bg-[var(--color-brand-500)]/20 text-[var(--color-brand-500)] flex items-center justify-center font-bold">1</div>
                 <div>
                   <h4 className="font-bold text-lg">Install X Router</h4>
                   <p className="text-sm text-muted mt-1">Run npx command to start the server instantly</p>
                 </div>
-              </div>
+              </GetStartedReveal>
               
-              <div className="flex gap-4">
+              <GetStartedReveal index={1} className="flex gap-4">
                 <div className="flex-none w-8 h-8 rounded-full bg-[var(--color-brand-500)]/20 text-[var(--color-brand-500)] flex items-center justify-center font-bold">2</div>
                 <div>
                   <h4 className="font-bold text-lg">Open Dashboard</h4>
                   <p className="text-sm text-muted mt-1">Configure providers and API keys via web interface</p>
                 </div>
-              </div>
+              </GetStartedReveal>
               
-              <div className="flex gap-4">
+              <GetStartedReveal index={2} className="flex gap-4">
                 <div className="flex-none w-8 h-8 rounded-full bg-[var(--color-brand-500)]/20 text-[var(--color-brand-500)] flex items-center justify-center font-bold">3</div>
                 <div>
                   <h4 className="font-bold text-lg">Route Requests</h4>
                   <p className="text-sm text-muted mt-1">Point your CLI tools to http://localhost:20128</p>
                 </div>
-              </div>
+              </GetStartedReveal>
             </div>
           </div>
 
           {/* Right: Code block */}
-          <div className="flex-1 w-full">
+          <GetStartedReveal index={3} className="flex-1 w-full">
             <div className="rounded-md overflow-hidden bg-[#1e1e1e] border border-[#3a2f27] shadow-[var(--shadow-elev)]">
               {/* Terminal header */}
               <div className="flex items-center gap-2 px-4 py-3 bg-[#252526] border-b border-border">
@@ -88,7 +128,7 @@ export default function GetStarted() {
                 </div>
               </div>
             </div>
-          </div>
+          </GetStartedReveal>
         </div>
       </div>
     </section>

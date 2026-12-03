@@ -1,5 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
+import { motion } from "motion/react";
 import Navigation from "./components/Navigation";
 import HeroSection from "./components/HeroSection";
 import FlowAnimation from "./components/FlowAnimation";
@@ -49,18 +50,26 @@ export default function LandingPage() {
               Join the developers streamlining their AI integrations with free, open-source X Router.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              <button 
+              <motion.button
                 onClick={() => router.push("/dashboard")}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                transition={{ type: "spring", stiffness: 420, damping: 30 }}
                 className="w-full sm:w-auto h-14 px-10 rounded-lg bg-[var(--color-brand-500)] hover:bg-[#e0650a] text-[#181411] text-lg font-bold transition-all shadow-[0_0_20px_rgba(249,120,21,0.5)]"
               >
                 Start Free
-              </button>
-              <button 
-                onClick={() => window.open("https://github.com/johsua092-ui/x-router#readme", "_blank")}
+              </motion.button>
+              <motion.a
+                href="https://github.com/johsua092-ui/x-router#readme"
+                target="_blank"
+                rel="noopener noreferrer"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                transition={{ type: "spring", stiffness: 420, damping: 30 }}
                 className="w-full sm:w-auto h-14 px-10 rounded-lg border border-[#3a2f27] hover:bg-[#23180f] text-white text-lg font-bold transition-all"
               >
                 Read Documentation
-              </button>
+              </motion.a>
             </div>
           </div>
         </section>
