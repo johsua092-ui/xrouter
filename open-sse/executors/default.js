@@ -1,4 +1,5 @@
 import { BaseExecutor } from "./base.js";
+import { repairToolSequence } from "../utils/toolSequence.js";
 import { PROVIDERS, PROVIDER_OAUTH } from "../config/providers.js";
 import { ANTHROPIC_API_VERSION, OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE, selectAnthropicBeta, mergeAnthropicBeta } from "../providers/shared.js";
 import { resolveOpenAICompatibleApiType } from "../services/provider.js";
@@ -133,6 +134,14 @@ export class DefaultExecutor extends BaseExecutor {
       // quirk: providers that only accept certain image mime types (Cerebras: no image/gif)
       if (this.config.quirks?.imageFormats?.length) {
         transformed.messages = sanitizeImageParts(transformed.messages, this.config.quirks.imageFormats);
+      }
+      // quirk: providers that validate tool_call/tool pairing (Cerebras: 400 wrong_api_format)
+      if (this.config.quirks?.strictToolSequence) {
+        const rep = repairToolSequence(transformed.messages);
+        if (rep.changed) {
+          console.log(`[TOOLSEQ] ${rep.changed} pesan diperbaiki (tool pairing)`);
+          transformed.messages = rep.messages;
+        }
       }
     }
 

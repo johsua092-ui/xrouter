@@ -20,6 +20,8 @@ export default {
       dropClientMetadata: true,
       // Cerebras rejects image/gif with 400 invalid_multimodal_input
       imageFormats: ["png", "jpeg", "jpg", "webp"],
+      // role:'tool' must answer a preceding tool_calls, else 400 wrong_api_format
+      strictToolSequence: true,
     },
   },
   models: [
