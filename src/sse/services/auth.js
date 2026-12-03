@@ -586,7 +586,12 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   if (!shouldFallback) return { shouldFallback: false, cooldownMs: 0 };
 
   const reason = typeof errorText === "string" ? errorText.slice(0, 200) : "Provider error";
-  const lockUpdate = buildModelLockUpdate(githubResetAtMs ? null : model, cooldownMs);
+  // Billing exhaustion (402) is account-wide, not model-scoped: lock EVERY
+  // model on the connection (modelLock___all) so rotation cannot serve the same
+  // credential under a different model name. First successful call still clears
+  // the account-wide lock via clearAccountError.
+  const isAccountWideBilling = status === 402;
+  const lockUpdate = buildModelLockUpdate(githubResetAtMs || isAccountWideBilling ? null : model, cooldownMs);
   const connName = conn?.displayName || conn?.name || conn?.email || connectionId.slice(0, 8);
   const settings = await getSettings();
 
