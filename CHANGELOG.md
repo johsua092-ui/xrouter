@@ -1,5 +1,14 @@
 # v0.1.4 (2026-12-03)
 
+### Bug Fix — Streaming: `createDsmlScrubber()` stripped trailing `\n` from SSE frames
+
+- **Symptom** — streaming requests (e.g. `fp/glm-5.3-flash` in Arena / OpenAI SSE clients) appeared `empty` (`in 0 out 0 total 0`) even though the server logged `HTTP 200` with generated tokens (`OUT 86`).
+- **Root cause** — `createDsmlScrubber()` in `open-sse/utils/dsmlToolCalls.js` split each chunk on `\n`, popped the trailing `""` from single-frame chunks (`"data: {...}\n"`), and rejoined with `.join("\n")`, which dropped the trailing newline. All SSE frames arrived concatenated on one line (`data: {...}data: {...}data: [DONE]`), causing line-based SSE parsers to fail `JSON.parse` silently.
+- **Fix** —
+  - `open-sse/utils/dsmlToolCalls.js`: updated `createDsmlScrubber()` to slice strictly at `lastIndexOf("\n")`, preserve trailing newlines on complete frames, hold incomplete lines in `lineCarry` until `\n` or `flush()`, and isolate `contentCarry` from raw SSE framing.
+  - `tests/unit/dsml-scrubber.test.js`: added unit tests covering per-frame `\n` preservation, split-chunk buffering, and DSML markup scrubbing.
+- **Verified** — `node --test tests/unit/dsml-scrubber.test.js` (3/3 pass), `npx next build` + `copy-standalone-assets.mjs`, and live `POST /v1/chat/completions` stream on `fp/glm-5.3-flash` (`200`, 42 SSE lines, non-empty `content` + `usage`).
+
 ### Bug Fix — Deploy: standalone build ships without `open-sse/rtk` → AuthGuard fail-closed 503
 
 - **Symptom** — a build that compiled cleanly answered `503` on every route after the swap. The first deploy of this release failed this way and was rolled back to `01b46a8`.

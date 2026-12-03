@@ -182,7 +182,8 @@ function heldDsmlTail(text) {
 export function createDsmlScrubber() {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
-  let carry = "";
+  let lineCarry = "";
+  let contentCarry = "";
 
   const rewriteLine = (line) => {
     if (!line.startsWith("data:")) return line;
@@ -190,7 +191,7 @@ export function createDsmlScrubber() {
     if (!payload || payload.includes("[DONE]")) return line;
     // Cheap pre-filter: skip JSON.parse for the ~every-frame case that holds no
     // markup at all. This scrubber runs on every chunk, so it must stay free.
-    if (!hasDsmlToolCalls(payload)) return line;
+    if (!hasDsmlToolCalls(payload) && !contentCarry) return line;
     let obj;
     try {
       obj = JSON.parse(payload);
@@ -202,10 +203,11 @@ export function createDsmlScrubber() {
     const delta = obj?.choices?.[0]?.delta;
     for (const holder of [msg, delta]) {
       if (!holder || typeof holder.content !== "string") continue;
-      if (!hasDsmlToolCalls(holder.content)) continue;
-      const held = heldDsmlTail(holder.content);
-      const body = held ? holder.content.slice(0, holder.content.length - held.length) : holder.content;
-      carry = held;
+      const combined = contentCarry ? contentCarry + holder.content : holder.content;
+      if (!hasDsmlToolCalls(combined) && !contentCarry) continue;
+      const held = heldDsmlTail(combined);
+      const body = held ? combined.slice(0, combined.length - held.length) : combined;
+      contentCarry = held;
       holder.content = stripDsmlMarkup(body);
       touched = true;
     }
@@ -215,29 +217,29 @@ export function createDsmlScrubber() {
   return new TransformStream({
     transform(chunk, controller) {
       try {
-        let buf = decoder.decode(chunk, { stream: true });
-        if (carry) {
-          buf = carry + buf;
-          carry = "";
+        const buf = lineCarry + decoder.decode(chunk, { stream: true });
+        const lastNl = buf.lastIndexOf("\n");
+        if (lastNl === -1) {
+          lineCarry = buf;
+          return;
         }
-        const lines = buf.split("\n");
-        buf = lines.pop() || "";
-        const tail = heldDsmlTail(buf);
-        if (tail) {
-          carry = tail;
-          buf = buf.slice(0, buf.length - tail.length);
-        }
-        const out = lines.map(rewriteLine).join("\n") + (buf ? `${buf}\n` : "");
-        if (out) controller.enqueue(encoder.encode(out));
+        const complete = buf.slice(0, lastNl);
+        lineCarry = buf.slice(lastNl + 1);
+        const lines = complete.split("\n");
+        const out = `${lines.map(rewriteLine).join("\n")}\n`;
+        controller.enqueue(encoder.encode(out));
       } catch {
         controller.enqueue(chunk);
       }
     },
     flush(controller) {
       try {
-        const rest = carry + decoder.decode();
-        carry = "";
-        if (rest) controller.enqueue(encoder.encode(rest));
+        const rest = lineCarry + decoder.decode();
+        lineCarry = "";
+        contentCarry = "";
+        if (!rest) return;
+        const out = rest.split("\n").map(rewriteLine).join("\n");
+        if (out) controller.enqueue(encoder.encode(out));
       } catch {
         /* fail-open */
       }
