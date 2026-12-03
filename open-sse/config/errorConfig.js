@@ -55,6 +55,12 @@ export const MAX_RATE_LIMIT_COOLDOWN_MS = 30 * 60 * 1000;
 const COOLDOWN = {
   long: 2 * 60 * 1000,
   short: 5 * 1000,
+  // Billing exhaustion (402) is account-wide and does not self-heal within
+  // minutes; holding the key in rotation for only the 2-minute long cooldown
+  // meant the router kept re-picking exhausted accounts. Lock it out for a
+  // full day instead. A successful call (credit restored) still clears the
+  // state immediately via clearAccountError.
+  billing: 24 * 60 * 60 * 1000,
 };
 
 /**
@@ -124,7 +130,7 @@ export const ERROR_RULES = [
 
   // --- Status-based rules (fallback when text doesn't match) ---
   { status: 401, cooldownMs: COOLDOWN.long },
-  { status: 402, cooldownMs: COOLDOWN.long },
+  { status: 402, cooldownMs: COOLDOWN.billing },
   { status: 403, cooldownMs: COOLDOWN.long },
   { status: 404, cooldownMs: COOLDOWN.long },
   { status: 429, backoff: true },
