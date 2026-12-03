@@ -18,6 +18,8 @@ export default {
     validateUrl: "https://api.cerebras.ai/v1/models",
     quirks: {
       dropClientMetadata: true,
+      // Cerebras rejects image/gif with 400 invalid_multimodal_input
+      imageFormats: ["png", "jpeg", "jpg", "webp"],
     },
   },
   models: [
