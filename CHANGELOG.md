@@ -1,3 +1,19 @@
+# v0.1.5 (2026-12-03)
+
+### Bug Fix — Deploy: standalone build ships without `open-sse/rtk` → AuthGuard fail-closed 503
+
+- **Symptom** — a build that compiled cleanly answered `503` on every route after the swap. The first `v0.1.4` deploy failed this way and was rolled back to `01b46a8`.
+- **Root cause** — `src/lib/db/repos/promptInjectionRepo.js` imports the repo-local engine by alias (`open-sse/rtk/refusalShield.js`, plus dynamic `await import("open-sse/rtk/kernelPrompt.js")`). Next file-tracing only follows what webpack resolved, so those files never landed in `.next/standalone/open-sse/`. `AuthGuard` loads the prompt-injection repo at startup, threw `ERR_MODULE_NOT_FOUND`, failed closed, and the gateway went dark while the build itself reported success.
+- **Fix** —
+  - `next.config.mjs`: added `outputFileTracingIncludes` (`./open-sse/**/*`, `./src/lib/db/**/*`) so the alias-imported engine source is pinned into the standalone trace.
+  - `scripts/copy-standalone-assets.mjs`: copies the full `open-sse` source tree into standalone (skipping `node_modules`/`.old`/`.cache`) instead of a single hand-picked file, so new dynamic imports can never silently break a deploy again.
+  - `scripts/safe-deploy.sh`: the chat smoke test now probes `${XR_PORT:-20129}` instead of hardcoded `20128` (the 9Router port) — the old probe could read another service's `200` while this build was serving `503`s.
+- **Verified** — post-deploy: `systemctl is-active xrouter` = active, `/api/health` = `200`, `standalone/open-sse/rtk/*` present, live `POST /v1/chat/completions` on `fp/deepseek-v4.1-flash` returned `200` with content `OK` (non-stream).
+
+### Chore — Provider list: drop `autoclaw`
+
+- Removed the unused `autoclaw` provider connection (and its 419 `usageHistory` rows) from the live DB; no `autoclaw` code exists in the tree, so nothing shipped. Rollback copy: `/opt/xrouter-data/db/data.sqlite.bak-autoclaw-*`.
+
 # v0.1.4 (2026-12-03)
 
 ### Bug Fix — FreePI / DeepSeek: DSML tool-call markup leaking into assistant text

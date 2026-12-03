@@ -117,6 +117,16 @@ const tracingExcludes = {
   ],
 };
 
+// Repo-local source imported by path (jsconfig alias) rather than through
+// node_modules: the tracer only follows what webpack resolved, so the dynamic
+// `await import("open-sse/rtk/...")` hops (kernel prompts / refusal shield) are
+// dropped from the standalone tree. AuthGuard imports the repo chain at module
+// load, fails closed, and the whole gateway answers 503 — a green build that is
+// dead on arrival. Pin the source tree into the trace so standalone always has it.
+const tracingIncludes = {
+  "*": ["./open-sse/**/*", "./src/lib/db/**/*"],
+};
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Security: don't advertise the framework (pentest info finding).
@@ -133,6 +143,7 @@ const nextConfig = {
   // Top-level keys for Next.js 15 / 16
   outputFileTracingRoot: tracingRoot,
   outputFileTracingExcludes: tracingExcludes,
+  outputFileTracingIncludes: tracingIncludes,
   serverExternalPackages: externalPkgs,
   turbopack: {
     root: tracingRoot

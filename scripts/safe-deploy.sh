@@ -44,9 +44,12 @@ sleep 4
 # reference only shows up at runtime). Ask the router for a real completion before
 # calling the deploy done, using the smoke key if one is configured.
 SMOKE_KEY_FILE="${XR_SMOKE_KEY_FILE:-/root/.hermes/cache/scratch/freepi_key}"
+# The gateway listens on 20129 (20128 is 9router). Probing the wrong port made the
+# smoke test read another service's 200 while this build was serving 503s.
+SMOKE_PORT="${XR_PORT:-20129}"
 if [ -r "$SMOKE_KEY_FILE" ]; then
   smoke_code=$(curl -sS -o /tmp/xr-smoke.json -w "%{http_code}" -m 120 \
-    -X POST http://127.0.0.1:20128/v1/chat/completions \
+    -X POST "http://127.0.0.1:${SMOKE_PORT}/v1/chat/completions" \
     -H "Authorization: Bearer $(tr -d "\r\n" < "$SMOKE_KEY_FILE")" \
     -H "Content-Type: application/json" \
     -d "{\"model\":\"${XR_SMOKE_MODEL:-fp/particle}\",\"stream\":false,\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"deploy smoke test\"}]}" || true)

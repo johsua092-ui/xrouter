@@ -78,13 +78,30 @@ export function copyStandaloneAssets({ projectRoot = process.cwd(), distDir = pr
     cpSync(guardSrc, guardDest, { force: true });
   }
 
-  // Copy agy-mcp-server.mjs so the opt-in Antigravity ACP transport can spawn its stdio MCP shim in standalone mode
-  const agyMcpSrc = resolve(projectRoot, "open-sse", "lib", "agy-mcp-server.mjs");
-  const agyMcpDest = resolve(standaloneDir, "open-sse", "lib", "agy-mcp-server.mjs");
-  if (existsSync(agyMcpSrc)) {
-    cpSync(agyMcpSrc, agyMcpDest, { force: true });
-    console.log(`[standalone-assets] Copied agy-mcp-server.mjs to ${agyMcpDest}`);
-  }
+  // Copy the whole open-sse source tree into standalone. Code in src/ resolves it
+// through the jsconfig alias (`open-sse/*` → ./open-sse/*), and the dynamic
+// imports inside that chain (`await import("open-sse/rtk/kernelPrompt.js")`) are
+// not always picked up by the file tracer. A missing file there makes AuthGuard
+// fail closed and the gateway answers 503 on every route, so keep the runtime
+// copy exact rather than relying on tracing alone.
+const openSseSrc = resolve(projectRoot, "open-sse");
+const openSseDest = resolve(standaloneDir, "open-sse");
+if (existsSync(openSseSrc)) {
+  cpSync(openSseSrc, openSseDest, {
+    recursive: true,
+    force: true,
+    filter: (src) => !/[\\/](node_modules|\.old|\.cache)([\\/]|$)/.test(src),
+  });
+  console.log(`[standalone-assets] Copied open-sse source to ${openSseDest}`);
+}
+
+// Copy agy-mcp-server.mjs so the opt-in Antigravity ACP transport can spawn its stdio MCP shim in standalone mode
+const agyMcpSrc = resolve(projectRoot, "open-sse", "lib", "agy-mcp-server.mjs");
+const agyMcpDest = resolve(standaloneDir, "open-sse", "lib", "agy-mcp-server.mjs");
+if (existsSync(agyMcpSrc)) {
+  cpSync(agyMcpSrc, agyMcpDest, { force: true });
+  console.log(`[standalone-assets] Copied agy-mcp-server.mjs to ${agyMcpDest}`);
+}
 
   // Copy wreq-js and @wreq-js native bindings so TLS fingerprint impersonation works in standalone mode
   const standaloneDirs = [standaloneDir];
