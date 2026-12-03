@@ -1,3 +1,14 @@
+# Unreleased
+
+### Feature — Provider: GPT.me (keyless Luna / Terra)
+
+- **New provider `gptme`** (aliases `gm`, `gpt-me`, `gptme-web`) — the gpt.me web chat answers anonymous callers, so this is a `free`/`noAuth` provider with no cookie, bearer or client signature to manage. Sourced from `https://gpt.me/assets/chat/{chat,core,tool}.js`.
+- **Wire format** — `POST https://gpt.me/api/chat {"model","role","messages"}`. The system prompt is a top-level `role` string (the server prepends its own product prompt), so system/developer messages are folded into `role` and `messages` carries only the user/assistant transcript. Images pass through as `image_url` parts.
+- **Models** — `gpt-6-luna` (1M) and `gpt-6-1-terra` (1M, thinking). `gpt-6-sol` is advertised on the site but answers `403 model_locked` to the web chat, so it is refused with a clear 403 instead of burning a request.
+- **Allowance handling** — 5 messages per egress IP per UTC day, +5 once via `POST ?unlock=1`, then `429 {"error":{"code":"limit"}}`. The executor unlocks the bonus once and retries the same turn; a per-minute `{"error":{"code":"rate"}}` is reported as a retryable 429. Per-IP capacity means rotation belongs to the proxy pool (`gptme` in provider strategies).
+- **Tool calling** — no native function calling upstream, so `tools`/`tool_choice` are rendered into the `role` text and the reply's fenced `tool_call` block is parsed back into standard `tool_calls` via `webCookieToolBridge.js` (buffered per turn, so a call is never half-emitted).
+- **Verified** — `tests/unit/gptme-provider.test.js` (16 cases: registry/catalogue wiring, alias routing, payload flattening, SSE filtering, tool bridging, unlock retry, locked model) and opt-in live smoke `tests/unit/gptme-live.smoke.test.js` against the real endpoint through a proxy (`200`, text + tool call).
+
 # v0.1.5 (2026-12-03)
 
 ### Bug Fix — Auth: entitlement 403 treated as an expired token → 5-12s hang before "provider failed after retries"

@@ -35,6 +35,7 @@ import { FreePiExecutor } from "./freepi.js";
 import { VeniceExecutor } from "./venice.js";
 import { AwsQuickExecutor } from "./aws-quick.js";
 import { JetBrainsExecutor } from "./jetbrains.js";
+import { GptMeExecutor } from "./gptme.js";
 
 const executors = {
   antigravity: new AntigravityExecutor(),
@@ -98,6 +99,8 @@ const executors = {
   jb: new JetBrainsExecutor(),
   grazie: new JetBrainsExecutor(),
   junie: new JetBrainsExecutor(),
+  gptme: new GptMeExecutor(),
+  gm: new GptMeExecutor(),
 };
 
 const defaultCache = new Map();
@@ -146,3 +149,4 @@ export { FreePiExecutor } from "./freepi.js";
 export { VeniceExecutor } from "./venice.js";
 export { AwsQuickExecutor } from "./aws-quick.js";
 export { JetBrainsExecutor } from "./jetbrains.js";
+export { GptMeExecutor } from "./gptme.js";
