@@ -2,6 +2,7 @@
  * Context Truncation & Pruning Helper for 9Router
  * Trims old conversation messages while preserving System prompts and recent turns.
  */
+import { repairToolSequence } from "../utils/toolSequence.js";
 
 /**
  * Level presets for context truncation.
@@ -50,7 +51,10 @@ export function pruneContextMessages(body, limit = 20) {
 
     if (nonSystemMsgs.length > maxKeep) {
       const keptNonSystem = nonSystemMsgs.slice(-maxKeep);
-      body.messages = [...systemMsgs, ...keptNonSystem];
+      // A raw slice can start inside a tool sequence, orphaning tool results (Cerebras 400
+      // wrong_api_format). Repair before the body leaves the pruning step.
+      const repaired = repairToolSequence(keptNonSystem);
+      body.messages = [...systemMsgs, ...repaired.messages];
     }
   }
 
@@ -61,7 +65,7 @@ export function pruneContextMessages(body, limit = 20) {
 
     if (nonSystemInputs.length > maxKeep) {
       const keptNonSystem = nonSystemInputs.slice(-maxKeep);
-      body.input = [...systemInputs, ...keptNonSystem];
+      body.input = [...systemInputs, ...repairToolSequence(keptNonSystem).messages];
     }
   }
 

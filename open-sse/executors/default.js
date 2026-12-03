@@ -1,4 +1,5 @@
 import { BaseExecutor } from "./base.js";
+import { repairToolSequence } from "../utils/toolSequence.js";
 import { PROVIDERS, PROVIDER_OAUTH } from "../config/providers.js";
 import { ANTHROPIC_API_VERSION, OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE, selectAnthropicBeta, mergeAnthropicBeta } from "../providers/shared.js";
 import { resolveOpenAICompatibleApiType } from "../services/provider.js";
@@ -89,6 +90,34 @@ const REFRESH_GRANTS = Object.fromEntries(
     })
 );
 
+// Replace image parts whose mime type the provider rejects (Cerebras: 400 invalid_multimodal_input
+// on image/gif). The text note keeps the turn coherent instead of failing the whole request.
+function sanitizeImageParts(messages, allowed) {
+  if (!Array.isArray(messages) || !Array.isArray(allowed) || allowed.length === 0) return messages;
+  const ok = new Set(allowed.map((f) => String(f).toLowerCase()));
+  let changed = 0;
+  const out = messages.map((msg) => {
+    if (!msg || !Array.isArray(msg.content)) return msg;
+    const parts = [];
+    for (const part of msg.content) {
+      const url = part?.image_url?.url || part?.image_url;
+      if (part?.type === "image_url" && typeof url === "string" && url.startsWith("data:")) {
+        const m = /^data:image\/([a-z0-9.+-]+)[;,]/i.exec(url);
+        const fmt = m ? m[1].toLowerCase() : "";
+        if (fmt && !ok.has(fmt)) {
+          changed += 1;
+          parts.push({ type: "text", text: `[1 gambar ${fmt} tidak dikirim: format tidak didukung model ini]` });
+          continue;
+        }
+      }
+      parts.push(part);
+    }
+    return { ...msg, content: parts };
+  });
+  if (changed) console.log(`[SANITIZE] ${changed} image part diubah (format tidak didukung provider)`);
+  return out;
+}
+
 export class DefaultExecutor extends BaseExecutor {
   constructor(provider) {
     super(provider, PROVIDERS[provider] || PROVIDERS.openai);
@@ -101,6 +130,18 @@ export class DefaultExecutor extends BaseExecutor {
       // quirk: some openai-compatible providers reject Anthropic's client_metadata field
       if (this.config.quirks?.dropClientMetadata) {
         delete transformed.client_metadata;
+      }
+      // quirk: providers that only accept certain image mime types (Cerebras: no image/gif)
+      if (this.config.quirks?.imageFormats?.length) {
+        transformed.messages = sanitizeImageParts(transformed.messages, this.config.quirks.imageFormats);
+      }
+      // quirk: providers that validate tool_call/tool pairing (Cerebras: 400 wrong_api_format)
+      if (this.config.quirks?.strictToolSequence) {
+        const rep = repairToolSequence(transformed.messages);
+        if (rep.changed) {
+          console.log(`[TOOLSEQ] ${rep.changed} pesan diperbaiki (tool pairing)`);
+          transformed.messages = rep.messages;
+        }
       }
     }
 
