@@ -134,3 +134,113 @@ export function hasDsmlToolCalls(text) {
   if (!text || typeof text !== "string") return false;
   return /[/]?[｜|]+DSML[｜|]+/i.test(text);
 }
+
+const DSML_ANY_TAG_RE = new RegExp(`</?${FW}DSML${FW}[^>]*>`, "gi");
+const DSML_LOOSE_MARKUP_RE = new RegExp(
+  `</?${FW}DSML${FW}[^>]*>|</?(?:tool_calls|function_calls|invoke|parameter)\\s*>`,
+  "gi",
+);
+
+/**
+ * Remove DSML tool-call markup that leaked into assistant *text*.
+ * DeepSeek emits `<|DSML|...>` blocks when it decides to call a tool but the
+ * request carried no tool schema to bind the call to, so the markup lands in
+ * `content` and the client renders it verbatim. Stripping is fail-open: when the
+ * text holds no DSML at all it is returned untouched.
+ */
+export function stripDsmlMarkup(text) {
+  if (!text || typeof text !== "string") return text;
+  if (!hasDsmlToolCalls(text)) return text;
+  let out = text;
+  let block;
+  while ((block = out.match(DSML_CALLS_BLOCK_RE)) !== null) {
+    out = out.replace(block[0], "");
+  }
+  out = out.replace(DSML_ANY_TAG_RE, "").replace(DSML_LOOSE_MARKUP_RE, "");
+  return out
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Longest suffix that may still be the beginning of a DSML tag ("<", "<|DSML|"). */
+function heldDsmlTail(text) {
+  const lt = text.lastIndexOf("<");
+  if (lt < 0) return "";
+  const tail = text.slice(lt);
+  if (tail.length > 96) return "";
+  if (tail.includes(">")) return "";
+  return tail;
+}
+
+/**
+ * Stream-side counterpart of stripDsmlMarkup(). Holds back a partial opening
+ * marker across chunk boundaries so a tag split mid-frame never reaches the
+ * client, and drops the frame entirely when nothing but markup was in it.
+ * Fail-open: on any parse problem the original chunk passes through.
+ */
+export function createDsmlScrubber() {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let carry = "";
+
+  const rewriteLine = (line) => {
+    if (!line.startsWith("data:")) return line;
+    const payload = line.slice(5).trim();
+    if (!payload || payload.includes("[DONE]")) return line;
+    // Cheap pre-filter: skip JSON.parse for the ~every-frame case that holds no
+    // markup at all. This scrubber runs on every chunk, so it must stay free.
+    if (!hasDsmlToolCalls(payload)) return line;
+    let obj;
+    try {
+      obj = JSON.parse(payload);
+    } catch {
+      return line;
+    }
+    let touched = false;
+    const msg = obj?.choices?.[0]?.message;
+    const delta = obj?.choices?.[0]?.delta;
+    for (const holder of [msg, delta]) {
+      if (!holder || typeof holder.content !== "string") continue;
+      if (!hasDsmlToolCalls(holder.content)) continue;
+      const held = heldDsmlTail(holder.content);
+      const body = held ? holder.content.slice(0, holder.content.length - held.length) : holder.content;
+      carry = held;
+      holder.content = stripDsmlMarkup(body);
+      touched = true;
+    }
+    return touched ? `data: ${JSON.stringify(obj)}` : line;
+  };
+
+  return new TransformStream({
+    transform(chunk, controller) {
+      try {
+        let buf = decoder.decode(chunk, { stream: true });
+        if (carry) {
+          buf = carry + buf;
+          carry = "";
+        }
+        const lines = buf.split("\n");
+        buf = lines.pop() || "";
+        const tail = heldDsmlTail(buf);
+        if (tail) {
+          carry = tail;
+          buf = buf.slice(0, buf.length - tail.length);
+        }
+        const out = lines.map(rewriteLine).join("\n") + (buf ? `${buf}\n` : "");
+        if (out) controller.enqueue(encoder.encode(out));
+      } catch {
+        controller.enqueue(chunk);
+      }
+    },
+    flush(controller) {
+      try {
+        const rest = carry + decoder.decode();
+        carry = "";
+        if (rest) controller.enqueue(encoder.encode(rest));
+      } catch {
+        /* fail-open */
+      }
+    },
+  });
+}

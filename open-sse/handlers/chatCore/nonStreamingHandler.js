@@ -8,6 +8,7 @@ import { createErrorResult } from "../../utils/error.js";
 import { rescueResponse } from "../../translator/concerns/toolCallRescue.js";
 import { isRefusalText } from "../../rtk/refusalGuard.js";
 import { sanitizeRefusalOutput } from "../../rtk/refusalShield.js";
+import { hasDsmlToolCalls, stripDsmlMarkup } from "../../utils/dsmlToolCalls.js";
 import { maskCompletionText } from "../../guardrails/sseMasker.js";
 import { applyJsonGuard } from "../../translator/concerns/jsonGuard.js";
 import { parseToolCallsFromText } from "../../translator/webTools.js";
@@ -412,6 +413,14 @@ export async function handleNonStreamingResponse({ providerResponse, provider, m
       log?.warn?.("REFUSAL_GUARD", `Detected upstream refusal text in non-streaming response; scrubbing refusal wrapper.`);
       // S6b: sentence-level scrub. Keeps the deliverable, drops the preamble, preserves fences.
       choice.message.content = sanitizeRefusalOutput(rawContent);
+    }
+    // DeepSeek DSML: a tool call the upstream could not bind (no tool schema in
+    // the request) arrives as `<|DSML|tool_calls>` markup inside content. Strip
+    // it so the client never renders raw protocol tags.
+    if (typeof choice.message.content === "string" && hasDsmlToolCalls(choice.message.content)) {
+      const cleaned = stripDsmlMarkup(choice.message.content);
+      log?.warn?.("DSML", "Stripped leaked tool-call markup from non-streaming content");
+      choice.message.content = cleaned;
     }
     // Gateway Guardrails (outbound): mask sensitive spans the model echoed back.
     if (body?._grOutbound && typeof choice.message.content === "string" && choice.message.content) {

@@ -2,6 +2,7 @@ import { FORMATS } from "../../translator/formats.js";
 import { needsTranslation } from "../../translator/index.js";
 import { createSSETransformStreamWithLogger, createPassthroughStreamWithLogger } from "../../utils/stream.js";
 import { createRefusalScrubber } from "../../rtk/refusalShield.js";
+import { createDsmlScrubber } from "../../utils/dsmlToolCalls.js";
 import { createGuardrailMasker } from "../../guardrails/sseMasker.js";
 import { pipeWithDisconnect, buildDefaultEmptyStreamTerminal } from "../../utils/streamHandler.js";
 import { PROVIDERS } from "../../config/providers.js";
@@ -125,15 +126,23 @@ export async function handleStreamingResponse({ providerResponse, provider, mode
     ? { writable: transformStream.writable, readable: transformStream.readable.pipeThrough(createRefusalScrubber()) }
     : transformStream;
 
+  // DeepSeek DSML markup scrubber. Runs on every stream (cheap no-op when the
+  // text holds no markup) so leaked `<|DSML|tool_calls>` blocks never reach the
+  // client as visible text.
+  const dsmlStream = {
+    writable: shieldStream.writable,
+    readable: shieldStream.readable.pipeThrough(createDsmlScrubber()),
+  };
+
   // Gateway Guardrails (outbound). The plan is resolved once per request at the
   // inbound stage, so this stage never touches the policy store mid-stream.
   const guardPlan = body?._grOutbound;
   const shieldedStream = guardPlan
     ? {
-        writable: shieldStream.writable,
-        readable: shieldStream.readable.pipeThrough(createGuardrailMasker(guardPlan).stream),
+        writable: dsmlStream.writable,
+        readable: dsmlStream.readable.pipeThrough(createGuardrailMasker(guardPlan).stream),
       }
-    : shieldStream;
+    : dsmlStream;
 
   const transformedBody = pipeWithDisconnect(providerResponse, shieldedStream, streamController, onAbortTerminal, stallTimeoutMs, emptyStreamTerminal);
 

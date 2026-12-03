@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import { DefaultExecutor } from "./default.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
+import { stripDsmlMarkup, createDsmlScrubber } from "../utils/dsmlToolCalls.js";
 
 // The upstream rejects requests from old clients: 426 upgrade_required with
 // "your free-pi-cli 0.6.25 is below the required minimum (0.6.28)". 0.6.28 is the

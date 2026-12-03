@@ -1,3 +1,16 @@
+# v0.1.4 (2026-12-03)
+
+### Bug Fix — FreePI / DeepSeek: DSML tool-call markup leaking into assistant text
+
+- **Symptom** — `fp/deepseek-v4.1-flash` (and other DeepSeek-family models behind FreePI) sometimes emitted raw internal tool-call markup such as `<|DSML|tool_calls>` / `<|DSML|invoke name="get_weather">` inside `content`. The client then rendered protocol tags as visible text. This only happened when the model decided to call a tool but the request carried **no tool schema**, so the markup had nothing to bind to and spilled into prose. Requests that did send `tools` were unaffected (the bridge already parsed those into real `tool_calls`).
+- **Root cause** — `open-sse/utils/dsmlToolCalls.js` only exported a parser used when the caller wanted tool calls; there was no path that cleaned markup out of ordinary assistant text, and the streaming pipeline never saw a scrubber.
+- **Fix** —
+  - `open-sse/utils/dsmlToolCalls.js`: added `stripDsmlMarkup()` (drops `<|DSML|…>` / leftover `invoke`/`parameter`/`tool_calls` tags, collapses leftover blank lines, fail-open when the text holds no markup) and `createDsmlScrubber()` (SSE transform that rewrites `delta.content` / `message.content`, holds back a partial `<` opening marker across chunk boundaries so a tag split mid-frame never reaches the client, cheap no-op on frames without markup).
+  - `open-sse/handlers/chatCore/streamingHandler.js`: pipe every chat stream through the DSML scrubber (before the guardrail masker).
+  - `open-sse/handlers/chatCore/nonStreamingHandler.js`: strip leaked markup from `message.content` on the JSON path.
+  - `open-sse/executors/freepi.js`: import the helpers so the FreePI executor keeps them in the same module graph.
+- **Verified** — live probes against `fp/deepseek-v4.1-flash` (stream + non-stream, with and without tools): no `DSML` tags in raw SSE or assembled content; ordinary prompts (`2+2`, Tokyo weather without tools) return clean prose; service `active`, `/v1/models` still lists the full catalogue.
+
 # v0.1.3 (2026-12-02)
 
 ### Enhancement — UI: Provider Cards, Sidebar Layout & Dark Theme Surfaces (#50 + Local Polish)
