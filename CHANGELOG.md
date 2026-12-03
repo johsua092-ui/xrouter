@@ -13,6 +13,13 @@
 
 # v0.1.3 (2026-12-02)
 
+### Bug Fix — Docker Runtime: Copy `jose` and `bcryptjs` into Standalone Image
+
+- **Symptom** — containers built from `Dockerfile` started `custom-server.js` but returned HTTP `503 {"error":"Auth guard unavailable"}` with `[AuthGuard] load failed: Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'jose' imported from /app/src/lib/auth/dashboardSession.js`.
+- **Root cause** — Next.js standalone output tracing omitted `jose` and `bcryptjs` required at runtime by the ESM AuthGuard hook (`scripts/auth-guard-hooks.mjs`).
+- **Fix** — `Dockerfile`: added `COPY --from=builder` rules for `node_modules/jose` and `node_modules/bcryptjs` into the final runtime stage.
+- **Verified by** — Northflank Docker build (`kaniko`) and live HTTP probes (`GET /` → `307 /dashboard`, `GET /v1/models` → `401`).
+
 ### Enhancement — UI: Provider Cards, Sidebar Layout & Dark Theme Surfaces (#50 + Local Polish)
 
 - **UI Polish (#50)** —
