@@ -31,6 +31,9 @@ const ICON_ALIASES = {
   junie: "jetbrains.svg",
   venice: "venice",
   "venice-ai": "venice",
+  gptme: "openai",
+  gm: "openai",
+  "gpt-me": "openai",
 };
 
 const TYPE_PREFIX_ALIASES = {
