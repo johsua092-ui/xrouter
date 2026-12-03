@@ -47,10 +47,31 @@ SMOKE_KEY_FILE="${XR_SMOKE_KEY_FILE:-/root/.hermes/cache/scratch/freepi_key}"
 # The gateway listens on 20129 (20128 is 9router). Probing the wrong port made the
 # smoke test read another service's 200 while this build was serving 503s.
 SMOKE_PORT="${XR_PORT:-20129}"
+# The key file is often absent on this box, which silently turned every deploy into
+# "skipped" — the exact hole that let the v0.1.4 AuthGuard 503 ship unnoticed. Fall
+# back to any active key in the live DB so the chat path is always exercised.
+SMOKE_KEY=""
 if [ -r "$SMOKE_KEY_FILE" ]; then
+  SMOKE_KEY="$(tr -d '\r\n' < "$SMOKE_KEY_FILE")"
+fi
+if [ -z "$SMOKE_KEY" ]; then
+  DATA_DIR_ENV="$(sed -n 's/^DATA_DIR=//p' .env 2>/dev/null | head -1)"
+  DB_FILE="${XR_DB_FILE:-${DATA_DIR_ENV:-/opt/xrouter-data}/db/data.sqlite}"
+  SMOKE_KEY="$(python3 - "$DB_FILE" <<'PY' 2>/dev/null || true
+import sqlite3, sys
+try:
+    db = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=5)
+    row = db.execute("select key from apiKeys where isActive='1' and key like 'sk-%' order by usedTokens asc limit 1").fetchone()
+    print(row[0] if row else "")
+except Exception:
+    pass
+PY
+)"
+fi
+if [ -n "$SMOKE_KEY" ]; then
   smoke_code=$(curl -sS -o /tmp/xr-smoke.json -w "%{http_code}" -m 120 \
     -X POST "http://127.0.0.1:${SMOKE_PORT}/v1/chat/completions" \
-    -H "Authorization: Bearer $(tr -d "\r\n" < "$SMOKE_KEY_FILE")" \
+    -H "Authorization: Bearer $SMOKE_KEY" \
     -H "Content-Type: application/json" \
     -d "{\"model\":\"${XR_SMOKE_MODEL:-fp/particle}\",\"stream\":false,\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"deploy smoke test\"}]}" || true)
   if [ "$smoke_code" != "200" ]; then

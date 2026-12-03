@@ -8,6 +8,7 @@
   - `next.config.mjs`: added `outputFileTracingIncludes` (`./open-sse/**/*`, `./src/lib/db/**/*`) so the alias-imported engine source is pinned into the standalone trace.
   - `scripts/copy-standalone-assets.mjs`: copies the full `open-sse` source tree into standalone (skipping `node_modules`/`.old`/`.cache`) instead of a single hand-picked file, so new dynamic imports can never silently break a deploy again.
   - `scripts/safe-deploy.sh`: the chat smoke test now probes `${XR_PORT:-20129}` instead of hardcoded `20128` (the 9Router port) — the old probe could read another service's `200` while this build was serving `503`s.
+  - `scripts/safe-deploy.sh`: the smoke key now falls back to any active key in the live DB when `/root/.hermes/cache/scratch/freepi_key` is absent — a missing key file used to downgrade every deploy to `skipping chat smoke test`, which is how the 503 shipped in the first place.
 - **Verified** — post-deploy: `systemctl is-active xrouter` = active, `/api/health` = `200`, `standalone/open-sse/rtk/*` present, live `POST /v1/chat/completions` on `fp/deepseek-v4.1-flash` returned `200` with content `OK` (non-stream).
 
 ### Chore — Provider list: drop `autoclaw`
