@@ -536,14 +536,10 @@ button:disabled,
 .slide-in-right { animation: slideInFromRight 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 .fade-in { animation: fadeIn 0.2s ease-out forwards; }
 .slide-in-top { animation: slideInFromTop 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.modal-in {
-  animation: modalIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: transform, opacity;
-}
-@keyframes modalIn {
-  from { opacity: 0; transform: translateY(8px) scale(0.98); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
-}
+/* NOTE: modal enter/exit moved to Motion (AnimatePresence in
+   src/shared/components/Modal.js). The old .modal-in / @keyframes modalIn
+   pair was removed — match the entrance there (0.22s, same bezier) if you
+   ever add a second modal-style panel. */
 
 @keyframes pulseGlow {
   0%, 100% { opacity: 0.4; transform: scale(1); }

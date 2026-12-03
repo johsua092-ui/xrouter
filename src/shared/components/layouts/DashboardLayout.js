@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
+import { emberEase, useEmberReducedMotion } from "@/shared/motion/presets";
 import { useNotificationStore } from "@/store/notificationStore";
 import LeftRail from "../LeftRail";
 import MobileNav from "../MobileNav";
@@ -60,6 +62,7 @@ export default function DashboardLayout({ children }) {
   const pathname = usePathname();
   const notifications = useNotificationStore((state) => state.notifications);
   const removeNotification = useNotificationStore((state) => state.removeNotification);
+  const reduce = useEmberReducedMotion();
 
   // Security: Inactivity / Idle Timeout (OWASP protection for public PCs / warnet)
   // Auto-logs out if no keyboard/mouse/touch interaction for 60 minutes.
@@ -100,36 +103,45 @@ export default function DashboardLayout({ children }) {
     // declared inside the page below the `z-30` mobile app header — the
     // header then paints over the modal and hides its title row.
     <div className="relative z-0 flex h-screen w-full overflow-hidden bg-bg">
-      {/* Toasts - High z-index to stay above charts, cards, and page headings */}
+      {/* Toasts - High z-index to stay above charts, cards, and page headings.
+          En/exit via AnimatePresence: enter slides in from the right, mirroring
+          the old .slide-in-right keyframe (0.25s, same bezier); exit fades out
+          so a dismissed toast leaves gracefully instead of vanishing. */}
       <div className="fixed top-4 right-4 z-[9999] flex w-[min(92vw,380px)] flex-col gap-2 pointer-events-none">
-        {notifications.map((n) => {
-          const style = getToastStyle(n.type);
-          return (
-            <div
-              key={n.id}
-              role="status"
-              className={`slide-in-right pointer-events-auto rounded-md border px-3.5 py-2.5 shadow-[var(--shadow-elev)] ${style.wrapper}`}
-            >
-              <div className="flex items-start gap-2">
-                <span className="material-symbols-outlined mt-0.5 shrink-0 text-[18px] leading-5">{style.icon}</span>
-                <div className="min-w-0 flex-1">
-                  {n.title ? <p className="mb-0.5 text-xs font-semibold">{n.title}</p> : null}
-                  <p className="whitespace-pre-wrap break-words text-xs">{n.message}</p>
+        <AnimatePresence initial={false}>
+          {notifications.map((n) => {
+            const style = getToastStyle(n.type);
+            return (
+              <motion.div
+                key={n.id}
+                role="status"
+                initial={reduce ? undefined : { opacity: 0, x: "100%" }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={reduce ? undefined : { opacity: 0, transition: { duration: 0.15, ease: emberEase } }}
+                transition={reduce ? undefined : { duration: 0.25, ease: emberEase }}
+                className={`pointer-events-auto rounded-md border px-3.5 py-2.5 shadow-[var(--shadow-elev)] ${style.wrapper}`}
+              >
+                <div className="flex items-start gap-2">
+                  <span className="material-symbols-outlined mt-0.5 shrink-0 text-[18px] leading-5">{style.icon}</span>
+                  <div className="min-w-0 flex-1">
+                    {n.title ? <p className="mb-0.5 text-xs font-semibold">{n.title}</p> : null}
+                    <p className="whitespace-pre-wrap break-words text-xs">{n.message}</p>
+                  </div>
+                  {n.dismissible ? (
+                    <button
+                      type="button"
+                      onClick={() => removeNotification(n.id)}
+                      className="opacity-70 transition-opacity hover:opacity-100"
+                      aria-label="Dismiss notification"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">close</span>
+                    </button>
+                  ) : null}
                 </div>
-                {n.dismissible ? (
-                  <button
-                    type="button"
-                    onClick={() => removeNotification(n.id)}
-                    className="opacity-70 transition-opacity hover:opacity-100"
-                    aria-label="Dismiss notification"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">close</span>
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
+              </motion.div>
+            );
+          })}
+        </AnimatePresence>
       </div>
       <WelcomeModal />
 

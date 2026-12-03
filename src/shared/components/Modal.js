@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "motion/react";
+import { emberEase, emberFast, useEmberReducedMotion } from "@/shared/motion/presets";
 import { cn } from "@/shared/utils/cn";
 import Button from "./Button";
 import { useVisibleViewport } from "@/shared/hooks/useVisibleViewport";
@@ -23,7 +25,17 @@ import { useVisibleViewport } from "@/shared/hooks/useVisibleViewport";
       but still reports the layout viewport on a phone; `svh` is the smallest
       viewport, which is safe but wastes space. Measuring gives the exact
       number of pixels the user can see right now, so the header can never
-      end up under the browser chrome. */
+      end up under the browser chrome.
+
+   Motion rules (learned from the transform/fixed bug class above):
+   3. Enter/exit animation lives ONLY on leaves of this tree. The backdrop
+      stays `position: fixed` and is animated with OPACITY ONLY — a transform
+      on an ancestor of a fixed element would trap the backdrop to the
+      panel's box. The panel is `relative`, so its translate/scale is safe.
+   4. Entrance timing mirrors the old CSS keyframes (modalIn: 0.22s,
+      translateY(8px) scale(0.98)); exit is a slightly faster fade-out so a
+      cancelled dialog never lingers. Reduced-motion users skip the motion
+      paths entirely (plain conditional render). */
 export default function Modal({
   isOpen,
   onClose,
@@ -44,6 +56,7 @@ export default function Modal({
 
   const { height: visibleHeight } = useVisibleViewport();
   const [mounted, setMounted] = useState(false);
+  const reduce = useEmberReducedMotion();
 
   useEffect(() => {
     setMounted(true);
@@ -68,7 +81,7 @@ export default function Modal({
     return () => document.removeEventListener("keydown", handleEscape);
   }, [isOpen, onClose]);
 
-  if (!isOpen || !mounted) return null;
+  if (!mounted) return null;
 
   // Measured cap wins once we have a number; the CSS fallback covers the very
   // first paint before the effect has run and any browser without
@@ -78,28 +91,59 @@ export default function Modal({
     : {};
   const fallbackCap = { maxHeight: "calc(min(100dvh, 100svh) - 1.5rem)" };
 
+  // Panel is `relative` + the transform-only motion element in this tree.
+  // Entrance mirrors the retired `modalIn` keyframe; exit fades+settles quick.
+  const panelMotion = reduce
+    ? {}
+    : {
+        initial: { opacity: 0, y: 8, scale: 0.98 },
+        animate: { opacity: 1, y: 0, scale: 1 },
+        exit: {
+          opacity: 0,
+          y: 8,
+          scale: 0.98,
+          transition: { duration: 0.16, ease: emberEase },
+        },
+        transition: { duration: 0.22, ease: emberEase },
+      };
+
+  const backdropMotion = reduce
+    ? {}
+    : {
+        initial: { opacity: 0 },
+        animate: { opacity: 1 },
+        exit: { opacity: 0 },
+        transition: { ...emberFast, duration: 0.2 },
+      };
+
   const panel = (
     // Scroll lives on the overlay, not the panel: the panel is capped to the
     // visible viewport minus padding, so the header (title + close) is always
     // visible and only the body scrolls.
-    <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto overscroll-contain p-3 sm:p-4">
-      <div
-        className="fixed inset-0 bg-black/70 fade-in"
+    <motion.div
+      key="xrouter-modal"
+      className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto overscroll-contain p-3 sm:p-4"
+      exit={{ opacity: 0, transition: { duration: 0.12 } }}
+    >
+      <motion.div
+        className="fixed inset-0 bg-black/70"
         onClick={closeOnOverlay ? onClose : undefined}
         aria-hidden="true"
+        {...backdropMotion}
       />
 
-      <div
+      <motion.div
         role="dialog"
         aria-modal="true"
         className={cn(
           "relative w-full flex flex-col bg-surface border border-border rounded-xl overflow-hidden",
-          "shadow-[var(--shadow-elev)] modal-in shrink-0 my-auto",
+          "shadow-[var(--shadow-elev)] shrink-0 my-auto",
           measuredCap.maxHeight ? "" : fallbackCap.maxHeight,
           sizes[size],
           className
         )}
         style={measuredCap}
+        {...panelMotion}
       >
         <div className="relative shrink-0 px-5 pt-4 pb-3">
           <div className="flex items-start justify-between gap-4">
@@ -131,13 +175,24 @@ export default function Modal({
             {footer}
           </div>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 
+  // Reduced motion: keep the simple conditional render (no exit fade, no
+  // transform) so nothing moves for those users. The normal-mode close path
+  // must fall through to AnimatePresence or the exit animation never runs.
+  if (reduce) {
+    return isOpen ? createPortal(panel, document.body) : null;
+  }
+
   // Portal out of the dashboard's `isolate` stacking context so the modal is
-  // never painted under the mobile app header.
-  return createPortal(panel, document.body);
+  // never painted under the mobile app header. AnimatePresence stays mounted
+  // during exit so the panel can fade out instead of vanishing.
+  return createPortal(
+    <AnimatePresence>{isOpen ? panel : null}</AnimatePresence>,
+    document.body
+  );
 }
 
 export function ConfirmModal({

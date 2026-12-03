@@ -31,8 +31,10 @@ export default function WelcomeModal() {
     setIsOpen(false);
   };
 
-  if (!isOpen) return null;
-
+  // NOTE: no early `if (!isOpen) return null` here — that used to unmount the
+  // whole <Modal> (and its AnimatePresence) the moment the dialog closed, so
+  // the exit animation could never play. Keep Modal mounted; it renders an
+  // empty portal when closed and lets AnimatePresence drive the fade-out.
   return (
     <Modal
       isOpen={isOpen}
