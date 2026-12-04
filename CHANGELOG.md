@@ -1,5 +1,17 @@
 # v0.1.5 (2026-12-03)
 
+### Bug Fix — Translator: `role:'tool'` Rejected After Nameless/Hosted Calls or Pruned `function_call` Items
+
+- **Symptom** — `jetbrains/gpt-6-luna` turned every tool continuation into `[400]: Invalid parameter: messages with role 'tool' must be a response to a preceeding message with 'tool_calls'.` — surfaced ~15s in, only after a turn that had issued tools.
+- **Root cause** — two paths in `open-sse/translator/request/openai-responses.js` produced an assistant message without usable `tool_calls`, and tool results were emitted unconditionally:
+  - a Responses item that is a hosted/nameless call (`name` empty — Codex `request_user_input`, `web_search`, `image_generation`) creates the buffered assistant shell, then `continue`s before pushing any tool_call, leaving `tool_calls: []`;
+  - a `function_call_output` whose parent `function_call` was pruned by client-side compaction still became a bare `role:"tool"` message.
+  Both shapes are invalid for strict chat-completions validators, which require every `role:"tool"` message to answer an id advertised in the immediately preceding assistant `tool_calls`.
+- **Fix** — `open-sse/translator/request/openai-responses.js`:
+  - new `flushAssistant()`: the buffered assistant turn is only pushed when it carries at least one real tool_call; an empty `tool_calls` shell is dropped (or the key deleted when the turn still has content), so no phantom parent is emitted.
+  - new `repairOrphanToolResults()`: walks the assembled messages, tracks the live tool_call ids per assistant turn, and flattens any unmatched `role:"tool"` entry into a `user` message (`Tool output (<call_id>): …`) instead of dropping the data — the conversation keeps working after compaction instead of 400-ing.
+- **Verified** — translator probe (`/tmp/probe_tool.mjs`, 4 shapes: nameless call, valid pair, orphan output, two-calls-one-output): `VIOLATIONS: none` in all, valid `assistant(1) → tool` ordering preserved. `next build` exit 0, `xrouter.service` active on `:20129`, live `POST /v1/responses` on `jetbrains/gpt-6-luna` → **HTTP 200** for both the orphan/nameless payload (answer `Merah`) and the normal tool round-trip (`200`, 1.25s).
+
 ### Bug Fix — Share Monitor: Block `/share/[token]` When API Key Is Disabled
 
 - **Symptom** — a `/share/[token]` link remained accessible and continued serving usage metrics even after its underlying API key was disabled (`isActive = false`) in the dashboard.

@@ -61,6 +61,25 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
     pendingReasoningEncrypted = "";
   };
 
+  // Push the buffered assistant turn only when it carries at least one usable tool_call.
+  // Hosted/nameless items (Codex "request_user_input", web_search, image_generation)
+  // create the shell then `continue` before pushing any tool_call, leaving
+  // `tool_calls: []`. A following role:"tool" message then trips strict validators with
+  // "messages with role 'tool' must be a response to a preceeding message with 'tool_calls'".
+  const flushAssistant = () => {
+    if (!currentAssistantMsg) return;
+    if (Array.isArray(currentAssistantMsg.tool_calls) && currentAssistantMsg.tool_calls.length === 0) {
+      const hasContent = currentAssistantMsg.content != null && currentAssistantMsg.content !== "";
+      if (!hasContent) {
+        currentAssistantMsg = null;
+        return;
+      }
+      delete currentAssistantMsg.tool_calls;
+    }
+    result.messages.push(currentAssistantMsg);
+    currentAssistantMsg = null;
+  };
+
   for (const item of inputItems) {
     // Determine item type - Droid CLI sends role-based items without 'type' field
     // Fallback: if no type but has role property, treat as message
@@ -68,10 +87,7 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
 
     if (itemType === RESPONSES_ITEM.MESSAGE) {
       // Flush any pending assistant message with tool calls
-      if (currentAssistantMsg) {
-        result.messages.push(currentAssistantMsg);
-        currentAssistantMsg = null;
-      }
+      flushAssistant();
       // Flush pending tool results
       if (pendingToolResults.length > 0) {
         for (const tr of pendingToolResults) {
@@ -128,10 +144,7 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
     }
     else if (itemType === RESPONSES_ITEM.FUNCTION_CALL_OUTPUT || itemType === RESPONSES_ITEM.CUSTOM_TOOL_CALL_OUTPUT) {
       // Flush assistant message first if exists
-      if (currentAssistantMsg) {
-        result.messages.push(currentAssistantMsg);
-        currentAssistantMsg = null;
-      }
+      flushAssistant();
       // Flush any pending tool results first
       if (pendingToolResults.length > 0) {
         for (const tr of pendingToolResults) {
@@ -164,14 +177,47 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
   }
 
   // Flush remaining
-  if (currentAssistantMsg) {
-    result.messages.push(currentAssistantMsg);
-  }
+  flushAssistant();
   if (pendingToolResults.length > 0) {
     for (const tr of pendingToolResults) {
       result.messages.push(tr);
     }
   }
+
+  // Repair orphaned tool results: a role:"tool" message is only legal directly after an
+  // assistant message advertising its id in tool_calls. Context compaction, pruned
+  // function_call items or nameless hosted calls can strand a result without its parent,
+  // and strict upstreams then reject the whole conversation. Flatten those into a user
+  // message instead of dropping the data.
+  const repairOrphanToolResults = () => {
+    let activeIds = new Set();
+    const out = [];
+    for (const msg of result.messages) {
+      if (!msg || typeof msg !== "object") continue;
+      if (msg.role === ROLE.ASSISTANT) {
+        activeIds = new Set();
+        if (Array.isArray(msg.tool_calls)) {
+          if (msg.tool_calls.length === 0) delete msg.tool_calls;
+          else for (const tc of msg.tool_calls) if (tc?.id) activeIds.add(tc.id);
+        }
+      }
+      if (msg.role === ROLE.TOOL) {
+        const known = msg.tool_call_id && activeIds.has(msg.tool_call_id);
+        if (!known) {
+          const text = typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content ?? "");
+          out.push({
+            role: ROLE.USER,
+            content: `Tool output (${msg.tool_call_id || "unknown"}):\n${text}`
+          });
+          continue;
+        }
+        activeIds.delete(msg.tool_call_id);
+      }
+      out.push(msg);
+    }
+    result.messages = out;
+  };
+  repairOrphanToolResults();
 
   // Convert tools format.
   // Responses API supports "hosted" tools (e.g. { type: "request_user_input" }) that carry no
