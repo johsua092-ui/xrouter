@@ -54,6 +54,23 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
     return "";
   };
 
+  // Responses image parts may carry `image_url` as a string, an `{ url }` object, or only a
+  // `file_id`. Chat Completions wants a real URL / data URL, so resolve the reference and
+  // validate it before forwarding — otherwise the upstream parses `file_id` as a MIME type
+  // and 400s with "Invalid MIME type. Only image types are supported."
+  const normalizeImageUrl = (ref) => {
+    if (typeof ref === "string") return ref.trim();
+    if (ref && typeof ref === "object" && typeof ref.url === "string") return ref.url.trim();
+    return "";
+  };
+  const isUsableImageUrl = (url) => {
+    if (!url) return false;
+    if (url.startsWith("data:")) return /^data:image\/[a-z0-9.+-]+;base64,/i.test(url);
+    if (/^https?:\/\//i.test(url)) return true;
+    // Local refs the gateway can't resolve (file-xxxx, blob:, sandbox:/…) are dropped.
+    return false;
+  };
+
   const attachPendingReasoning = (msg) => {
     if (pendingReasoning) msg.reasoning_content = pendingReasoning;
     if (pendingReasoningEncrypted) msg.encrypted_content = pendingReasoningEncrypted;
@@ -102,7 +119,12 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
           if (c.type === RESPONSES_ITEM.INPUT_TEXT) return { type: OPENAI_BLOCK.TEXT, text: c.text };
           if (c.type === RESPONSES_ITEM.OUTPUT_TEXT) return { type: OPENAI_BLOCK.TEXT, text: c.text };
           if (c.type === RESPONSES_ITEM.INPUT_IMAGE) {
-            const url = c.image_url || c.file_id || "";
+            const url = normalizeImageUrl(c.image_url ?? c.file_id);
+            // A bare file_id (or empty/relative ref) is not a fetchable image and strict
+            // upstreams answer 400 "Invalid MIME type. Only image types are supported."
+            if (!isUsableImageUrl(url)) {
+              return { type: OPENAI_BLOCK.TEXT, text: "[image omitted: unresolved reference]" };
+            }
             return { type: OPENAI_BLOCK.IMAGE_URL, image_url: { url, detail: c.detail || "auto" } };
           }
           return c;

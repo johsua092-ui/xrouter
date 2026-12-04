@@ -1,5 +1,12 @@
 # v0.1.5 (2026-12-03)
 
+### Bug Fix — Translator: `[400] Invalid MIME type. Only image types are supported.`
+
+- **Symptom** — single-message `openai-responses→openai` request to `jetbrains/gpt-6-luna` failed in ~1.7s with `[400]: Invalid MIME type. Only image types are supported.`
+- **Root cause** — the `input_image` mapper forwarded `image_url || file_id || ""` as the Chat Completions `image_url.url` verbatim. Codex/Responses clients that upload an image by reference send only a `file_id` (`file-abc123`), or a `blob:`/`sandbox:` ref, sometimes with `image_url` as an `{ url }` object. A non-URL string lands in the upstream MIME parser, which reports an unsupported MIME type instead of a bad URL. A `data:` URL whose media type is not `image/*` (e.g. an attached PDF) hits the same 400.
+- **Fix** — `open-sse/translator/request/openai-responses.js`: new `normalizeImageUrl()` resolves string / `{ url }` / `file_id` refs, and `isUsableImageUrl()` only forwards `http(s)://` or `data:image/<subtype>;base64,` URLs. Anything else becomes a text part `[image omitted: unresolved reference]`, so the turn degrades gracefully instead of failing the whole request.
+- **Verified** — translator probe (`/tmp/probe_mime.mjs`, 7 shapes): bare `file_id`, `blob:` ref and `data:application/pdf` → omitted text; `data:image/png` and `{ image_url: { url } }` HTTPS → passed through untouched. `next build` exit 0, `xrouter.service` active, live `POST /v1/responses` on `jetbrains/gpt-6-luna` with the exact `file_id`-only payload → **HTTP 200**, reply `Gambarnya tidak terlihat di sini.` (1.75s).
+
 ### Bug Fix — Translator: `role:'tool'` Rejected After Nameless/Hosted Calls or Pruned `function_call` Items
 
 - **Symptom** — `jetbrains/gpt-6-luna` turned every tool continuation into `[400]: Invalid parameter: messages with role 'tool' must be a response to a preceeding message with 'tool_calls'.` — surfaced ~15s in, only after a turn that had issued tools.
