@@ -387,30 +387,53 @@ function stamp(iso) {
 
 /* ---------------------------------------------------------------------- page */
 
+function UnavailableState({ title, message }) {
+  return (
+    <main className="min-h-screen bg-bg text-text-main">
+      <div className="mx-auto w-full max-w-[980px] px-5 py-10">
+        <Wordmark />
+        <div className="relative mt-8 overflow-hidden rounded-md border border-border bg-surface">
+          <span className="absolute inset-y-0 left-0 w-[2px] bg-danger/70" aria-hidden="true" />
+          <div className="border-b border-border px-[18px] py-2">
+            <span className="text-[11px] uppercase tracking-[0.08em] text-text-muted">{title}</span>
+          </div>
+          <p className="px-[18px] py-4 text-sm text-text-muted">{message}</p>
+        </div>
+      </div>
+    </main>
+  );
+}
+
 export default async function SharePage({ params }) {
   const { token } = await params;
   const share = await getShareToken(token);
 
   if (!share) {
     return (
-      <main className="min-h-screen bg-bg text-text-main">
-        <div className="mx-auto w-full max-w-[980px] px-5 py-10">
-          <Wordmark />
-          <div className="relative mt-8 overflow-hidden rounded-md border border-border bg-surface">
-            <span className="absolute inset-y-0 left-0 w-[2px] bg-danger/70" aria-hidden="true" />
-            <div className="border-b border-border px-[18px] py-2">
-              <span className="text-[11px] uppercase tracking-[0.08em] text-text-muted">Link unavailable</span>
-            </div>
-            <p className="px-[18px] py-4 text-sm text-text-muted">
-              This share link is unknown, expired, or has been revoked. Ask whoever issued it for a new one.
-            </p>
-          </div>
-        </div>
-      </main>
+      <UnavailableState
+        title="Link unavailable"
+        message="This share link is unknown, expired, or has been revoked. Ask whoever issued it for a new one."
+      />
     );
   }
 
   const key = await getApiKeyById(share.apiKeyId).catch(() => null);
+  if (!key) {
+    return (
+      <UnavailableState
+        title="Link unavailable"
+        message="This share link is unknown, expired, or has been revoked. Ask whoever issued it for a new one."
+      />
+    );
+  }
+  if (!key.isActive) {
+    return (
+      <UnavailableState
+        title="Apikey is disabled"
+        message="This API key has been disabled by its owner. Ask whoever issued it to re-enable it."
+      />
+    );
+  }
   const db = await getAdapter();
   const s = await collect(db, key);
   await touchShareToken(token);

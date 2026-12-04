@@ -1,5 +1,12 @@
 # v0.1.5 (2026-12-03)
 
+### Bug Fix — Share Monitor: Block `/share/[token]` When API Key Is Disabled
+
+- **Symptom** — a `/share/[token]` link remained accessible and continued serving usage metrics even after its underlying API key was disabled (`isActive = false`) in the dashboard.
+- **Root cause** — `SharePage` in `src/app/share/[token]/page.js` only validated `getShareToken(token)` and fetched `getApiKeyById(share.apiKeyId)` without checking `!key || !key.isActive`.
+- **Fix** — `src/app/share/[token]/page.js`: extracted `UnavailableState`, returned `"Link unavailable"` when `!key`, and blocked access with `"Apikey is disabled"` before `collect()` / `touchShareToken()` when `!key.isActive`.
+- **Verified** — `npx next build` + `node scripts/copy-standalone-assets.mjs` (exit 0, 161/161 static pages).
+
 ### Bug Fix — Auth: Enforce Provider Prefix in `allowedModels` Gate & `/v1/models` Listing
 
 - **Symptom** — a key restricted to a provider-qualified model (e.g. `fp/deepseek-v4.1-flash`) also exposed and admitted models from other providers sharing the same bare model name (e.g. `other/deepseek-v4.1-flash`) in both `GET /v1/models` and `validateApiKey()`.
