@@ -14,7 +14,10 @@
 # the webpack graph, so those files were missing and AuthGuard answered 503
 # with "guard unavailable". A superset of src/ is what the unit expects.
 set -e
-cd /root/9router
+# Resolve the repo root from the script location (used to be hard-coded to
+# /root/9router, which broke the moment this fork lived at /root/xrouter).
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+cd "$ROOT"
 
 if [ ! -f .next/standalone/server.js ]; then
   echo "assemble: .next/standalone/server.js missing - run 'npx next build' first" >&2
