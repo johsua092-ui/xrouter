@@ -332,6 +332,52 @@ function ModelBars({ models }) {
   );
 }
 
+/** Token quota meter against configured key limit. */
+function QuotaMeter({ keyRow }) {
+  const tokenLimit = Number(keyRow?.tokenLimit) || 0;
+  const usedTokens = Number(keyRow?.usedTokens) || 0;
+  const rpmLimit = Number(keyRow?.rpmLimit) || 0;
+  const tpmLimit = Number(keyRow?.tpmLimit) || 0;
+  const resetInterval = keyRow?.resetInterval && keyRow.resetInterval !== "never" ? keyRow.resetInterval : null;
+
+  const hasLimit = tokenLimit > 0;
+  const remaining = hasLimit ? Math.max(0, tokenLimit - usedTokens) : null;
+  const pct = hasLimit ? Math.min(100, (usedTokens / tokenLimit) * 100) : 0;
+  const barTone = pct >= 95 ? "bg-danger" : pct >= 80 ? "bg-primary" : "bg-primary/75";
+
+  return (
+    <div className="pt-0.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="text-sm font-semibold tabular-nums text-text-main">
+          {compact(usedTokens)}{" "}
+          <span className="font-normal text-text-muted">
+            {hasLimit ? `/ ${compact(tokenLimit)} tokens` : "tokens used · unlimited"}
+          </span>
+        </div>
+        {hasLimit ? (
+          <div className="text-[11px] tabular-nums text-text-muted">
+            {compact(remaining)} remaining
+          </div>
+        ) : null}
+      </div>
+
+      {hasLimit ? (
+        <div className="mt-2 h-[6px] w-full overflow-hidden rounded-full bg-surface-3">
+          <div className={`h-full rounded-full ${barTone}`} style={{ width: `${pct}%` }} />
+        </div>
+      ) : null}
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] tabular-nums text-text-muted">
+        <span>used {fmt(usedTokens)}</span>
+        <span>limit {hasLimit ? fmt(tokenLimit) : "unlimited"}</span>
+        {resetInterval ? <span>reset {resetInterval}</span> : null}
+        {rpmLimit > 0 ? <span>rpm {fmt(rpmLimit)}</span> : null}
+        {tpmLimit > 0 ? <span>tpm {compact(tpmLimit)}</span> : null}
+      </div>
+    </div>
+  );
+}
+
 /** success/failed split as one segmented bar. */
 function StatusSplit({ statuses, total }) {
   if (!total) return <div className="text-[11px] text-text-muted">no traffic recorded</div>;
@@ -468,6 +514,18 @@ export default async function SharePage({ params }) {
             footnote={`${fmt(s.errorCount)} failed`}
           />
         </section>
+
+        <Section
+          title="Token quota"
+          note={
+            Number(key?.tokenLimit) > 0
+              ? `${Math.min(100, ((Number(key?.usedTokens) || 0) / Number(key.tokenLimit)) * 100).toFixed(1)}% used`
+              : "unlimited"
+          }
+          className="mt-3"
+        >
+          <QuotaMeter keyRow={key} />
+        </Section>
 
         <section className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Plate

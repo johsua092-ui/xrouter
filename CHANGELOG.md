@@ -1,5 +1,10 @@
 # v0.1.5 (2026-12-03)
 
+### Feature — Share Monitor: Token Quota & Rate Limit Counter
+
+- **Added Token Quota section on `/share/[token]`** (`src/app/share/[token]/page.js`) — displays `usedTokens` against configured `tokenLimit` with remaining tokens, percentage used, progress bar (`bg-danger` at `>= 95%`), reset interval (`resetInterval`), and configured `rpmLimit` / `tpmLimit` when set. Keys without a cap (`tokenLimit <= 0`) show `usedTokens` with `unlimited`.
+- **Verified** — `npx next build` (Turbopack) + `node scripts/copy-standalone-assets.mjs` (exit 0, 161/161 static pages).
+
 ### Bug Fix — Auth: Enforce Provider Prefix in `allowedModels` Gate & `/v1/models` Listing
 
 - **Symptom** — a key restricted to a provider-qualified model (e.g. `fp/deepseek-v4.1-flash`) also exposed and admitted models from other providers sharing the same bare model name (e.g. `other/deepseek-v4.1-flash`) in both `GET /v1/models` and `validateApiKey()`.
