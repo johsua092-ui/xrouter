@@ -43,26 +43,10 @@ export function matchesAllowedModels(patterns, requestedModel) {
   const req = String(requestedModel || "").trim().toLowerCase();
   if (!req) return false;
 
-  const reqParts = req.split("/");
-  const reqBare = reqParts.length > 1 ? reqParts.slice(1).join("/") : req;
-
   return patterns.some((allowed) => {
-    if (allowed === "*" || allowed === "all" || allowed === req || allowed === reqBare) return true;
-
-    // If allowed pattern is an exact "provider/model" and requested is bare "model"
-    if (allowed.includes("/") && !allowed.includes("*")) {
-      const allowedBare = allowed.split("/").slice(1).join("/");
-      if (allowedBare === req || allowedBare === reqBare) return true;
-    }
-
-    if (allowed.endsWith("*")) {
-      const pfx = allowed.slice(0, -1);
-      if (req.startsWith(pfx) || reqBare.startsWith(pfx)) return true;
-    }
-    if (allowed.startsWith("*")) {
-      const sfx = allowed.slice(1);
-      if (req.endsWith(sfx) || reqBare.endsWith(sfx)) return true;
-    }
+    if (allowed === "*" || allowed === "all" || allowed === req) return true;
+    if (allowed.endsWith("*")) return req.startsWith(allowed.slice(0, -1));
+    if (allowed.startsWith("*")) return req.endsWith(allowed.slice(1));
     return false;
   });
 }

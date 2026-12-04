@@ -1,6 +1,13 @@
-# Unreleased
+# v0.1.5 (2026-12-03)
 
-### Feature — Provider: GPT.me (keyless Luna / Terra)
+### Bug Fix — Auth: Enforce Provider Prefix in `allowedModels` Gate & `/v1/models` Listing
+
+- **Symptom** — a key restricted to a provider-qualified model (e.g. `fp/deepseek-v4.1-flash`) also exposed and admitted models from other providers sharing the same bare model name (e.g. `other/deepseek-v4.1-flash`) in both `GET /v1/models` and `validateApiKey()`.
+- **Root cause** — `matchesAllowedModels()` in `src/lib/db/repos/allowedModels.js` stripped the `provider/` prefix (`reqBare` / `allowedBare`) before comparing, so any matching bare model name bypassed provider-prefix scoping.
+- **Fix** — `src/lib/db/repos/allowedModels.js`: removed `reqBare` / `allowedBare` prefix stripping from `matchesAllowedModels()` so exact, `prefix*`, and `*suffix` patterns match against the full model string (including provider prefix) case-insensitively, aligning with `buildAllowedModelsSql()`.
+- **Verified** — `allowedModelsSqlSelfCheck.mjs` (11/11), `allowedModelsReconcileSelfCheck.mjs` (15/15), prefix probe (`fp/deepseek-v4.1-flash`, `fp/*`, `*/deepseek-v4.1-flash`), and `npx next build` + `copy-standalone-assets.mjs` (exit 0).
+
+### Feature — Provider: GPT.me (keyless Luna / Terra) (#58)
 
 - **New provider `gptme`** (aliases `gm`, `gpt-me`, `gptme-web`) — the gpt.me web chat answers anonymous callers, so this is a `free`/`noAuth` provider with no cookie, bearer or client signature to manage. Sourced from `https://gpt.me/assets/chat/{chat,core,tool}.js`.
 - **Wire format** — `POST https://gpt.me/api/chat {"model","role","messages"}`. The system prompt is a top-level `role` string (the server prepends its own product prompt), so system/developer messages are folded into `role` and `messages` carries only the user/assistant transcript. Images pass through as `image_url` parts.
@@ -9,7 +16,22 @@
 - **Tool calling** — no native function calling upstream, so `tools`/`tool_choice` are rendered into the `role` text and the reply's fenced `tool_call` block is parsed back into standard `tool_calls` via `webCookieToolBridge.js` (buffered per turn, so a call is never half-emitted).
 - **Verified** — `tests/unit/gptme-provider.test.js` (16 cases: registry/catalogue wiring, alias routing, payload flattening, SSE filtering, tool bridging, unlock retry, locked model) and opt-in live smoke `tests/unit/gptme-live.smoke.test.js` against the real endpoint through a proxy (`200`, text + tool call).
 
-# v0.1.5 (2026-12-03)
+### Bug Fix — Routing: Hold Billing-Exhausted (`402`) Connections Out of Rotation (#57)
+
+- **Symptom** — `402` billing/credit-exhausted errors are a whole-account condition, yet connections kept getting re-selected under other models and hitting `402` repeatedly.
+- **Root cause** — `open-sse/config/errorConfig.js` gave `402` only the short 2-minute `long` cooldown, and `src/sse/services/auth.js` (`markAccountUnavailable`) locked only the single model that returned `402` instead of the entire connection.
+- **Fix** —
+  - `open-sse/config/errorConfig.js`: added `COOLDOWN.billing` (`24h`) and applied it to the `402` rule.
+  - `src/sse/services/auth.js`: `markAccountUnavailable()` now sets `modelLock___all` (account-wide lock) on `402`. Self-healing is preserved: the first successful call (`clearAccountError`) clears the account-wide lock and resets the connection to active once credits are refilled.
+
+### Bug Fix — API / Cerebras: Sanitize Unsupported Image Parts & Repair Pruned Tool Sequences (#56)
+
+- **Symptom** — Cerebras returned `400 invalid_multimodal_input` when any message contained an unsupported image MIME type (e.g. `image/gif`), and `400 wrong_api_format` when RTK context pruning cut history at an orphan `role: "tool"` message without its preceding `tool_calls` assistant turn.
+- **Root cause** — `default.js` passed all `image_url` data URIs verbatim regardless of provider format support, and `rtk/contextPruning.js` sliced message tails without repairing broken `tool_calls`/`tool` pairs.
+- **Fix** —
+  - `open-sse/providers/registry/cerebras.js`: declared `quirks.imageFormats = ["png", "jpeg", "jpg", "webp"]` and `quirks.strictToolSequence = true`.
+  - `open-sse/executors/default.js`: added `sanitizeImageParts()` to replace unsupported data-URI image parts with a short text note (no-op for string content or providers without the quirk), and enforced `strictToolSequence`.
+  - `open-sse/utils/toolSequence.js` & `open-sse/rtk/contextPruning.js`: added idempotent `repairToolSequence()` to convert orphan `tool` messages into `user` turns and synthesize missing tool results for unanswered `tool_calls` across both `messages` and `responses` inputs.
 
 ### Bug Fix — Auth: entitlement 403 treated as an expired token → 5-12s hang before "provider failed after retries"
 
