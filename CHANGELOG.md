@@ -1,5 +1,12 @@
 # v0.1.5 (2026-12-03)
 
+### Bug Fix — Share Monitor: Block `/share/[token]` When API Key Is Disabled
+
+- **Symptom** — a `/share/[token]` link remained accessible and continued serving usage metrics even after its underlying API key was disabled (`isActive = false`) in the dashboard.
+- **Root cause** — `SharePage` in `src/app/share/[token]/page.js` only validated `getShareToken(token)` and fetched `getApiKeyById(share.apiKeyId)` without checking `!key || !key.isActive`.
+- **Fix** — `src/app/share/[token]/page.js`: extracted `UnavailableState`, returned `"Link unavailable"` when `!key`, and blocked access with `"Apikey is disabled"` before `collect()` / `touchShareToken()` when `!key.isActive`.
+- **Verified** — `npx next build` + `node scripts/copy-standalone-assets.mjs` (exit 0, 161/161 static pages).
+
 ### Feature — Share Monitor: Token Quota & Rate Limit Counter
 
 - **Added Token Quota section on `/share/[token]`** (`src/app/share/[token]/page.js`) — displays `usedTokens` against configured `tokenLimit` with remaining tokens, percentage used, progress bar (`bg-danger` at `>= 95%`), reset interval (`resetInterval`), and configured `rpmLimit` / `tpmLimit` when set. Keys without a cap (`tokenLimit <= 0`) show `usedTokens` with `unlimited`.
