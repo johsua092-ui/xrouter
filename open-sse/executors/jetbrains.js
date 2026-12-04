@@ -146,6 +146,12 @@ export class JetBrainsExecutor extends BaseExecutor {
     delete payload.stop;
     delete payload.modalities;
     delete payload.audio;
+    // Responses-API leftovers that survive translation from clients such as Codex /
+    // Droid / Grok CLI. The upstream validator answers 400 "Unknown parameter: 'text'"
+    // and kills the turn, so scrub them here as a last line of defence.
+    delete payload.text;
+    delete payload.truncation;
+    delete payload.previous_response_id;
 
     // 'temperature' only supports the default value (1) on these models.
     if (payload.temperature !== undefined && payload.temperature !== 1) {

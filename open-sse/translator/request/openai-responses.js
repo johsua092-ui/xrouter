@@ -238,6 +238,39 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
     delete result.max_output_tokens;
   }
 
+  // Responses-only structured-output / verbosity envelope. Chat Completions has no
+  // `text` param at all, and strict validators (JetBrains, Groq, Mistral) answer
+  // 400 "Unknown parameter: 'text'" for every single turn. Salvage the useful part —
+  // a json_schema format maps onto response_format — then drop the envelope.
+  if (result.text !== undefined) {
+    const fmt = typeof result.text === "object" && result.text ? result.text.format : null;
+    if (fmt && typeof fmt === "object" && result.response_format === undefined) {
+      if (fmt.type === "json_schema" && fmt.schema) {
+        result.response_format = {
+          type: "json_schema",
+          json_schema: {
+            name: fmt.name || "response",
+            schema: fmt.schema,
+            ...(fmt.strict !== undefined ? { strict: fmt.strict } : {}),
+          },
+        };
+      } else if (fmt.type === "json_object") {
+        result.response_format = { type: "json_object" };
+      }
+    }
+    delete result.text;
+  }
+
+  // Remaining Responses-only params: no Chat Completions equivalent, strict
+  // upstreams reject the unknown keys outright.
+  delete result.truncation;
+  delete result.previous_response_id;
+  delete result.conversation;
+  delete result.background;
+  delete result.max_tool_calls;
+  delete result.context_management;
+  delete result.prompt;
+
   delete result.input;
   delete result.instructions;
   delete result.include;

@@ -19,6 +19,15 @@
 - **Fix** — `src/lib/db/repos/allowedModels.js`: removed `reqBare` / `allowedBare` prefix stripping from `matchesAllowedModels()` so exact, `prefix*`, and `*suffix` patterns match against the full model string (including provider prefix) case-insensitively, aligning with `buildAllowedModelsSql()`.
 - **Verified** — `allowedModelsSqlSelfCheck.mjs` (11/11), `allowedModelsReconcileSelfCheck.mjs` (15/15), prefix probe (`fp/deepseek-v4.1-flash`, `fp/*`, `*/deepseek-v4.1-flash`), and `npx next build` + `copy-standalone-assets.mjs` (exit 0).
 
+### Bug Fix — Translator: Responses-only params leaked into Chat Completions → `[400] Unknown parameter: 'text'`
+
+- **Symptom** — every turn from a Responses-API client (Codex / Droid / Grok CLI) against a strict upstream died with `[400] Unknown parameter: 'text'.` — seen repeatedly on `jetbrains/gpt-6-luna` (`FMT: openai-responses→openai`, `STREAM`, `2 MSG` and `6 MSG · 3 TOOL`, tiap `THINK:medium/low`). Refresh token sukses, error identik, jadi bukan kredensial.
+- **Root cause** — `open-sse/translator/request/openai-responses.js` hanya membuang `input`, `instructions`, `include`, `prompt_cache_key`, `store`, `reasoning`, `client_metadata`, `max_output_tokens`. Field Responses-only `text` (`{"format":{"type":"text"},"verbosity":"medium"}`), `truncation`, dan `previous_response_id` lolos mentah ke body upstream. `open-sse/executors/jetbrains.js` punya daftar buang sendiri (`top_p`, `logprobs`, `stop`, `modalities`, `audio`, `metadata`) tapi juga tidak memuat ketiganya. JetBrains (dan validator ketat lain: Groq, Mistral, Cerebras) menolak key tak dikenal, bukan mengabaikannya.
+- **Fix** —
+  - `open-sse/translator/request/openai-responses.js`: envelope `text` di-salvage dulu — `format.type === "json_schema"` dipetakan ke `response_format.json_schema` (name + schema + strict), `json_object` ke `response_format: {type:"json_object"}` — lalu key-nya dibuang. Ikut dibuang: `truncation`, `previous_response_id`, `conversation`, `background`, `max_tool_calls`, `context_management`, `prompt`.
+  - `open-sse/executors/jetbrains.js`: sabuk pengaman lapis dua — `text`, `truncation`, `previous_response_id` dihapus juga di executor, buat jalur yang tidak lewat translator.
+- **Verified** — probe `translateRequest` + `JetBrainsExecutor`: payload akhir bersih (`ILLEGAL: none`), `text` hilang, `json_schema` tetap ke-map ke `response_format`. `next build` exit 0, `xrouter.service` restart, lalu live smoke lewat `POST /v1/responses` pada `jetbrains/gpt-6-luna`: stream teks `200 PONG` (in 22 / out 5 token) dan stream tool-call `200` (`function_call` → `shell` + `function_call_arguments.delta` terbentuk normal), dengan `text` + `truncation` + `previous_response_id` tetap dikirim klien. `vitest` 19/19 pass di suite responses.
+
 ### Feature — Provider: GPT.me (keyless Luna / Terra) (#58)
 
 - **New provider `gptme`** (aliases `gm`, `gpt-me`, `gptme-web`) — the gpt.me web chat answers anonymous callers, so this is a `free`/`noAuth` provider with no cookie, bearer or client signature to manage. Sourced from `https://gpt.me/assets/chat/{chat,core,tool}.js`.
