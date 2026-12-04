@@ -76,26 +76,31 @@ function percentiles(values) {
 
 async function collect(db, keyRow) {
   const keyValue = keyRow?.key || "";
+  const resetMs = keyRow?.lastResetAt ? new Date(keyRow.lastResetAt).getTime() : NaN;
+  const resetAt = Number.isFinite(resetMs) ? new Date(resetMs).toISOString() : null;
   const one = (sql, args) => db.get(sql, args) || {};
-  const scope = `FROM usageHistory WHERE apiKey = ?`;
+  const scope = resetAt
+    ? `FROM usageHistory WHERE apiKey = ? AND timestamp >= ?`
+    : `FROM usageHistory WHERE apiKey = ?`;
+  const scopeArgs = resetAt ? [keyValue, resetAt] : [keyValue];
 
   const total = one(
     `SELECT COUNT(*) AS requests, COALESCE(SUM(promptTokens),0) AS input, COALESCE(SUM(completionTokens),0) AS output,
             COALESCE(SUM(cost),0) AS cost ${scope}`,
-    [keyValue]
+    scopeArgs
   );
   const today = one(
     `SELECT COUNT(*) AS requests, COALESCE(SUM(promptTokens),0) AS input, COALESCE(SUM(completionTokens),0) AS output
      ${scope} AND timestamp >= ?`,
-    [keyValue, dayStartIso()]
+    [...scopeArgs, dayStartIso()]
   );
   const month = one(
     `SELECT COUNT(*) AS requests, COALESCE(SUM(promptTokens),0) AS input, COALESCE(SUM(completionTokens),0) AS output
      ${scope} AND timestamp >= ?`,
-    [keyValue, monthStartIso()]
+    [...scopeArgs, monthStartIso()]
   );
 
-  const statusRows = db.all(`SELECT status, COUNT(*) AS n ${scope} GROUP BY status`, [keyValue]) || [];
+  const statusRows = db.all(`SELECT status, COUNT(*) AS n ${scope} GROUP BY status`, scopeArgs) || [];
   const statuses = new Map(statusRows.map((r) => [String(r.status || "unknown"), Number(r.n) || 0]));
   const failed = Array.from(statuses.entries())
     .filter(([s]) => !["ok", "success", "200"].includes(s.toLowerCase()))
@@ -104,7 +109,7 @@ async function collect(db, keyRow) {
   const dayRows = db.all(
     `SELECT substr(timestamp,1,10) AS day, COUNT(*) AS n, COALESCE(SUM(promptTokens+completionTokens),0) AS tokens
      ${scope} GROUP BY day`,
-    [keyValue]
+    scopeArgs
   ) || [];
   const byDay = new Map(dayRows.map((r) => [r.day, { requests: Number(r.n) || 0, tokens: Number(r.tokens) || 0 }]));
   const days = lastDays(DAYS_SHOWN).map((day) => ({ day, ...(byDay.get(day) || { requests: 0, tokens: 0 }) }));
@@ -112,13 +117,13 @@ async function collect(db, keyRow) {
   const models = (db.all(
     `SELECT model, COUNT(*) AS n, COALESCE(SUM(promptTokens+completionTokens),0) AS tokens
      ${scope} GROUP BY model ORDER BY n DESC LIMIT 6`,
-    [keyValue]
+    scopeArgs
   ) || []).map((r) => ({ model: String(r.model || "unknown"), requests: Number(r.n) || 0, tokens: Number(r.tokens) || 0 }));
 
   const recent = (db.all(
     `SELECT timestamp, model, promptTokens, completionTokens, cost, status
      ${scope} ORDER BY timestamp DESC LIMIT 8`,
-    [keyValue]
+    scopeArgs
   ) || []).map((r) => ({
     timestamp: r.timestamp,
     model: String(r.model || "—"),
@@ -131,10 +136,13 @@ async function collect(db, keyRow) {
   let latency = { ttft: null, total: null };
   const masked = keyValue.length > 10 ? `${keyValue.slice(0, 6)}...${keyValue.slice(-4)}` : "";
   if (masked) {
-    const detail = (db.all(
-      `SELECT data FROM requestDetails WHERE data LIKE ? ORDER BY timestamp DESC LIMIT ?`,
-      [`%${masked}%`, LATENCY_SAMPLE]
-    ) || []);
+    const detailSql = resetAt
+      ? `SELECT data FROM requestDetails WHERE data LIKE ? AND timestamp >= ? ORDER BY timestamp DESC LIMIT ?`
+      : `SELECT data FROM requestDetails WHERE data LIKE ? ORDER BY timestamp DESC LIMIT ?`;
+    const detailArgs = resetAt
+      ? [`%${masked}%`, resetAt, LATENCY_SAMPLE]
+      : [`%${masked}%`, LATENCY_SAMPLE];
+    const detail = db.all(detailSql, detailArgs) || [];
     const ttft = [];
     const totals = [];
     for (const row of detail) {
