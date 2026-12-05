@@ -49,7 +49,7 @@ export async function GET() {
           vision: c.vision,
           search: c.search,
           reasoning: c.reasoning,
-          contextWindow: c.contextWindow,
+          contextWindow: Number.isFinite(m.contextLength) && m.contextLength > 0 ? m.contextLength : c.contextWindow,
           maxOutput: c.maxOutput,
         };
         if (ivEnabled && (ivModels.has(fullModel) || ivModels.has(routedModel) || ivModels.has(m.model))) {
@@ -106,7 +106,7 @@ export async function GET() {
           vision: c.vision,
           search: c.search,
           reasoning: c.reasoning,
-          contextWindow: c.contextWindow ?? live.contextLength,
+          contextWindow: Number.isFinite(live.contextLength) && live.contextLength > 0 ? live.contextLength : c.contextWindow,
           maxOutput: c.maxOutput,
         };
         if (ivEnabled && (ivModels.has(fullModel) || ivModels.has(live.id))) {

@@ -51,6 +51,13 @@ export async function executeAutoScanCycle() {
           // If bound to an active provider connection, don't auto-delete blindly
           const isBound = boundIds.has(pool.id);
 
+          // Immediately prune proxies already marked dead or disabled (unless bound)
+          if (!isBound && (pool.isActive === false || pool.testStatus === "dead")) {
+            deadIds.push(pool.id);
+            deadCount += 1;
+            return;
+          }
+
           try {
             const res = await testProxyUrl({
               proxyUrl: pool.proxyUrl,

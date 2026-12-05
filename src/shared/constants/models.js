@@ -34,7 +34,12 @@ export function isValidModel(aliasOrId, modelId) {
 
 // Legacy AI_MODELS for backward compatibility
 export const AI_MODELS = Object.entries(MODELS).flatMap(([alias, models]) =>
-  models.map(m => ({ provider: alias, model: m.id, name: m.name }))
+  models.map(m => ({
+    provider: alias,
+    model: m.id,
+    name: m.name,
+    ...(Number.isFinite(m.contextLength) && m.contextLength > 0 ? { contextLength: m.contextLength } : {}),
+  }))
 );
 
 export const getModelKind = (m, fallback = null) => m?.kind || m?.type || fallback;

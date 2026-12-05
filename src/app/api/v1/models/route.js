@@ -503,6 +503,11 @@ export async function buildModelsList(kindFilter, options = {}) {
       const staticModelKindById = new Map(
         providerModels.map((m) => [m.id, modelKind(m)])
       );
+      const staticModelContextById = new Map(
+        providerModels
+          .filter((m) => Number.isFinite(m.contextLength) && m.contextLength > 0)
+          .map((m) => [m.id, m.contextLength])
+      );
       let liveModelKindById = new Map();
       let liveCapabilitiesById = new Map();
 
@@ -623,7 +628,8 @@ export async function buildModelsList(kindFilter, options = {}) {
         // Emitted at top level because not every client recurses into nested
         // objects; the camelCase `capabilities` block stays for compatibility.
         if (kind === LLM_KIND || allowAsLlm) {
-          let contextWindow = caps?.contextWindow;
+          const staticContext = staticModelContextById.get(modelId);
+          let contextWindow = Number.isFinite(staticContext) ? staticContext : caps?.contextWindow;
           let maxOutput = caps?.maxOutput;
           // Live-catalog and service-kind capabilities are usually partial
           // (often just { tools: true }), so fill the gaps from the static
@@ -682,8 +688,11 @@ export async function buildModelsList(kindFilter, options = {}) {
         object: "model",
         owned_by: alias,
       };
-      if (caps) entry.capabilities = caps;
-      if (Number.isFinite(caps?.contextWindow)) entry.context_length = caps.contextWindow;
+      const resolvedContext = Number.isFinite(model.contextLength) && model.contextLength > 0
+        ? model.contextLength
+        : caps?.contextWindow;
+      if (caps) entry.capabilities = { ...caps, ...(Number.isFinite(resolvedContext) ? { contextWindow: resolvedContext } : {}) };
+      if (Number.isFinite(resolvedContext)) entry.context_length = resolvedContext;
       if (Number.isFinite(caps?.maxOutput)) entry.max_completion_tokens = caps.maxOutput;
       models.push(entry);
     }
@@ -709,11 +718,11 @@ export async function buildModelsList(kindFilter, options = {}) {
         object: "model",
         owned_by: alias,
       };
-      if (caps) entry.capabilities = caps;
-      if (Number.isFinite(caps?.contextWindow)) entry.context_length = caps.contextWindow;
-      if (Number.isFinite(live?.contextLength) && !Number.isFinite(entry.context_length)) {
-        entry.context_length = live.contextLength;
-      }
+      const resolvedContext = Number.isFinite(live?.contextLength) && live.contextLength > 0
+        ? live.contextLength
+        : caps?.contextWindow;
+      if (caps) entry.capabilities = { ...caps, ...(Number.isFinite(resolvedContext) ? { contextWindow: resolvedContext } : {}) };
+      if (Number.isFinite(resolvedContext)) entry.context_length = resolvedContext;
       if (Number.isFinite(caps?.maxOutput)) entry.max_completion_tokens = caps.maxOutput;
       models.push(entry);
     }

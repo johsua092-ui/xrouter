@@ -17,6 +17,23 @@ const originalFetch = globalThis.fetch;
 const proxyDispatchers = new Map();
 const directDispatchers = new Map();
 
+const TLS_CERT_ERROR_CODES = new Set([
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "HOSTNAME_MISMATCH",
+]);
+
+function isTlsCertError(error) {
+  const code = error?.cause?.code || error?.code || "";
+  if (TLS_CERT_ERROR_CODES.has(code)) return true;
+  const msg = `${error?.message || ""} ${error?.cause?.message || ""}`.toLowerCase();
+  return msg.includes("certificate") || msg.includes("self signed") || msg.includes("self-signed");
+}
+
 export function isStaleSocketError(error) {
   if (!error || error.name === "AbortError" || isTlsCertError(error)) return false;
   const code = error?.cause?.code || error?.code || "";

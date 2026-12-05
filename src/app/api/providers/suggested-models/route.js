@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { FILTERS, FALLBACK_SUGGESTIONS } from "./filters.js";
 import REGISTRY from "open-sse/providers/registry/index.js";
-import { getSyncedFreeCatalog, syncOneFreeCatalog, startFreeCatalogSync } from "@/shared/services/freeCatalogSync.js";
+import { getSyncedFreeCatalog, syncOneFreeCatalog, startFreeCatalogSync, filterByProbeCache } from "@/shared/services/freeCatalogSync.js";
 import { fetch as undiciFetch } from "undici";
 
 export const dynamic = "force-dynamic";
@@ -98,7 +98,11 @@ async function serveSuggestedModels(request) {
         ? NextResponse.json({ data: synced.data, stale: true, error: STALE_MESSAGE, syncedAt: synced.syncedAt })
         : NextResponse.json({ data: fallback, error: UPSTREAM_UNAVAILABLE_MESSAGE });
     }
-    if (entry) syncOneFreeCatalog(entry).catch(() => {});
+    if (entry) {
+      const verified = await filterByProbeCache(entry, data).catch(() => data);
+      syncOneFreeCatalog(entry).catch(() => {});
+      return NextResponse.json({ data: verified });
+    }
     return NextResponse.json({ data });
   } catch {
     return synced

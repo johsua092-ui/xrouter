@@ -245,6 +245,8 @@ export default function ProxyPoolsPage() {
   // Poll harvester & auto-scan daemon states
   useEffect(() => {
     let active = true;
+    let lastObservedAdded = null;
+    let lastObservedRunning = false;
     const checkDaemonStatuses = async () => {
       try {
         const [hRes, sRes] = await Promise.all([
@@ -260,6 +262,14 @@ export default function ProxyPoolsPage() {
               if (hData.targetCount) setHarvestTarget(hData.targetCount);
               if (hData.loopIntervalMinutes !== undefined) setHarvestLoopMinutes(hData.loopIntervalMinutes);
             }
+            const addedNow = Number(hData.lastAdded || 0);
+            const finishedNow = lastObservedRunning && !hData.running;
+            const addedIncreased = lastObservedAdded !== null && addedNow > lastObservedAdded;
+            if (addedIncreased || finishedNow) {
+              fetchProxyPools();
+            }
+            lastObservedAdded = addedNow;
+            lastObservedRunning = Boolean(hData.running);
           }
         }
         if (sRes.ok) {

@@ -80,6 +80,17 @@ export const FILTERS = {
       })
       .sort((a, b) => Number(b.isFree) - Number(a.isFree) || (b.contextLength || 0) - (a.contextLength || 0)),
 
+  "kilo-free": (models) =>
+    (Array.isArray(models) ? models : [])
+      .filter((m) => m?.isFree === true && m.id !== "scaledown/toolcall:free")
+      .map((m) => ({
+        id: m.id,
+        name: m.name || m.id,
+        contextLength: m.context_length,
+        isFree: true,
+      }))
+      .sort((a, b) => (b.contextLength || 0) - (a.contextLength || 0)),
+
   // Whole catalogue, not just the free tier: the provider panel shows every id
   // and separates the groups itself. `isFree` rides along so that grouping is
   // decided by the same rule the free-only consumers below rely on.

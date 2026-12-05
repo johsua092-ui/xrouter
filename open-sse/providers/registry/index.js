@@ -148,6 +148,7 @@ import p157 from "./venice.js";
 import p158 from "./aws-quick.js";
 import p159 from "./jetbrains.js";
 import p160 from "./gptme.js";
+import p161 from "./kilo-free.js";
 
 export default [
   p0,
@@ -300,4 +301,5 @@ export default [
   p158,
   p159,
   p160,
+  p161,
 ];

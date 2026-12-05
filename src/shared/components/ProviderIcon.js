@@ -69,7 +69,7 @@ export default function ProviderIcon({
       alt={alt}
       width={size}
       height={size}
-      className={`object-contain ${isCustomCompatible ? "" : /oai-cc|oai-r|openai|github/i.test(effectiveSrc) ? "dark:invert" : ""} ${className}`.trim()}
+      className={`object-contain ${isCustomCompatible ? "" : /oai-cc|oai-r|openai|github|kilo-free/i.test(effectiveSrc) ? "dark:invert" : ""} ${className}`.trim()}
       style={{
         filter: isCustomCompatible ? "var(--logo-filter, none)" : undefined,
       }}

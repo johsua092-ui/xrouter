@@ -191,6 +191,7 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
             connectionNoProxy: resolvedProxy.connectionNoProxy,
             connectionProxyPoolId: resolvedProxy.proxyPoolId || pickedId || null,
             vercelRelayUrl: resolvedProxy.vercelRelayUrl || "",
+            strictProxy: resolvedProxy.strictProxy === true || providerId === "kilo-free",
             },
             };
     }

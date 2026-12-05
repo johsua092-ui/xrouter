@@ -644,6 +644,11 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       return result.response;
     }
 
+    // Client aborted (499): stop immediately instead of cascading through every proxy/account
+    if (result.status === 499 || request?.signal?.aborted) {
+      return result.response;
+    }
+
     // Antigravity 409/429: refresh live quota to get exact resetAt before locking
     let quotaResetMs = null;
     let resetsAtMs = result.resetsAtMs;

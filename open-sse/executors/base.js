@@ -209,8 +209,15 @@ export class BaseExecutor {
         // Connect timeout is internal — convert to retryable network error, don't propagate AbortError
         if (error.name === "AbortError" && !isConnectTimeout) throw error;
 
+        // Do not retry the same dead/MITM proxy multiple times when strictProxy is enabled;
+        // fail fast so the outer account/proxy loop rotates immediately.
+        const skipSameProxyRetry =
+          proxyOptions?.strictProxy === true ||
+          error?.noSameProxyRetry === true ||
+          /Proxy connect\/headers timeout|CERTIFICATE_VERIFY_FAILED|ProxyConnect/i.test(error?.message || "");
+
         // Map network/fetch exceptions to 502 retry config
-        if (await tryRetry(urlIndex, HTTP_STATUS.BAD_GATEWAY, `network "${error.message}"`)) { urlIndex--; continue; }
+        if (!skipSameProxyRetry && await tryRetry(urlIndex, HTTP_STATUS.BAD_GATEWAY, `network "${error.message}"`)) { urlIndex--; continue; }
 
         if (urlIndex + 1 < fallbackCount) {
           log?.debug?.("RETRY", `Error on ${url}, trying fallback ${urlIndex + 1}`);

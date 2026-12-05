@@ -1,5 +1,18 @@
 # v0.1.5 (2026-12-05)
 
+### Feature — Provider: Kilo Free (`kilo-free` / `kf`) No-Auth Provider, `wreq-js` TLS Layer & Strict Proxy Rotation
+
+- **Dedicated No-Auth provider & catalog filtering** (`open-sse/providers/registry/kilo-free.js`, `open-sse/providers/registry/index.js`, `src/app/api/providers/suggested-models/filters.js`) — separated `kilo-free` (`kf`) from OAuth `kilocode` (`kc`) with 13 verified free chat models (`m?.isFree === true`, excluding auth-gated `pricing: "0"` and tool-only `scaledown/toolcall:free`) and `modelsFetcher` (`type: "kilo-free"`).
+- **`wreq-js` TLS impersonation & fail-fast proxy routing** (`open-sse/services/kiloTlsClient.js`, `open-sse/executors/kilo-free.js`, `open-sse/executors/index.js`, `src/sse/services/auth.js`, `open-sse/executors/base.js`) — added `KiloFreeExecutor` + `kiloTlsFetch()` (`chrome_133` BoringSSL TLS, 64-entry LRU `sessionCache`, 12s `PROXY_CONNECT_TIMEOUT_MS`, pull-based stream cleanup on `broken pipe`), enforced `strictProxy` for `kilo-free` `noauth-proxy` connections, skipped redundant same-proxy `502` retries in `BaseExecutor` (`skipSameProxyRetry`), and added bounded tracking (`MAX_TRACKED_POOLS = 500`) to quarantine and auto-prune MITM (`CERTIFICATE_VERIFY_FAILED`), repeated `403` (`>= 2`), and repeated `502` (`>= 3`) proxies.
+- **Bug fixes & branding** (`open-sse/utils/proxyFetch.js`, `src/sse/handlers/chat.js`, `public/providers/kilo-free.svg`, `src/shared/utils/providerIcon.js`, `src/shared/components/ProviderIcon.js`, `src/app/(dashboard)/dashboard/providers/[id]/page.js`) — defined `isTlsCertError()` in `proxyFetch.js` for `isStaleSocketError()`, stopped `499` client-abort cascade loops in `chat.js`, and added the `KiloLogo` SVG from `kilo.ai` with dark-mode inversion.
+- **Background live-probe validation & context window priority** (`src/shared/services/freeCatalogSync.js`, `src/app/api/providers/suggested-models/route.js`, `src/shared/constants/models.js`, `src/app/api/models/route.js`, `src/app/api/v1/models/route.js`) — sequentially probes uncached `noAuth` chat models (`freeCatalogProbe`, 12h `2xx` / 6h `400-404` TTL), and prioritizes registry/live `contextLength` (`256k`–`1048k`) over capability fallbacks.
+
+### Improvement — Proxy Pools: Harvester Sliding Pipeline, Auto-Scan Pruning & Naming
+
+- **Expanded feeds & sliding worker pool** (`src/app/api/proxy-pools/harvest/route.js`, `src/lib/network/proxyTest.js`) — expanded `HARVEST_FEEDS` to 20 HTTP sources (including Geonode JSON), prioritized the top 8 fresh feeds (`PRIORITY_FEED_COUNT = 8`), replaced batch-blocking chunks with a sliding `TCP_CONCURRENCY = 120` + `MAX_ACTIVE_PROBES = 60` pipeline, added atomic `reservedCount` and `socket.destroy()` cleanup, updated naming to `XRouter-Proxy-<ip>_<port>-[<REG>]`, and cancelled unconsumed `407`/error bodies in `testProxyUrl()`.
+- **Auto-scan dead pruning & live UI refresh** (`src/app/api/proxy-pools/auto-scan/route.js`, `src/app/(dashboard)/dashboard/proxy-pools/page.js`) — pruned unbound `isActive === false` / `testStatus === "dead"` entries immediately in `executeAutoScanCycle()`, and auto-refreshed `/dashboard/proxy-pools` when harvester `lastAdded` increments or finishes.
+- **Verified** — `npx next build` (Turbopack) + `node scripts/copy-standalone-assets.mjs` (exit 0), `GET /dashboard/proxy-pools` (`200`), `GET /dashboard/providers/kilo-free` (`200`), `GET /providers/kilo-free.svg` (`200`), `GET /v1/models` (`13` `kf/*`, `0` `kc/*`), and `POST /v1/chat/completions` (`kf/baidu/ernie-5.5-flash-preview:free` → `HTTP 200`).
+
 ### Bug Fix — Images: `[400] You uploaded an unsupported image` on JetBrains
 
 - **Symptom** — `jetbrains/gpt-6-luna` rejected any turn carrying a non-png/jpeg/gif/webp image: `[400]: You uploaded an unsupported image. Please make sure your image has of one the following formats: ['png', 'jpeg', 'gif', 'webp'].` A base64 payload declared as `application/octet-stream` failed differently: `[400]: Invalid MIME type. Only image types are supported.`
@@ -25,6 +38,12 @@
   - new `flushAssistant()`: the buffered assistant turn is only pushed when it carries at least one real tool_call; an empty `tool_calls` shell is dropped (or the key deleted when the turn still has content), so no phantom parent is emitted.
   - new `repairOrphanToolResults()`: walks the assembled messages, tracks the live tool_call ids per assistant turn, and flattens any unmatched `role:"tool"` entry into a `user` message (`Tool output (<call_id>): …`) instead of dropping the data — the conversation keeps working after compaction instead of 400-ing.
 - **Verified** — translator probe (`/tmp/probe_tool.mjs`, 4 shapes: nameless call, valid pair, orphan output, two-calls-one-output): `VIOLATIONS: none` in all, valid `assistant(1) → tool` ordering preserved. `next build` exit 0, `xrouter.service` active on `:20129`, live `POST /v1/responses` on `jetbrains/gpt-6-luna` → **HTTP 200** for both the orphan/nameless payload (answer `Merah`) and the normal tool round-trip (`200`, 1.25s).
+
+### Bug Fix — Share Monitor: Scope Usage History & Latency by `lastResetAt`
+
+- **Symptom** — after an API key's usage was reset (`lastResetAt`), `/share/[token]` continued aggregating historical `usageHistory` and `requestDetails` latency entries from before the reset.
+- **Root cause** — `collect()` in `src/app/share/[token]/page.js` queried `usageHistory` and `requestDetails` filtered only by `apiKey` without checking `keyRow.lastResetAt`.
+- **Fix** — `src/app/share/[token]/page.js`: parsed `keyRow.lastResetAt` into `resetAt` ISO timestamp and added `AND timestamp >= ?` to all `usageHistory` and `requestDetails` latency queries when `resetAt` is present.
 
 ### Bug Fix — Share Monitor: Block `/share/[token]` When API Key Is Disabled
 
