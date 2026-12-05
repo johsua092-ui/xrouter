@@ -40,6 +40,10 @@ function sniffMime(buf) {
   return null;
 }
 
+// Hard cap for re-encoding. The fetch path already caps at MAX_IMAGE_BYTES, but an
+// inline base64 screenshot can legitimately be larger; anything past this is dropped.
+const REENCODE_MAX_BYTES = 40 * 1024 * 1024;
+
 // Re-encode to a format in ALLOWED. PNG keeps transparency, JPEG keeps photos small.
 async function reencode(buf) {
   const { default: sharp } = await import("sharp");
@@ -53,68 +57,91 @@ async function reencode(buf) {
 }
 
 /**
- * Normalize one image reference ({ get, set }) in place.
- * @returns {Promise<boolean>} true when the payload was rewritten
+ * Normalize one image reference ({ get, set, omit }) in place.
+ * @returns {Promise<"kept"|"rewritten"|"omitted">}
  */
 async function normalizeRef(ref) {
   const url = ref.get();
-  if (typeof url !== "string" || !url) return false;
+  if (typeof url !== "string" || !url) return "kept";
 
   let buf = null;
   let declared = null;
   const parsed = parseDataUri(url);
   if (parsed) {
     declared = String(parsed.mimeType || "").toLowerCase();
-    try { buf = Buffer.from(parsed.base64, "base64"); } catch { return false; }
-    if (!buf.length || buf.length > MAX_IMAGE_BYTES) return false;
+    try { buf = Buffer.from(parsed.base64 || "", "base64"); } catch { ref.omit(); return "omitted"; }
+    if (!buf || !buf.length) { ref.omit(); return "omitted"; }
+    if (buf.length > REENCODE_MAX_BYTES) { ref.omit(); return "omitted"; }
+  } else if (url.startsWith("data:")) {
+    // Malformed data URI (empty payload / missing ,) — the upstream answers
+    // "Invalid base64 image_url", so drop it here instead.
+    ref.omit();
+    return "omitted";
   } else if (url.startsWith("http://") || url.startsWith("https://")) {
     // Pull it in (SSRF-guarded, size-capped) so the MIME can be verified instead
     // of trusting the upstream's own fetch/redirect.
     const fetched = await fetchImageAsBase64(url);
-    if (!fetched) return false;
+    if (!fetched) { ref.omit(); return "omitted"; }
     const p = parseDataUri(fetched.url);
-    if (!p) return false;
+    if (!p) { ref.omit(); return "omitted"; }
     declared = String(p.mimeType || "").toLowerCase();
-    buf = Buffer.from(p.base64, "base64");
+    buf = Buffer.from(p.base64 || "", "base64");
+    if (!buf.length) { ref.omit(); return "omitted"; }
   } else {
-    return false;
+    return "kept";
   }
 
-  const real = sniffMime(buf) || declared;
-  // Bytes already in an accepted format: only fix a lying/absent MIME header.
-  if (real && ALLOWED.has(real)) {
-    if (declared === real) return false;
-    ref.set(`data:${real};base64,${buf.toString("base64")}`);
-    return true;
+  // Trust the bytes, never the declared MIME. A payload labelled image/png can hold
+  // AVIF, HEIC or plain garbage; only magic bytes decide whether it is already ok.
+  const sniffed = sniffMime(buf);
+  if (sniffed && ALLOWED.has(sniffed)) {
+    if (declared === sniffed) return "kept";
+    ref.set(`data:${sniffed};base64,${buf.toString("base64")}`);
+    return "rewritten";
   }
 
   let out = null;
-  try { out = await reencode(buf); } catch { return false; }
-  if (!out) return false;
+  try { out = await reencode(buf); } catch { out = null; }
+  if (!out) {
+    // Undecodable / unsupported beyond sharp's reach: drop it rather than forward
+    // bytes the upstream will hard-reject (turning a whole turn into a 400).
+    ref.omit();
+    return "omitted";
+  }
   ref.set(`data:${out.mime};base64,${out.data.toString("base64")}`);
-  return true;
+  return "rewritten";
 }
 
-// Collect {get,set} accessors for every image in a source body.
+const OMIT_TEXT = "[image omitted: unsupported image data]";
+
+// Collect {get,set,omit} accessors for every image in a source body.
 function collectRefs(body, sourceFormat) {
   const refs = [];
+
+  const wrapOpenAIPart = (part, getter, setter) => ({
+    get: getter,
+    set: setter,
+    omit: () => {
+      part.type = "text";
+      part.text = OMIT_TEXT;
+      delete part.image_url;
+    },
+  });
 
   const pushOpenAI = (messages) => {
     for (const msg of messages || []) {
       if (!Array.isArray(msg?.content)) continue;
-      for (const part of msg.content) {
+      for (let i = 0; i < msg.content.length; i++) {
+        const part = msg.content[i];
         if (part?.type === "image_url") {
           const u = typeof part.image_url === "string" ? part.image_url : part.image_url?.url;
-          refs.push({
-            get: () => u,
-            set: (v) => {
-              if (typeof part.image_url === "string") part.image_url = v;
-              else part.image_url = { ...(part.image_url || {}), url: v };
-            },
-          });
+          refs.push(wrapOpenAIPart(part, () => u, (v) => {
+            if (typeof part.image_url === "string") part.image_url = v;
+            else part.image_url = { ...(part.image_url || {}), url: v };
+          }));
         } else if (part?.type === "image" && part?.image_url) {
           // legacy {type:"image", image_url:"..."} shape
-          refs.push({ get: () => part.image_url, set: (v) => { part.image_url = v; } });
+          refs.push(wrapOpenAIPart(part, () => part.image_url, (v) => { part.image_url = v; }));
         }
       }
     }
@@ -129,6 +156,12 @@ function collectRefs(body, sourceFormat) {
         refs.push({
           get: () => u,
           set: (v) => { part.image_url = typeof part.image_url === "string" || !part.image_url ? v : { ...part.image_url, url: v }; },
+          omit: () => {
+            part.type = "input_text";
+            part.text = OMIT_TEXT;
+            delete part.image_url;
+            delete part.file_id;
+          },
         });
       }
     }
@@ -148,6 +181,7 @@ function collectRefs(body, sourceFormat) {
               if (!p) return;
               block.source = { type: "base64", media_type: p.mimeType, data: p.base64 };
             },
+            omit: () => { block.type = "text"; block.text = OMIT_TEXT; delete block.source; },
           });
         } else if (src.type === "url" && src.url) {
           refs.push({
@@ -156,8 +190,29 @@ function collectRefs(body, sourceFormat) {
               const p = parseDataUri(v);
               block.source = p ? { type: "base64", media_type: p.mimeType, data: p.base64 } : { type: "url", url: v };
             },
+            omit: () => { block.type = "text"; block.text = OMIT_TEXT; delete block.source; },
           });
         }
+      }
+    }
+  };
+
+  const pushGemini = (contents) => {
+    for (const c of contents || []) {
+      for (const p of c.parts || []) {
+        const inline = p?.inlineData || p?.inline_data;
+        if (!inline?.data) continue;
+        refs.push({
+          get: () => `data:${inline.mimeType || inline.mime_type || "application/octet-stream"};base64,${inline.data}`,
+          set: (v) => {
+            const d = parseDataUri(v);
+            if (!d) return;
+            const mimeKey = p.inlineData ? "mimeType" : "mime_type";
+            inline[mimeKey] = d.mimeType;
+            inline.data = d.base64;
+          },
+          omit: () => { p.text = OMIT_TEXT; delete p.inlineData; delete p.inline_data; },
+        });
       }
     }
   };
@@ -172,22 +227,7 @@ function collectRefs(body, sourceFormat) {
     case FORMATS.GEMINI:
     case FORMATS.GEMINI_CLI:
     case FORMATS.VERTEX:
-      for (const c of body.contents || []) {
-        for (const p of c.parts || []) {
-          const inline = p?.inlineData || p?.inline_data;
-          if (!inline?.data) continue;
-          refs.push({
-            get: () => `data:${inline.mimeType || inline.mime_type || "application/octet-stream"};base64,${inline.data}`,
-            set: (v) => {
-              const d = parseDataUri(v);
-              if (!d) return;
-              const mimeKey = p.inlineData ? "mimeType" : "mime_type";
-              inline[mimeKey] = d.mimeType;
-              inline.data = d.base64;
-            },
-          });
-        }
-      }
+      pushGemini(body.contents);
       break;
     default:
       pushOpenAI(body.messages);
@@ -197,22 +237,54 @@ function collectRefs(body, sourceFormat) {
 }
 
 /**
+ * Diagnostic: summarize every image reference found in the body without mutating it.
+ * Used by the strict-provider log line so a rejected payload can be identified from
+ * the gateway journal alone.
+ */
+export function describeImages(body, sourceFormat) {
+  if (!body) return { found: 0, shapes: [] };
+  const refs = collectRefs(body, sourceFormat);
+  const shapes = [];
+  for (const ref of refs) {
+    const url = ref.get();
+    if (typeof url !== "string" || !url) { shapes.push({ kind: "empty" }); continue; }
+    const p = parseDataUri(url);
+    if (p) {
+      const buf = Buffer.from(p.base64 || "", "base64");
+      let real = null;
+      try { real = sniffMime(buf); } catch { real = null; }
+      shapes.push({ kind: "data", declared: p.mimeType, bytes: buf.length, real });
+    } else if (/^https?:\/\//i.test(url)) {
+      shapes.push({ kind: "url", host: url.slice(0, 60) });
+    } else {
+      shapes.push({ kind: "other", sample: url.slice(0, 40) });
+    }
+  }
+  return { found: refs.length, shapes };
+}
+
+/**
  * Rewrite unsupported image payloads into a format the provider accepts.
- * Fail-open: any per-image error leaves that image untouched.
+ * Undecodable images are replaced with a text note instead of being forwarded,
+ * so one bad screenshot can't turn the whole turn into an upstream 400.
  *
  * @param {object} body - request body in source format (mutated in place)
  * @param {string} sourceFormat
  * @param {string} targetFormat
  * @param {string} provider
- * @returns {Promise<number>} number of images rewritten
+ * @returns {Promise<{found:number, rewritten:number, omitted:number}>}
  */
 export async function normalizeImageFormats(body, sourceFormat, targetFormat, provider) {
-  if (!body || !STRICT_IMAGE_PROVIDERS.has(provider)) return 0;
-  let changed = 0;
-  for (const ref of collectRefs(body, sourceFormat)) {
+  const stats = { found: 0, rewritten: 0, omitted: 0 };
+  if (!body || !STRICT_IMAGE_PROVIDERS.has(provider)) return stats;
+  const refs = collectRefs(body, sourceFormat);
+  stats.found = refs.length;
+  for (const ref of refs) {
     try {
-      if (await normalizeRef(ref)) changed++;
+      const r = await normalizeRef(ref);
+      if (r === "rewritten") stats.rewritten++;
+      else if (r === "omitted") stats.omitted++;
     } catch { /* fail-open per image */ }
   }
-  return changed;
+  return stats;
 }

@@ -44,7 +44,7 @@ import { compressWithPxpipe } from "../rtk/pxpipe.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { stripUnsupportedModalities } from "../translator/concerns/modality.js";
 import { prefetchRemoteImages } from "../translator/concerns/prefetch.js";
-import { normalizeImageFormats } from "../translator/concerns/imageFormat.js";
+import { normalizeImageFormats, describeImages } from "../translator/concerns/imageFormat.js";
 import { defaultClaudeToolType, shouldDefaultClaudeToolType } from "../translator/concerns/toolCall.js";
 import { repair as repairToolPayload, degrade as degradeToolPayload, isToolCallRejection, TOOL_FALLBACK_MAX_LEVEL } from "../translator/concerns/toolCallFallback.js";
 import { rescueRequest } from "../translator/concerns/toolCallRescue.js";
@@ -302,8 +302,12 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     } catch (e) { log?.warn?.("MODALITY", `image prefetch failed: ${e.message}`); }
     // Re-encode images outside the provider's allowlist (JetBrains: png/jpeg/gif/webp only).
     try {
-      const converted = await normalizeImageFormats(body, sourceFormat, targetFormat, provider);
-      if (converted > 0) log?.debug?.("MODALITY", `normalized ${converted} image(s) to ${provider} allowlist`);
+      const diag = describeImages(body, sourceFormat);
+      if (diag.found > 0) log?.debug?.("MODALITY", `strict image check ${provider}: ${JSON.stringify(diag).slice(0, 400)}`);
+      const st = await normalizeImageFormats(body, sourceFormat, targetFormat, provider);
+      if (st.rewritten > 0 || st.omitted > 0) {
+        log?.debug?.("MODALITY", `normalized ${st.rewritten} image(s), omitted ${st.omitted} undecodable of ${st.found} for ${provider}`);
+      }
     } catch (e) { log?.warn?.("MODALITY", `image format normalize failed: ${e.message}`); }
   }
 
