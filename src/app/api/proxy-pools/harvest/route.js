@@ -23,11 +23,19 @@ const HARVEST_FEEDS = [
   "https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/http.txt",
   "https://raw.githubusercontent.com/officialputuid/KangProxy/KangProxy/http.txt",
   "https://raw.githubusercontent.com/roosterkid/openproxylist/main/HTTPS_RAW.txt",
+  "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/http/data.txt",
+  "https://raw.githubusercontent.com/Skillter/ProxyGather/master/proxies/working-proxies-http.txt",
+  "https://raw.githubusercontent.com/komutan234/Proxy-List-Free/main/proxies/http.txt",
+  "https://www.proxy-list.download/api/v1/get?type=http",
+  { url: "https://proxylist.geonode.com/api/proxy-list?limit=300&page=1&sort_by=lastChecked&sort_type=desc&protocols=http%2Chttps", json: true },
 ];
 
-const CONCURRENCY_LIMIT = 50;
-const PROBE_TIMEOUT_MS = 2500;
-const TCP_PRECHECK_TIMEOUT_MS = 800;
+const TCP_CONCURRENCY = 120;
+const MAX_ACTIVE_PROBES = 60;
+const PROBE_TIMEOUT_MS = 3500;
+const TCP_PRECHECK_TIMEOUT_MS = 1000;
+
+const PRIORITY_FEED_COUNT = 8; // Top 8 feeds are curated/fresh-checked high-yield sources
 
 /**
  * Super-fast TCP handshake pre-check: filters out dead/offline IPs in <1s
@@ -71,6 +79,7 @@ function tcpPrecheck(hostPort, timeoutMs = TCP_PRECHECK_TIMEOUT_MS) {
     try {
       socket.connect(port, host);
     } catch {
+      socket.destroy();
       resolve(false);
     }
   });
@@ -93,19 +102,42 @@ if (!global._proxyHarvesterState) {
 
 const state = global._proxyHarvesterState;
 
-async function fetchCandidates(target = 50) {
-  const candidates = new Set();
-  const candidateLimit = Math.max(500, target * 15);
+function shuffleInPlace(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
-  // Fetch all feeds in parallel with strict 4s timeout for maximum speed
+async function fetchCandidates(target = 50) {
+  const prioritySet = new Set();
+  const secondarySet = new Set();
+  const candidateLimit = Math.max(2500, target * 50);
+
+  // Fetch all feeds in parallel with strict 5s timeout, keeping curated/fresh feeds prioritized
   await Promise.allSettled(
-    HARVEST_FEEDS.map(async (url) => {
+    HARVEST_FEEDS.map(async (entry, idx) => {
+      const feedUrl = typeof entry === "string" ? entry : entry.url;
+      const isJson = typeof entry === "object" && Boolean(entry.json);
+      const targetSet = idx < PRIORITY_FEED_COUNT ? prioritySet : secondarySet;
       try {
-        const res = await fetch(url, {
+        const res = await fetch(feedUrl, {
           headers: { "User-Agent": "Mozilla/5.0" },
-          signal: AbortSignal.timeout(4000),
+          signal: AbortSignal.timeout(5000),
         });
         if (!res.ok) return;
+        if (isJson) {
+          const json = await res.json();
+          for (const row of json?.data || []) {
+            if (!row?.ip || !row?.port) continue;
+            const hp = `${row.ip}:${row.port}`.trim();
+            if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{2,5}$/.test(hp)) {
+              targetSet.add(hp);
+            }
+          }
+          return;
+        }
         const text = await res.text();
         const lines = text.split("\n");
         for (const line of lines) {
@@ -114,23 +146,56 @@ async function fetchCandidates(target = 50) {
           // Strip protocol prefixes if present (e.g. http:// or socks5://)
           clean = clean.replace(/^(?:https?|socks[45]):\/\//i, "").trim();
           if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{2,5}$/.test(clean)) {
-            candidates.add(clean);
+            targetSet.add(clean);
           }
         }
       } catch {}
     })
   );
 
-  return Array.from(candidates).slice(0, candidateLimit);
+  const priorityList = shuffleInPlace(Array.from(prioritySet));
+  const secondaryList = shuffleInPlace(
+    Array.from(secondarySet).filter((hp) => !prioritySet.has(hp))
+  );
+  return priorityList.concat(secondaryList).slice(0, candidateLimit);
 }
 
+function createSemaphore(max) {
+  let active = 0;
+  const waiters = [];
+  return {
+    async acquire() {
+      if (active < max) {
+        active += 1;
+        return;
+      }
+      await new Promise((resolve) => waiters.push(resolve));
+      active += 1;
+    },
+    release() {
+      active = Math.max(0, active - 1);
+      const next = waiters.shift();
+      if (next) next();
+    },
+  };
+}
+
+/**
+ * Sliding worker pool: each worker immediately pulls the next item upon completion
+ * with zero head-of-line batch blocking.
+ */
 async function runWithConcurrency(items, limit, fn, shouldStop) {
-  for (let i = 0; i < items.length; i += limit) {
-    if (shouldStop && shouldStop()) break;
-    const chunk = items.slice(i, i + limit);
-    await Promise.all(chunk.map((item) => fn(item)));
-    if (shouldStop && shouldStop()) break;
-  }
+  let nextIndex = 0;
+  const workerCount = Math.min(limit, items.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextIndex < items.length) {
+      if (shouldStop && shouldStop()) break;
+      const idx = nextIndex;
+      nextIndex += 1;
+      await fn(items[idx]);
+    }
+  });
+  await Promise.all(workers);
 }
 
 async function executeHarvestCycle(target = 5) {
@@ -155,17 +220,18 @@ async function executeHarvestCycle(target = 5) {
     state.lastMessage = `Scanning ${unadded.length} candidate proxies (found ${candidates.length} total)...`;
 
     let addedCount = 0;
+    let reservedCount = 0;
     let scannedCount = 0;
-    const liveProxies = [];
+    const probeSem = createSemaphore(MAX_ACTIVE_PROBES);
 
     await runWithConcurrency(
       unadded,
-      CONCURRENCY_LIMIT,
+      TCP_CONCURRENCY,
       async (hostPort) => {
         if (!state.running && state.loopIntervalMinutes === 0) return;
-        if (addedCount >= target) return;
+        if (reservedCount >= target) return;
 
-        // Stage 1: Ultra-fast TCP socket ping (<1s). Skip dead IPs immediately!
+        // Stage 1: Ultra-fast TCP socket ping (<=1s). Skip dead IPs immediately!
         const tcpAlive = await tcpPrecheck(hostPort);
         if (!tcpAlive) {
           scannedCount += 1;
@@ -175,51 +241,64 @@ async function executeHarvestCycle(target = 5) {
           return;
         }
 
-        // Stage 2: Full HTTP(S) proxy verification through Cloudflare trace
+        if (reservedCount >= target || (!state.running && state.loopIntervalMinutes === 0)) {
+          return;
+        }
+
+        // Stage 2: Full HTTP(S) proxy verification through Cloudflare trace (bounded by probe semaphore)
         const proxyUrl = `http://${hostPort}`;
+        await probeSem.acquire();
         try {
+          if (reservedCount >= target || (!state.running && state.loopIntervalMinutes === 0)) {
+            return;
+          }
           const result = await testProxyUrl({
             proxyUrl,
             testUrl: "https://1.1.1.1/cdn-cgi/trace",
             timeoutMs: PROBE_TIMEOUT_MS,
           });
 
-          if (result?.ok && addedCount < target) {
+          if (result?.ok && reservedCount < target) {
             const egressIp = result.egressIp ? String(result.egressIp).toLowerCase().trim() : null;
             if (egressIp && existingEgressIps.has(egressIp)) {
               // Egress IP collision: drop duplicate so quota buckets are distinct
               return;
             }
             if (egressIp) existingEgressIps.add(egressIp);
+            reservedCount += 1;
 
-            const locSuffix = result.loc ? `-[${result.loc}]` : "";
-            const name = `FreeProxy-${hostPort.replace(":", "_")}${locSuffix}`;
-            await createProxyPool({
-              name,
-              proxyUrl,
-              type: "http",
-              isActive: true,
-              strictProxy: false,
-              noProxy: "",
-              egressIp: egressIp || null,
-              loc: result.loc || null,
-              testStatus: "working",
-              lastTestedAt: new Date().toISOString(),
-            });
-            addedCount += 1;
-            liveProxies.push({ hostPort, latencyMs: result.elapsedMs, egressIp });
+            const regionSuffix = result.loc ? `-[${String(result.loc).trim()}]` : "";
+            const name = `XRouter-Proxy-${hostPort.replace(":", "_")}${regionSuffix}`;
+            try {
+              await createProxyPool({
+                name,
+                proxyUrl,
+                type: "http",
+                isActive: true,
+                strictProxy: false,
+                noProxy: "",
+                egressIp: egressIp || null,
+                loc: result.loc || null,
+                testStatus: "working",
+                lastTestedAt: new Date().toISOString(),
+              });
+              addedCount += 1;
+            } catch {
+              reservedCount = Math.max(addedCount, reservedCount - 1);
+            }
           }
         } catch {
           // Drop dead proxy silently
         } finally {
+          probeSem.release();
           scannedCount += 1;
-          if (scannedCount % 25 === 0 || addedCount > 0) {
+          if (scannedCount % 25 === 0 || addedCount > state.lastAdded) {
             state.lastAdded = addedCount;
             state.lastMessage = `Scanning: ${scannedCount}/${unadded.length} tested (${addedCount}/${target} live proxies imported)...`;
           }
         }
       },
-      () => addedCount >= target || (!state.running && state.loopIntervalMinutes === 0)
+      () => reservedCount >= target || (!state.running && state.loopIntervalMinutes === 0)
     );
 
     state.lastAdded = addedCount;

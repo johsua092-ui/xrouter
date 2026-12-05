@@ -88,6 +88,7 @@ export async function testProxyUrl({ proxyUrl, testUrl, timeoutMs } = {}) {
       });
 
       if (res.status === 407) {
+        await res.body?.cancel?.().catch(() => {});
         return {
           ok: false,
           status: 407,
@@ -115,6 +116,8 @@ export async function testProxyUrl({ proxyUrl, testUrl, timeoutMs } = {}) {
         } catch {
           // ignore body read errors
         }
+      } else {
+        await res.body?.cancel?.().catch(() => {});
       }
 
       return {

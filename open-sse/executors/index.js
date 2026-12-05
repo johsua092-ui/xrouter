@@ -36,6 +36,7 @@ import { VeniceExecutor } from "./venice.js";
 import { AwsQuickExecutor } from "./aws-quick.js";
 import { JetBrainsExecutor } from "./jetbrains.js";
 import { GptMeExecutor } from "./gptme.js";
+import { KiloFreeExecutor } from "./kilo-free.js";
 
 const executors = {
   antigravity: new AntigravityExecutor(),
@@ -101,6 +102,8 @@ const executors = {
   junie: new JetBrainsExecutor(),
   gptme: new GptMeExecutor(),
   gm: new GptMeExecutor(),
+  "kilo-free": new KiloFreeExecutor(),
+  kf: new KiloFreeExecutor(),
 };
 
 const defaultCache = new Map();
