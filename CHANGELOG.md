@@ -1,4 +1,11 @@
-# v0.1.5 (2026-12-03)
+# v0.1.5 (2026-12-05)
+
+### Bug Fix — Images: `[400] You uploaded an unsupported image` on JetBrains
+
+- **Symptom** — `jetbrains/gpt-6-luna` rejected any turn carrying a non-png/jpeg/gif/webp image: `[400]: You uploaded an unsupported image. Please make sure your image has of one the following formats: ['png', 'jpeg', 'gif', 'webp'].` A base64 payload declared as `application/octet-stream` failed differently: `[400]: Invalid MIME type. Only image types are supported.`
+- **Root cause** — nothing normalized image encodings before dispatch. Clients happily send AVIF/TIFF/BMP/HEIC, or base64 with a wrong/absent MIME header (`application/octet-stream`, `image/svg+xml` on PNG bytes). The JetBrains executor is a plain OpenAI-compatible pass-through, so those bytes reached an upstream with a hard four-type allowlist.
+- **Fix** — new `open-sse/translator/concerns/imageFormat.js`: `normalizeImageFormats(body, sourceFormat, targetFormat, provider)` re-encodes every image outside the allowlist into PNG (when the source has alpha) or JPEG q88 via `sharp`, and corrects a lying MIME header when the magic bytes already match an accepted type. Remote URLs are pulled in through the existing SSRF-guarded `fetchImageAsBase64` so the real MIME is verified instead of trusting the upstream's own fetch. Handles OpenAI (`image_url`), Responses (`input_image`), Claude (`base64`/`url` sources) and Gemini (`inlineData`) shapes. Gated to `STRICT_IMAGE_PROVIDERS = { jetbrains }`, per-image fail-open, wired into `open-sse/handlers/chatCore.js` right after the remote-image prefetch.
+- **Verified** — unit probe on 6 encodings: `avif`/`tiff` → JPEG, `png-as-octet-stream`/`png-as-svg` → PNG, already-valid `png`/`webp` untouched, non-strict provider untouched, Claude-shape AVIF → JPEG. `next build` exit 0, `xrouter.service` restarted. Live on `jetbrains/gpt-6-luna` via `POST /v1/chat/completions`: png, jpeg, webp, **avif**, **tiff**, **octet-stream(PNG bytes)** → all **HTTP 200** (previously avif/tiff/octet 400). Claude-format `POST /v1/messages` with an AVIF block → **HTTP 200**.
 
 ### Bug Fix — Translator: `[400] Invalid MIME type. Only image types are supported.`
 
