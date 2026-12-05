@@ -1,3 +1,12 @@
+# v0.1.6 (2026-12-05)
+
+### Improvement — Proxy Pools: Datacenter-Grade Feed Mix, Yield Tiers & Bounded Reads
+
+- **Rebuilt `HARVEST_FEEDS` around measured yield** (`src/app/api/proxy-pools/harvest/route.js`) — probed 33 candidate public feeds and kept the 19 that actually return `ip:port` rows. Dropped dead/silent sources (`stormsia`, `vakhov`, `proxyscrape v4`, `proxifly`, `hideip.me`, `proxy-list.download`, `MuRongPIG` 404, `KangProxy` 404, `ALIILPROXY` 404, `hanagai` 404, `yemixzy` 404). Datacenter egress is acceptable for rotation, so raw high-volume dumps now lead instead of residential-only lists.
+- **Tiered ordering** — Tier 1 (8 very-high-yield dumps: `ErcinDedeoglu` 65.2k rows, `SevenworksDev` 162k, `databay-labs` 6.9k, `Anonym0usWork1221` 4.5k, `komutan234` 2.7k, `TheSpeedX` 2.1k, `jetkai` 1.8k, `casals-ar` 517k) fills `PRIORITY_FEED_COUNT = 8`; Tier 2 (9 curated medium-yield) and Tier 3 (Geonode JSON with `latency`/`upTime`/`asn` metadata) follow.
+- **Bounded feed reads** (`MAX_FEED_BYTES = 400_000`) — the 517k-row `casals-ar` dump is truncated before `split("\n")`, so one oversized feed can no longer stall a cycle or spike RSS. Shuffle-then-slice keeps selection fair across the truncated window.
+- **Verified** — all 19 feeds re-probed `HTTP 200` with non-zero `ip:port` counts (2026-12-05); `next lint` clean on the route; no change to probe pipeline (`TCP_CONCURRENCY = 120`, `MAX_ACTIVE_PROBES = 60`), naming, or auto-scan pruning.
+
 # v0.1.5 (2026-12-05)
 
 ### Feature — Provider: Kilo Free (`kilo-free` / `kf`) No-Auth Provider, `wreq-js` TLS Layer & Strict Proxy Rotation

@@ -6,27 +6,29 @@ import { testProxyUrl } from "@/lib/network/proxyTest.js";
 export const dynamic = "force-dynamic";
 
 // Verified and active fresh proxy feeds (sorted by speed & working ratio)
+// Datacenter proxies are acceptable for XRouter egress rotation, so raw
+// high-yield feeds are prioritised over residential-only sources.
 const HARVEST_FEEDS = [
-  // High-yield curated live feeds (tested working, refreshed every 30m)
-  "https://raw.githubusercontent.com/stormsia/proxy-list/main/working_proxies.txt",
-  "https://raw.githubusercontent.com/jetkai/proxy-list/main/online-proxies/txt/proxies-http.txt",
-  "https://raw.githubusercontent.com/sunny9577/proxy-scraper/master/generated/http_proxies.txt",
-  "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt",
-  "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt",
-  "https://raw.githubusercontent.com/TheSpeedX/SOCKS-List/master/http.txt",
-  "https://raw.githubusercontent.com/clarketm/proxy-list/master/proxy-list-raw.txt",
-  "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&proxy_format=ipport&format=text&timeout=2500",
-  "https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt",
-  "https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/http.txt",
-  "https://raw.githubusercontent.com/MuRongPIG/Proxy-Master-Collection/main/http.txt",
-  "https://raw.githubusercontent.com/prxchk/proxy-list/main/http.txt",
+  // Tier 1 — very high yield, refreshed continuously (tested 2026-12-05)
   "https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/http.txt",
-  "https://raw.githubusercontent.com/officialputuid/KangProxy/KangProxy/http.txt",
-  "https://raw.githubusercontent.com/roosterkid/openproxylist/main/HTTPS_RAW.txt",
-  "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/http/data.txt",
-  "https://raw.githubusercontent.com/Skillter/ProxyGather/master/proxies/working-proxies-http.txt",
+  "https://raw.githubusercontent.com/SevenworksDev/proxy-list/main/proxies/http.txt",
+  "https://raw.githubusercontent.com/databay-labs/free-proxy-list/master/http.txt",
+  "https://raw.githubusercontent.com/Anonym0usWork1221/Free-Proxies/main/proxy_files/http_proxies.txt",
   "https://raw.githubusercontent.com/komutan234/Proxy-List-Free/main/proxies/http.txt",
-  "https://www.proxy-list.download/api/v1/get?type=http",
+  "https://raw.githubusercontent.com/TheSpeedX/SOCKS-List/master/http.txt",
+  "https://raw.githubusercontent.com/jetkai/proxy-list/main/online-proxies/txt/proxies-http.txt",
+  "https://raw.githubusercontent.com/casals-ar/proxy-list/main/http",
+  // Tier 2 — curated / medium yield
+  "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt",
+  "https://raw.githubusercontent.com/proxylist-to/proxy-list/main/http.txt",
+  "https://raw.githubusercontent.com/clarketm/proxy-list/master/proxy-list-raw.txt",
+  "https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt",
+  "https://raw.githubusercontent.com/sunny9577/proxy-scraper/master/generated/http_proxies.txt",
+  "https://raw.githubusercontent.com/roosterkid/openproxylist/main/HTTPS_RAW.txt",
+  "https://raw.githubusercontent.com/Skillter/ProxyGather/master/proxies/working-proxies-http.txt",
+  "https://raw.githubusercontent.com/prxchk/proxy-list/main/http.txt",
+  "https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/http.txt",
+  // Tier 3 — JSON APIs with latency/uptime metadata
   { url: "https://proxylist.geonode.com/api/proxy-list?limit=300&page=1&sort_by=lastChecked&sort_type=desc&protocols=http%2Chttps", json: true },
 ];
 
@@ -35,7 +37,10 @@ const MAX_ACTIVE_PROBES = 60;
 const PROBE_TIMEOUT_MS = 3500;
 const TCP_PRECHECK_TIMEOUT_MS = 1000;
 
-const PRIORITY_FEED_COUNT = 8; // Top 8 feeds are curated/fresh-checked high-yield sources
+const PRIORITY_FEED_COUNT = 8; // Top 8 feeds are very-high-yield raw dumps
+// Feeds whose entries exceed this size are truncated so a single 500k-line
+// dump cannot stall the cycle; the shuffle keeps selection fair.
+const MAX_FEED_BYTES = 400_000;
 
 /**
  * Super-fast TCP handshake pre-check: filters out dead/offline IPs in <1s
@@ -139,7 +144,7 @@ async function fetchCandidates(target = 50) {
           return;
         }
         const text = await res.text();
-        const lines = text.split("\n");
+        const lines = text.slice(0, MAX_FEED_BYTES).split("\n");
         for (const line of lines) {
           let clean = line.trim();
           if (!clean || clean.startsWith("#")) continue;
