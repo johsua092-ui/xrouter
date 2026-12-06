@@ -6,17 +6,8 @@ import Modal, { ConfirmModal } from "@/shared/components/Modal";
 import LanguageSwitcher from "@/shared/components/LanguageSwitcher";
 import { cn } from "@/shared/utils/cn";
 import { APP_CONFIG } from "@/shared/constants/config";
-import { LOCALE_COOKIE, normalizeLocale } from "@/i18n/config";
+import { getPreferredLocale } from "@/i18n/preference";
 import { LOCALE_FLAGS } from "@/shared/constants/locales";
-
-function getLocaleFromCookie() {
-  if (typeof document === "undefined") return "en";
-  const cookie = document.cookie
-    .split(";")
-    .find((c) => c.trim().startsWith(`${LOCALE_COOKIE}=`));
-  const value = cookie ? decodeURIComponent(cookie.split("=")[1]) : "en";
-  return normalizeLocale(value);
-}
 
 function formatCountdown(ms) {
   const total = Math.floor(Math.max(0, Number.isFinite(ms) ? ms : 0) / 1000);
@@ -72,7 +63,10 @@ function BackupCountdown({ target, onExpire, showDate = false }) {
 const IMPORT_JOB_ENDPOINT = "/api/settings/database/jobs";
 
 export default function ProfilePage() {
-  const [locale, setLocale] = useState(() => getLocaleFromCookie());
+  const [locale, setLocale] = useState("en");
+  useEffect(() => {
+    setLocale(getPreferredLocale());
+  }, []);
   const [langOpen, setLangOpen] = useState(false);
   const [shutdownOpen, setShutdownOpen] = useState(false);
   const [isShuttingDown, setIsShuttingDown] = useState(false);

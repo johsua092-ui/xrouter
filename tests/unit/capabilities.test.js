@@ -249,4 +249,10 @@ describe("getCapabilitiesForModel — codebuddy-cn provider overrides", () => {
     expect(caps.vision).toBe(true);
     expect(caps.thinkingFormat).toBe("deepseek");
   });
+  it("caps unlisted commandcode models at the gateway 200000 maxOutput limit", () => {
+    expect(getCapabilitiesForModel("commandcode", "deepseek/deepseek-v4.1-flash")).toMatchObject({
+      contextWindow: 1000000,
+      maxOutput: 200000,
+    });
+  });
 });

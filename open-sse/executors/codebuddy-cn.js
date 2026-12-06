@@ -1,5 +1,6 @@
 import { DefaultExecutor } from "./default.js";
 import { refreshCodebuddyToken, refreshCodebuddyIntlToken } from "../services/tokenRefresh.js";
+import { normalizeCodeBuddyStream } from "../utils/codebuddyStream.js";
 
 const CODEBUDDY_SYSTEM_PROMPT = "You are CodeBuddy Code.";
 
@@ -73,6 +74,21 @@ export class CodeBuddyExecutor extends DefaultExecutor {
     });
 
     return headers;
+  }
+
+  async execute(args) {
+    const result = await super.execute(args);
+    const response = result?.response;
+    if (!response?.ok || !response.body || !response.headers.get("content-type")?.includes("text/event-stream")) return result;
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    headers.delete("content-encoding");
+    return {
+      ...result,
+      response: new Response(normalizeCodeBuddyStream(response.body), {
+        status: response.status, statusText: response.statusText, headers,
+      }),
+    };
   }
 
   transformRequest(model, body, stream, credentials) {

@@ -17,6 +17,7 @@ const {
 } = await import("../../open-sse/executors/antigravity.js");
 const { ANTIGRAVITY_PROMPT_REWRITES } = await import("../../open-sse/config/appConstants.js");
 const { parseUpstreamError } = await import("../../open-sse/utils/error.js");
+const { resetAntigravity429GuardForTests } = await import("../../open-sse/services/antigravity429Guard.js");
 
 const BARE = JSON.stringify({
   error: { code: 429, message: "Resource has been exhausted (e.g. check quota).", status: "RESOURCE_EXHAUSTED" },
@@ -66,7 +67,10 @@ const bypassResponse = (status, body) => {
   return res;
 };
 
-beforeEach(() => fetchMock.mockReset());
+beforeEach(() => {
+  fetchMock.mockReset();
+  resetAntigravity429GuardForTests();
+});
 
 describe("isAntigravityPromptRejection", () => {
   it("matches the bare RESOURCE_EXHAUSTED body", () => {
