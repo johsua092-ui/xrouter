@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getProxyPools, deleteProxyPools, getProviderConnections, updateProxyPool } from "@/models";
 import { testProxyUrl } from "@/lib/network/proxyTest.js";
+import { resolveHarvesterRuntimeConfig, yieldEventLoop } from "@/lib/network/harvesterUtils.js";
 
 export const dynamic = "force-dynamic";
 
@@ -41,11 +42,11 @@ export async function executeAutoScanCycle() {
     let deadCount = 0;
     const deadIds = [];
 
-    // Test unbound proxies in parallel batches of 15
-    const BATCH_SIZE = 15;
-    for (let i = 0; i < pools.length; i += BATCH_SIZE) {
+    // Test unbound proxies in CPU-adaptive parallel batches
+    const { autoScanBatchSize, batchYieldMs } = resolveHarvesterRuntimeConfig();
+    for (let i = 0; i < pools.length; i += autoScanBatchSize) {
       if (!scannerState.running) break;
-      const chunk = pools.slice(i, i + BATCH_SIZE);
+      const chunk = pools.slice(i, i + autoScanBatchSize);
       await Promise.all(
         chunk.map(async (pool) => {
           // If bound to an active provider connection, don't auto-delete blindly
@@ -87,6 +88,9 @@ export async function executeAutoScanCycle() {
           }
         })
       );
+      if (batchYieldMs > 0 && i + autoScanBatchSize < pools.length) {
+        await yieldEventLoop(batchYieldMs);
+      }
     }
 
     if (deadIds.length > 0) {

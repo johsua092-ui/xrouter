@@ -2,6 +2,7 @@ const http = require("http");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
+const v8 = require("v8");
 const { pathToFileURL } = require("url");
 
 // Expose native CommonJS require globally so standalone Next.js webpack bundles can load native binary modules (wreq-js)
@@ -23,13 +24,32 @@ globalThis.__origHttpCreateServer = origCreate;
 const PEER_TOKEN = crypto.randomBytes(24).toString("hex");
 process.env.NINEROUTER_PEER_TOKEN = PEER_TOKEN;
 
-// Aggressive memory optimizer for low-spec environments (1GB RAM VPS / 512MB containers)
+// Dynamic memory optimizer aligned with --max-old-space-size / V8 heap_size_limit (~184MB under 256MB cap)
+function resolveGcThresholdBytes() {
+  const fallback = 300 * 1024 * 1024;
+  try {
+    const rawArgs = `${process.execArgv.join(" ")} ${process.env.NODE_OPTIONS || ""}`;
+    const match = rawArgs.match(/--max-old-space-size(?:=|\s+)(\d+)/);
+    if (match) {
+      const maxOldMb = Number.parseInt(match[1], 10);
+      if (Number.isFinite(maxOldMb) && maxOldMb > 0) {
+        return Math.min(fallback, Math.floor(maxOldMb * 1024 * 1024 * 0.72));
+      }
+    }
+    const limit = v8.getHeapStatistics()?.heap_size_limit;
+    if (Number.isFinite(limit) && limit > 0) {
+      return Math.min(fallback, Math.floor(limit * 0.72));
+    }
+  } catch {}
+  return fallback;
+}
+
 if (typeof globalThis.gc === "function") {
+  const gcThresholdBytes = resolveGcThresholdBytes();
   setInterval(() => {
     try {
       const mem = process.memoryUsage();
-      // If heap exceeds 300MB, trigger V8 manual garbage collection to return pages to the OS
-      if (mem.heapUsed > 300 * 1024 * 1024) {
+      if (mem.heapUsed > gcThresholdBytes) {
         globalThis.gc();
       }
     } catch {}

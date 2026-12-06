@@ -37,4 +37,21 @@ describe("Antigravity strips the Claude Code billing header from system prompts"
     const text = systemTextSentToAntigravity("You are a helpful assistant.");
     expect(text).toContain("You are a helpful assistant.");
   });
+
+  it("strips ZCode and Codex base fingerprints and drops emptied system parts", () => {
+    const body = openaiToAntigravityRequest("gemini-3.8-flash-tiered", {
+      messages: [
+        { role: "system", content: "You are a Claude agent, built on Anthropic's Claude Agent SDK." },
+        { role: "system", content: "You are ZCode.\nYou are Codex, a coding agent based on GPT-5.\nKeep this instruction." },
+        { role: "user", content: "hi" },
+      ],
+    }, true);
+    const finalBody = new AntigravityExecutor().transformRequest("gemini-3.8-flash-tiered", body, true, {});
+    const parts = finalBody.request.systemInstruction.parts;
+    expect(parts.every((p) => typeof p.text !== "string" || p.text.trim().length > 0)).toBe(true);
+    const joined = parts.map((p) => p.text).join("\n");
+    expect(joined).not.toContain("You are ZCode");
+    expect(joined).not.toContain("You are Codex");
+    expect(joined).toContain("Keep this instruction.");
+  });
 });

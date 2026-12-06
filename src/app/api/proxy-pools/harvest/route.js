@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import net from "node:net";
 import { createProxyPool, getProxyPools } from "@/models";
 import { testProxyUrl } from "@/lib/network/proxyTest.js";
+import {
+  computeHarvestCandidateLimit,
+  readBoundedText,
+  resolveHarvesterRuntimeConfig,
+  yieldEventLoop,
+} from "@/lib/network/harvesterUtils.js";
 
 export const dynamic = "force-dynamic";
 
@@ -32,15 +38,14 @@ const HARVEST_FEEDS = [
   { url: "https://proxylist.geonode.com/api/proxy-list?limit=300&page=1&sort_by=lastChecked&sort_type=desc&protocols=http%2Chttps", json: true },
 ];
 
-const TCP_CONCURRENCY = 120;
-const MAX_ACTIVE_PROBES = 60;
 const PROBE_TIMEOUT_MS = 3500;
 const TCP_PRECHECK_TIMEOUT_MS = 1000;
 
-const PRIORITY_FEED_COUNT = 8; // Top 8 feeds are very-high-yield raw dumps
-// Feeds whose entries exceed this size are truncated so a single 500k-line
-// dump cannot stall the cycle; the shuffle keeps selection fair.
-const MAX_FEED_BYTES = 400_000;
+const PRIORITY_FEED_COUNT = 8; // Tier 1 — very high yield, refreshed continuously
+const TIER_2_FEED_COUNT = 9;   // Tier 2 — curated / medium yield
+const TIER_1_FEEDS = HARVEST_FEEDS.slice(0, PRIORITY_FEED_COUNT);
+const TIER_2_FEEDS = HARVEST_FEEDS.slice(PRIORITY_FEED_COUNT, PRIORITY_FEED_COUNT + TIER_2_FEED_COUNT);
+const TIER_3_FEEDS = HARVEST_FEEDS.slice(PRIORITY_FEED_COUNT + TIER_2_FEED_COUNT);
 
 /**
  * Super-fast TCP handshake pre-check: filters out dead/offline IPs in <1s
@@ -115,53 +120,67 @@ function shuffleInPlace(arr) {
   return arr;
 }
 
-async function fetchCandidates(target = 50) {
-  const prioritySet = new Set();
-  const secondarySet = new Set();
-  const candidateLimit = Math.max(2500, target * 50);
-
-  // Fetch all feeds in parallel with strict 5s timeout, keeping curated/fresh feeds prioritized
+async function fetchFeedBatch(feeds, targetSet, maxFeedBytes, dedupeSet = null) {
   await Promise.allSettled(
-    HARVEST_FEEDS.map(async (entry, idx) => {
+    feeds.map(async (entry) => {
       const feedUrl = typeof entry === "string" ? entry : entry.url;
       const isJson = typeof entry === "object" && Boolean(entry.json);
-      const targetSet = idx < PRIORITY_FEED_COUNT ? prioritySet : secondarySet;
       try {
         const res = await fetch(feedUrl, {
           headers: { "User-Agent": "Mozilla/5.0" },
           signal: AbortSignal.timeout(5000),
         });
         if (!res.ok) return;
+
+        const byteLimit = isJson ? Math.max(maxFeedBytes, 512 * 1024) : maxFeedBytes;
+        const { text: rawText, truncated } = await readBoundedText(res, byteLimit);
+
         if (isJson) {
-          const json = await res.json();
+          const json = JSON.parse(rawText);
           for (const row of json?.data || []) {
             if (!row?.ip || !row?.port) continue;
             const hp = `${row.ip}:${row.port}`.trim();
-            if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{2,5}$/.test(hp)) {
+            if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{2,5}$/.test(hp) && !dedupeSet?.has(hp)) {
               targetSet.add(hp);
             }
           }
           return;
         }
-        const text = await res.text();
-        const lines = text.slice(0, MAX_FEED_BYTES).split("\n");
-        for (const line of lines) {
+
+        // Drop partial trailing line when truncated mid-stream so incomplete ports aren't parsed
+        const lastNewline = truncated ? rawText.lastIndexOf("\n") : -1;
+        const boundedText = lastNewline > 0 ? rawText.slice(0, lastNewline) : rawText;
+        for (const line of boundedText.split("\n")) {
           let clean = line.trim();
           if (!clean || clean.startsWith("#")) continue;
-          // Strip protocol prefixes if present (e.g. http:// or socks5://)
           clean = clean.replace(/^(?:https?|socks[45]):\/\//i, "").trim();
-          if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{2,5}$/.test(clean)) {
+          if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{2,5}$/.test(clean) && !dedupeSet?.has(clean)) {
             targetSet.add(clean);
           }
         }
       } catch {}
     })
   );
+}
+
+async function fetchCandidates(target = 5, runtimeConfig = resolveHarvesterRuntimeConfig()) {
+  const prioritySet = new Set();
+  const secondarySet = new Set();
+  const candidateLimit = computeHarvestCandidateLimit(target);
+
+  // Stage Tier 1 first; only escalate to Tier 2 & 3 if candidate pool is still below target limit
+  await fetchFeedBatch(TIER_1_FEEDS, prioritySet, runtimeConfig.maxFeedBytes);
+
+  if (prioritySet.size < candidateLimit && TIER_2_FEEDS.length > 0) {
+    await fetchFeedBatch(TIER_2_FEEDS, secondarySet, runtimeConfig.maxFeedBytes, prioritySet);
+  }
+
+  if (prioritySet.size + secondarySet.size < candidateLimit && TIER_3_FEEDS.length > 0) {
+    await fetchFeedBatch(TIER_3_FEEDS, secondarySet, runtimeConfig.maxFeedBytes, prioritySet);
+  }
 
   const priorityList = shuffleInPlace(Array.from(prioritySet));
-  const secondaryList = shuffleInPlace(
-    Array.from(secondarySet).filter((hp) => !prioritySet.has(hp))
-  );
+  const secondaryList = shuffleInPlace(Array.from(secondarySet));
   return priorityList.concat(secondaryList).slice(0, candidateLimit);
 }
 
@@ -186,11 +205,12 @@ function createSemaphore(max) {
 }
 
 /**
- * Sliding worker pool: each worker immediately pulls the next item upon completion
- * with zero head-of-line batch blocking.
+ * Sliding worker pool with periodic event-loop yield so /v1/chat/completions
+ * stays responsive during background scans on low-vCPU containers.
  */
-async function runWithConcurrency(items, limit, fn, shouldStop) {
+async function runWithConcurrency(items, limit, fn, shouldStop, batchYieldMs = 0) {
   let nextIndex = 0;
+  let completedSinceYield = 0;
   const workerCount = Math.min(limit, items.length);
   const workers = Array.from({ length: workerCount }, async () => {
     while (nextIndex < items.length) {
@@ -198,19 +218,39 @@ async function runWithConcurrency(items, limit, fn, shouldStop) {
       const idx = nextIndex;
       nextIndex += 1;
       await fn(items[idx]);
+      if (batchYieldMs > 0) {
+        completedSinceYield += 1;
+        if (completedSinceYield >= limit) {
+          completedSinceYield = 0;
+          await yieldEventLoop(batchYieldMs);
+        }
+      }
     }
   });
   await Promise.all(workers);
 }
 
-async function executeHarvestCycle(target = 5) {
+async function executeHarvestCycle(target = 5, { force = false } = {}) {
   if (state._inCycle) return;
   state._inCycle = true;
   state.lastRunAt = new Date().toISOString();
-  state.lastMessage = "Fetching fresh proxy candidate feeds...";
+  state.lastMessage = "Checking proxy pool capacity...";
 
   try {
+    const runtimeConfig = resolveHarvesterRuntimeConfig();
     const existingPools = await getProxyPools();
+    const healthyCount = existingPools.filter(
+      (p) => p?.isActive && p?.testStatus !== "dead"
+    ).length;
+
+    if (!force && runtimeConfig.maxHealthyPool > 0 && healthyCount >= runtimeConfig.maxHealthyPool) {
+      state.lastAdded = 0;
+      state.lastTested = 0;
+      state.lastMessage = `Skipped: Pool already has ${healthyCount} active proxies (limit ${runtimeConfig.maxHealthyPool}).`;
+      return;
+    }
+
+    state.lastMessage = "Fetching fresh proxy candidate feeds...";
     const existingUrls = new Set(
       existingPools.map((p) => p.proxyUrl?.toLowerCase().trim())
     );
@@ -218,7 +258,7 @@ async function executeHarvestCycle(target = 5) {
       existingPools.map((p) => p.egressIp?.toLowerCase().trim()).filter(Boolean)
     );
 
-    const candidates = await fetchCandidates(target);
+    const candidates = await fetchCandidates(target, runtimeConfig);
     const unadded = candidates.filter(
       (c) => !existingUrls.has(`http://${c}`) && !existingUrls.has(`https://${c}`)
     );
@@ -227,11 +267,11 @@ async function executeHarvestCycle(target = 5) {
     let addedCount = 0;
     let reservedCount = 0;
     let scannedCount = 0;
-    const probeSem = createSemaphore(MAX_ACTIVE_PROBES);
+    const probeSem = createSemaphore(runtimeConfig.maxActiveProbes);
 
     await runWithConcurrency(
       unadded,
-      TCP_CONCURRENCY,
+      runtimeConfig.tcpConcurrency,
       async (hostPort) => {
         if (!state.running && state.loopIntervalMinutes === 0) return;
         if (reservedCount >= target) return;
@@ -303,7 +343,8 @@ async function executeHarvestCycle(target = 5) {
           }
         }
       },
-      () => reservedCount >= target || (!state.running && state.loopIntervalMinutes === 0)
+      () => reservedCount >= target || (!state.running && state.loopIntervalMinutes === 0),
+      runtimeConfig.batchYieldMs
     );
 
     state.lastAdded = addedCount;
@@ -364,7 +405,7 @@ export async function POST(request) {
       body = {};
     }
 
-    const { action, target = 5, loopMinutes = 0 } = body;
+    const { action, target = 5, loopMinutes = 0, force = false } = body;
 
     if (action === "stop") {
       state.running = false;
@@ -388,7 +429,7 @@ export async function POST(request) {
     scheduleNextLoop();
 
     // Trigger cycle in background asynchronously without blocking HTTP response
-    executeHarvestCycle(numericTarget);
+    executeHarvestCycle(numericTarget, { force: force === true });
 
     return NextResponse.json({
       success: true,

@@ -91,7 +91,7 @@ export const AG_TOOL_SUFFIX = "_ide";
 export const CLAUDE_TOOL_SUFFIX = "_ide";
 
 // CC native default tools — these are Claude Code's own tools, kept as decoys
-// Client tools matching these names are skipped (not renamed), others get _cc suffix
+// Client tools matching these names are skipped (not renamed), others get CLAUDE_TOOL_SUFFIX
 export const CC_DEFAULT_TOOLS = new Set([
   "Task",
   "TaskOutput",
@@ -231,6 +231,17 @@ export const ANTIGRAVITY_PROMPT_REWRITES = [
   { from: "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.", to: "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding." },
   { from: "You are Claude Code, Anthropic's official CLI for Claude.", to: "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding." },
   { from: "You are Claude Code", to: "You are Antigravity" },
+  // Extra competing-client fingerprints from Claude Code, Codex, and ZCode (46acf3c6)
+  { from: /Claude Agent SDK/gi, to: "Agent SDK" },
+  { from: /^[ \t]*You are an agent working with the user toward their goals[^\n]*(?:\r?\n)?/gm, to: "" },
+  { from: /^[ \t]*IMPORTANT: Assist with authorized security testing[^\n]*(?:\r?\n)?/gm, to: "" },
+  { from: /^[ \t]*- Claude Code is available as a CLI[^\n]*(?:\r?\n)?/gm, to: "" },
+  { from: /^[ \t]*- Fast mode for Claude Code[^\n]*(?:\r?\n)?/gm, to: "" },
+  { from: /^[ \t]*- The most recent Claude models are the Claude 5 family[^\n]*(?:\r?\n)?/gm, to: "" },
+  { from: /^[ \t]*You are Codex,\s*(?:a\s+)?(?:coding\s+)?agent\s+based\s+on\s+[^.\r\n"]+\.?[^\n]*(?:\r?\n)?/gm, to: "" },
+  { from: /You are Codex,\s*(?:a\s+)?(?:coding\s+)?agent\s+based\s+on\s+[^.\r\n"]+\.?/gi, to: "" },
+  { from: /^[ \t]*You are ZCode[^\n]*(?:\r?\n)?/gm, to: "" },
+  { from: /You are ZCode\.?/gi, to: "" },
   // OpenClaw opens every agent prompt with this identity line; alone as the whole system prompt it
   // gets the detail-free 429. Case-insensitive and the trailing period is required.
   { from: /You are a personal assistant running inside OpenClaw\./gi, to: "You are a personal assistant that runs inside OpenClaw." },
