@@ -229,6 +229,7 @@ process.on("unhandledRejection", (err) => {
 // HTTP handler keeps src/dashboardGuard.js the single source of truth for which
 // paths are public, so no path list is duplicated here.
 let guardModulePromise = null;
+let guardHooksInstalled = false;
 function getGuardModule() {
   if (!guardModulePromise) {
     guardModulePromise = (async () => {
@@ -237,7 +238,34 @@ function getGuardModule() {
       const hooksPath = resolve(path.join("scripts", "auth-guard-hooks.mjs"));
       const guardPath = resolve(path.join("src", "dashboardGuard.js"));
       if (!hooksPath || !guardPath) return null;
-      require("node:module").register(pathToFileURL(hooksPath).href);
+      const nodeModule = require("node:module");
+      const hooks = await import(pathToFileURL(hooksPath).href);
+      // Prefer synchronous in-thread hooks (Node >= 22.15). The worker-thread
+      // module.register() path forces a synchronous round-trip on every module
+      // resolution Next performs per dynamic request, which measured ~110 ms of
+      // latency on /api/health and even on 404s. registerHooks() does the same
+      // aliasing in-process for microseconds.
+      // Registered once per process: a failed guard load re-arms itself (see the
+      // finally below), and hooks cannot be deregistered, so repeated attempts
+      // would stack duplicate resolvers on every retry.
+      if (!guardHooksInstalled) {
+        const canSync =
+          typeof nodeModule.registerHooks === "function" &&
+          typeof hooks.resolveSync === "function" &&
+          typeof hooks.loadSync === "function";
+        if (canSync) {
+          try {
+            nodeModule.registerHooks({ resolve: hooks.resolveSync, load: hooks.loadSync });
+            guardHooksInstalled = true;
+          } catch (error) {
+            console.error("[AuthGuard] registerHooks failed, falling back to worker hooks:", error && error.message);
+          }
+        }
+        if (!guardHooksInstalled) {
+          nodeModule.register(pathToFileURL(hooksPath).href);
+          guardHooksInstalled = true;
+        }
+      }
       return await import(pathToFileURL(guardPath).href);
     })().catch((error) => {
       console.error("[AuthGuard] load failed:", error && (error.stack || error.message));

@@ -21,13 +21,33 @@ function tryResolve(p) {
   return null;
 }
 
-// node-machine-id is CJS whose named exports the ESM lexer cannot see.
+// node-machine-id is CJS whose named exports the ESM lexer cannot see. The
+// previous shim bridged it with createRequire, but with the synchronous loader
+// hooks that produced "Cannot require() ES Module ... in a cycle" (the package
+// resolves to its npm "browser"/noop entry in that graph). Reimplement the two
+// exports directly — Linux behaviour of node-machine-id: read the dbus/system
+// machine-id, return it raw or its sha256. Callers persist the value to
+// DATA_DIR/machine-id, so this only ever feeds the first run.
 const NMID_SHIM = `
-import { createRequire } from "node:module";
-const mod = createRequire(${JSON.stringify(ROOT)})("node-machine-id");
-export const machineIdSync = mod.machineIdSync;
-export const machineId = mod.machineId;
-export default mod;
+import fs from "node:fs";
+import crypto from "node:crypto";
+function readRaw() {
+  for (const p of ["/var/lib/dbus/machine-id", "/etc/machine-id"]) {
+    try {
+      const v = fs.readFileSync(p, "utf8").trim();
+      if (v) return v;
+    } catch {}
+  }
+  return "";
+}
+export function machineIdSync(original) {
+  const id = readRaw() || (globalThis.__xrouter_machine_id_fallback ||= crypto.randomUUID());
+  return original ? id : crypto.createHash("sha256").update(id).digest("hex");
+}
+export function machineId(original) {
+  return Promise.resolve(machineIdSync(original));
+}
+export default { machineIdSync, machineId };
 `;
 
 // Self-contained NextResponse shim so the auth guard doesn't depend on Next.js internal server.js
@@ -60,7 +80,13 @@ export const v4 = () => crypto.randomUUID();
 export default { v4 };
 `;
 
-export async function resolve(specifier, context, next) {
+// data: URLs work with the worker-thread loader but not with the synchronous
+// one (it stats the specifier as a path), so the sync flavour pairs the same
+// data: URLs with a load() hook that returns the source inline.
+// One alias table used by both hook flavours below.
+// Returns a loader result to short-circuit, or null to fall through to the
+// default resolver (including the "let Node resolve it normally" cases).
+function aliasResult(specifier) {
   if (specifier.startsWith("@/")) {
     const r = tryResolve(SRC + specifier.slice(2));
     if (r) return { url: pathToFileURL(r).href, shortCircuit: true };
@@ -82,10 +108,48 @@ export async function resolve(specifier, context, next) {
   }
   if (specifier === "uuid") {
     const uuidPath = path.join(ROOT, "node_modules", "uuid");
-    if (fs.existsSync(uuidPath)) {
-      return next(specifier, context);
-    }
+    if (fs.existsSync(uuidPath)) return null; // real package available
     return { url: "data:text/javascript," + encodeURIComponent(UUID_SHIM), shortCircuit: true };
   }
-  return next(specifier, context);
+  return null;
+}
+
+// Async hooks, used by module.register() (worker-thread hooks).
+export async function resolve(specifier, context, next) {
+  const hit = aliasResult(specifier);
+  return hit || next(specifier, context);
+}
+
+// Synchronous hooks, used by module.registerHooks() (Node >= 22.15).
+// In-thread, so a resolve costs microseconds instead of a synchronous
+// round-trip to the loader thread — that round-trip measured ~110 ms per
+// dynamic request when module.register() was the only option.
+export function resolveSync(specifier, context, nextResolve) {
+  const hit = aliasResult(specifier);
+  return hit || nextResolve(specifier, context);
+}
+
+// Companion load hook for the synchronous flavour: serve the shim sources we
+// handed out as data: URLs above.
+export function loadSync(url, context, nextLoad) {
+  // Only text/javascript data: URLs are ours. Handle both the plain and the
+  // base64 form, and ignore any parameters (;charset=...) a caller may add, so
+  // a third-party data: import is served correctly instead of as garbage.
+  if (typeof url === "string" && url.startsWith("data:text/javascript")) {
+    const comma = url.indexOf(",");
+    if (comma !== -1) {
+      const meta = url.slice("data:".length, comma);
+      const payload = url.slice(comma + 1);
+      let source;
+      try {
+        source = /;base64$/i.test(meta)
+          ? Buffer.from(payload, "base64").toString("utf8")
+          : decodeURIComponent(payload);
+      } catch {
+        return nextLoad(url, context);
+      }
+      return { format: "module", source, shortCircuit: true };
+    }
+  }
+  return nextLoad(url, context);
 }
