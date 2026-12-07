@@ -1,5 +1,10 @@
 # v0.1.8 (2026-12-08)
 
+### Bug Fix — Venice Proxy Pool, Build & Installer Portability (#65, #66, #67, #68)
+
+- **Venice proxy health ranking, TLS classification & portable proxy resolution (`#65`, `#67`)** (`open-sse/executors/venice.js`, `open-sse/utils/proxyFetch.js`, `tests/unit/venice-proxy-health.test.js`, `tests/unit/proxy-tls-classification.test.js`, `tests/unit/venice-proxy-file.test.js`) — added persistent per-lane proxy health ranking (`VENICE_PROXY_MAX_FAIL`, `VENICE_MAX_ATTEMPTS`, `VENICE_PROXY_TIMEOUT`), exported `isTlsCertError()` so certificate errors classify as proxy faults rather than replayable stale sockets, and resolved `venice-proxies.txt` across `VENICE_PROXY_FILE`, `<DATA_DIR>`, and checkout root before the legacy fallback.
+- **Standalone assembly & piped installer hardening (`#66`, `#68`)** (`assemble.sh`, `install.sh`, `tests/install/install-wizard.test.sh`) — resolved repository root dynamically via `BASH_SOURCE` in `assemble.sh`, and hardened `install.sh` for piped `curl | bash` execution (`/dev/tty` prompts, secret preservation on upgrade, atomic staged builds with health verification, `--dry-run`/`--skip-build`/`--skip-service`, and 37 shell assertions).
+
 ### Bug Fix — Runtime Memory & Semantic Cache: Heap Headroom & Payload Bounds
 
 - **Container V8 heap allocation** (`Dockerfile`) — raised `NODE_OPTIONS` `--max-old-space-size` from `256` to `352` MB to prevent premature V8 heap OOM on 512 MB containers while preserving native memory headroom for SQLite, TLS clients, and runtime overhead.

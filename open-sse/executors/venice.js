@@ -73,21 +73,37 @@ export class VeniceExecutor extends BaseExecutor {
   }
 
   loadLocalProxies() {
-    const defaultPath = process.env.VENICE_PROXY_FILE || "d:/app/file txt/proxyscrape_premium_http_proxies (5).txt";
-    try {
-      if (fs.existsSync(defaultPath)) {
-        const raw = fs.readFileSync(defaultPath, "utf8");
-        const seen = new Set();
-        return raw
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .filter((l) => {
-            if (!l || seen.has(l)) return false;
-            seen.add(l);
-            return true;
-          });
+    // VENICE_PROXY_FILE wins; otherwise look where an install actually keeps its
+    // data (<DATA_DIR>/venice-proxies.txt, the same convention as the other
+    // executors) and then at the checkout root. The old default was an author-local
+    // Windows path, so on every other machine the pool silently came up empty and
+    // requests went out direct; it is still tried last for those installs.
+    const dataDir = process.env.DATA_DIR || path.join(os.homedir(), ".xrouter");
+    const candidates = [
+      process.env.VENICE_PROXY_FILE,
+      path.join(dataDir, "venice-proxies.txt"),
+      path.join(process.cwd(), "venice-proxies.txt"),
+      "d:/app/file txt/proxyscrape_premium_http_proxies (5).txt",
+    ].filter(Boolean);
+
+    const seen = new Set();
+    for (const candidate of candidates) {
+      let raw;
+      try {
+        if (!fs.existsSync(candidate)) continue;
+        raw = fs.readFileSync(candidate, "utf8");
+      } catch {
+        continue; // unreadable candidate: try the next one
       }
-    } catch {}
+      const proxies = [];
+      for (const line of raw.split(/\r?\n/)) {
+        const value = line.trim();
+        if (!value || seen.has(value)) continue;
+        seen.add(value);
+        proxies.push(value);
+      }
+      if (proxies.length) return proxies;
+    }
     return [];
   }
 
