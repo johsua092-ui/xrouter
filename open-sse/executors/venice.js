@@ -1,6 +1,8 @@
 import { BaseExecutor } from "./base.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { applyOpenAIToolBridge } from "../translator/concerns/toolBridge.js";
 import { createWreqSessionPool, getWreqModule } from "../services/wreqSessionPool.js";
 
@@ -22,7 +24,7 @@ const venicePool = createWreqSessionPool({
   buildSessionOptions: (proxyUrl) => ({
     profile: "chrome_133",
     proxy: proxyUrl || undefined,
-    timeout: 45000,
+    timeout: Number(process.env.VENICE_PROXY_TIMEOUT || 45000),
   }),
 });
 
@@ -61,8 +63,13 @@ export class VeniceExecutor extends BaseExecutor {
     this.tokenCache = new Map(); // proxyKey -> { queue: string[], expiresAt: number }
     this.sessionPool = venicePool.sessionCache; // shared bounded wreq-js pool
     this.inFlightMints = new Map(); // proxyKey -> Promise<string>
-    this.proxyIndex = 0;
+    this.health = new Map(); // proxy -> { ok, fail, lastOk, lastFail }
+    // Same data-dir convention as the other executors (adcode.js), so the health
+    // history does not depend on where the checkout lives.
+    this.dataDir = process.env.DATA_DIR || path.join(os.homedir(), ".xrouter");
+    this.healthFile = process.env.VENICE_HEALTH_FILE || path.join(this.dataDir, "venice-health.json");
     this.localProxies = this.loadLocalProxies();
+    this.loadHealth();
   }
 
   loadLocalProxies() {
@@ -70,7 +77,15 @@ export class VeniceExecutor extends BaseExecutor {
     try {
       if (fs.existsSync(defaultPath)) {
         const raw = fs.readFileSync(defaultPath, "utf8");
-        return raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        const seen = new Set();
+        return raw
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => {
+            if (!l || seen.has(l)) return false;
+            seen.add(l);
+            return true;
+          });
       }
     } catch {}
     return [];
@@ -81,11 +96,66 @@ export class VeniceExecutor extends BaseExecutor {
       return proxyOptions.connectionProxyUrl;
     }
     if (this.localProxies.length > 0) {
-      const p = this.localProxies[this.proxyIndex % this.localProxies.length];
-      this.proxyIndex++;
+      const maxFail = Number(process.env.VENICE_PROXY_MAX_FAIL || 3);
+      const rank = (p) => {
+        const h = this.health.get(p.replace(/^https?:\/\//, ""));
+        if (!h) return 0;
+        return (h.lastOk || 0) - (h.fail || 0) * 60_000;
+      };
+      let healthy = this.localProxies.filter((p) => (this.health.get(p.replace(/^https?:\/\//, ""))?.fail || 0) < maxFail);
+      if (healthy.length === 0) {
+        // every lane is burned: cool the whole table down and start over
+        this.health.clear();
+        healthy = this.localProxies;
+      }
+      healthy.sort((a, b) => rank(b) - rank(a));
+      const top = healthy.slice(0, Math.min(25, healthy.length));
+      const p = top[Math.floor(Math.random() * top.length)];
       return p.startsWith("http://") || p.startsWith("https://") ? p : `http://${p}`;
     }
     return null;
+  }
+
+  loadHealth() {
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.healthFile, "utf8"));
+      for (const [k, v] of Object.entries(raw)) this.health.set(k, v);
+    } catch {
+      // no health history yet
+    }
+  }
+
+  saveHealth() {
+    try {
+      // Drop entries for proxies that are no longer in the pool so the file does
+      // not grow with history from an old list; keep everything when the pool is
+      // empty (a per-connection proxy can still be recorded).
+      const known = new Set(this.localProxies.map((p) => p.replace(/^https?:\/\//, "")));
+      const obj = {};
+      for (const [k, v] of this.health.entries()) {
+        if (known.size === 0 || known.has(k)) obj[k] = v;
+      }
+      fs.writeFileSync(this.healthFile, JSON.stringify(obj), { mode: 0o600 });
+    } catch {
+      // best-effort persistence
+    }
+  }
+
+  recordProxy(proxyUrl, ok) {
+    if (!proxyUrl) return;
+    const key = proxyUrl.replace(/^https?:\/\//, "");
+    const rec = this.health.get(key) || { ok: 0, fail: 0, lastOk: 0, lastFail: 0 };
+    if (ok) {
+      rec.ok++;
+      rec.fail = 0;
+      rec.lastOk = Date.now();
+    } else {
+      rec.fail++;
+      rec.lastFail = Date.now();
+    }
+    this.health.set(key, rec);
+    this.healthWrites = (this.healthWrites || 0) + 1;
+    if (this.healthWrites % 15 === 0) this.saveHealth();
   }
 
   isTokenFresh(expiresAt) {
@@ -345,8 +415,38 @@ export class VeniceExecutor extends BaseExecutor {
     }
 
     const bodyObj = body || {};
-    let proxyUrl = this.resolveProxy(proxyOptions);
-    let proxyKey = proxyUrl || "direct";
+    const payload = this.formatPayload(model, bodyObj);
+
+    const commonHeaders = {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream, application/json, */*",
+      Origin: "https://venice.ai",
+      Referer: "https://venice.ai/chat/v2",
+      "User-Agent": `venice-middleface/${MIDDLEFACE_VERSION}`,
+      "x-venice-middleface-version": MIDDLEFACE_VERSION,
+      "x-venice-request-timestamp-ms": String(Date.now()),
+      "Sec-CH-UA": '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
+      "Sec-CH-UA-Mobile": "?0",
+      "Sec-CH-UA-Platform": '"Windows"',
+      "Sec-Fetch-Dest": "empty",
+      "Sec-Fetch-Mode": "cors",
+      "Sec-Fetch-Site": "same-site",
+    };
+
+    // Rotating pool: each attempt draws the next proxy lane and re-mints the
+    // attestation token bound to that egress, so a dead lane or a 429/quota
+    // burned IP costs one attempt instead of the whole request.
+    // One dead lane (or a 429-burned IP) should cost one attempt, not the whole
+    // request, but the ceiling has to stay bounded: each attempt can burn the
+    // full VENICE_PROXY_TIMEOUT, so a large pool must not turn into a multi-minute
+    // hang. Cap the rotating-pool budget at PROXY_ATTEMPT_CAP attempts.
+    const PROXY_ATTEMPT_CAP = 5;
+    const configuredAttempts = Math.floor(Number(process.env.VENICE_MAX_ATTEMPTS || 0));
+    const maxAttempts =
+      (Number.isFinite(configuredAttempts) && configuredAttempts > 0 ? configuredAttempts : 0) ||
+      (this.localProxies.length > 1 && !proxyOptions?.connectionProxyUrl
+        ? Math.min(this.localProxies.length, PROXY_ATTEMPT_CAP)
+        : 3);
 
     let lease = null;
     const releaseLeaseOnce = () => {
@@ -356,87 +456,65 @@ export class VeniceExecutor extends BaseExecutor {
       }
     };
 
+    let upstreamRes = null;
     let attestationToken = null;
-    let attempts = 0;
-    const maxAttempts = (this.localProxies.length > 1 && !proxyOptions?.connectionProxyUrl) ? 3 : 1;
+    let activeProxyKey = "direct";
+    let lastErr = "no attempt made";
 
-    while (attempts < maxAttempts) {
-      attempts++;
+    for (let attempt = 1; attempt <= maxAttempts && !upstreamRes; attempt++) {
+      const proxyUrl = this.resolveProxy(proxyOptions);
+      const proxyKey = proxyUrl || "direct";
+      activeProxyKey = proxyKey;
       try {
         lease = await this.acquireSessionLease(proxyKey, proxyUrl);
+        if (!lease?.session) throw new Error("Failed to obtain session for Venice attestation mint");
         attestationToken = await this.getAttestationToken(lease.session, proxyKey);
-        if (attestationToken && lease?.session) break;
-      } catch (err) {
+
+        const res = await lease.session.fetch(INFERENCE_URL, {
+          method: "POST",
+          headers: { ...commonHeaders, "x-venice-client-attestation": attestationToken },
+          body: JSON.stringify(payload),
+          signal,
+        });
+
+        if (res.ok) {
+          this.recordProxy(proxyUrl, true);
+          upstreamRes = res;
+          break;
+        }
+
+        const errText = await res.text().catch(() => "");
+        lastErr = `Venice AI Error (${res.status}): ${errText.slice(0, 300)}`;
+        this.recordProxy(proxyUrl, false);
         this.evictSession(proxyKey, lease?.entry);
         releaseLeaseOnce();
-        if (attempts >= maxAttempts) {
-          return {
-            response: errorResponse(502, `Venice Attestation error: ${err.message}`),
-            url: MINT_URL,
-            headers: {},
-            transformedBody: body,
-          };
-        }
-        proxyUrl = this.resolveProxy(proxyOptions);
-        proxyKey = proxyUrl || "direct";
+        if (res.status === 400 && /modelNotFound|invalid_model/i.test(errText)) break;
+      } catch (err) {
+        lastErr = `Venice transport/attestation error: ${err.message}`;
+        this.recordProxy(proxyUrl, false);
+        this.evictSession(proxyKey, lease?.entry);
+        releaseLeaseOnce();
       }
     }
 
-    const payload = this.formatPayload(model, bodyObj);
-
-    const headers = {
-      "Content-Type": "application/json",
-      Accept: "text/event-stream, application/json, */*",
-      Origin: "https://venice.ai",
-      Referer: "https://venice.ai/chat/v2",
-      "User-Agent": `venice-middleface/${MIDDLEFACE_VERSION}`,
-      "x-venice-middleface-version": MIDDLEFACE_VERSION,
-      "x-venice-request-timestamp-ms": String(Date.now()),
-      "x-venice-client-attestation": attestationToken,
-      "Sec-CH-UA": '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
-      "Sec-CH-UA-Mobile": "?0",
-      "Sec-CH-UA-Platform": '"Windows"',
-      "Sec-Fetch-Dest": "empty",
-      "Sec-Fetch-Mode": "cors",
-      "Sec-Fetch-Site": "same-site",
-    };
-
-    let upstreamRes;
-    try {
-      upstreamRes = await lease.session.fetch(INFERENCE_URL, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload),
-        signal,
-      });
-    } catch (err) {
-      this.evictSession(proxyKey, lease?.entry);
+    if (!upstreamRes) {
       releaseLeaseOnce();
       return {
-        response: errorResponse(502, `Failed to connect to Venice AI: ${err.message}`),
+        response: errorResponse(502, `Venice failed after ${maxAttempts} attempts: ${lastErr}`),
         url: INFERENCE_URL,
-        headers,
+        headers: {},
         transformedBody: payload,
       };
     }
 
-    if (!upstreamRes.ok) {
-      this.evictSession(proxyKey, lease?.entry);
-      const errText = await upstreamRes.text().catch(() => "");
-      releaseLeaseOnce();
-      return {
-        response: errorResponse(upstreamRes.status, `Venice AI Error (${upstreamRes.status}): ${errText}`),
-        url: INFERENCE_URL,
-        headers,
-        transformedBody: payload,
-      };
-    }
+    const headers = { ...commonHeaders, "x-venice-client-attestation": attestationToken };
 
     const id = `chatcmpl-vnc-${Date.now()}`;
     const created = Math.floor(Date.now() / 1000);
     const resolvedModel = payload.modelId;
 
     if (stream) {
+      const executor = this;
       const encoder = new TextEncoder();
       const reader = upstreamRes.body.getReader();
       const decoder = new TextDecoder("utf-8");
@@ -505,7 +583,7 @@ export class VeniceExecutor extends BaseExecutor {
             controller.enqueue(encoder.encode("data: [DONE]\n\n"));
             controller.close();
           } catch (err) {
-            this.evictSession(proxyKey, lease?.entry);
+            executor.evictSession(activeProxyKey, lease?.entry);
             controller.error(err);
           } finally {
             try { reader.releaseLock(); } catch {}

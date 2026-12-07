@@ -18,20 +18,31 @@ const proxyDispatchers = new Map();
 const directDispatchers = new Map();
 
 const TLS_CERT_ERROR_CODES = new Set([
-  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-  "SELF_SIGNED_CERT_IN_CHAIN",
-  "DEPTH_ZERO_SELF_SIGNED_CERT",
   "CERT_HAS_EXPIRED",
   "CERT_NOT_YET_VALID",
+  "CERT_UNTRUSTED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
   "ERR_TLS_CERT_ALTNAME_INVALID",
   "HOSTNAME_MISMATCH",
+  "ERR_SSL_WRONG_VERSION_NUMBER",
+  "ERR_OSSL_X509_V_ERR",
+  "ERR_TLS_CERT_SIGNATURE_ALGORITHM_UNSUPPORTED",
 ]);
 
-function isTlsCertError(error) {
+// Union of the 0.1.7 code list and the local proxy-health fix: a broken proxy
+// must be classified as a proxy fault (not a stale socket) whichever way the
+// upstream reports the certificate problem.
+export function isTlsCertError(error) {
   const code = error?.cause?.code || error?.code || "";
   if (TLS_CERT_ERROR_CODES.has(code)) return true;
   const msg = `${error?.message || ""} ${error?.cause?.message || ""}`.toLowerCase();
-  return msg.includes("certificate") || msg.includes("self signed") || msg.includes("self-signed");
+  if (msg.includes("self signed") || msg.includes("self-signed") || msg.includes("unable to verify")) return true;
+  return (
+    msg.includes("certificate") &&
+    (msg.includes("expired") || msg.includes("unknown authority") || msg.includes("altname"))
+  );
 }
 
 export function isStaleSocketError(error) {
