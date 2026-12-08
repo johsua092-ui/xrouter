@@ -1,7 +1,7 @@
 import { createErrorResult, parseUpstreamError, formatProviderError } from "../utils/error.js";
 import { HTTP_STATUS } from "../config/runtimeConfig.js";
 import { refreshWithRetry } from "../services/tokenRefresh.js";
-import { getExecutor } from "../executors/index.js";
+import * as executorsMod from "../executors/index.js";
 import { getImageAdapter } from "./imageProviders/index.js";
 import { urlToBase64 } from "./imageProviders/_base.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
@@ -158,7 +158,9 @@ export async function handleImageGenerationCore({
   }
 
   // Handle 401/403 — try token refresh (skipped for noAuth providers)
-  const executor = getExecutor(provider);
+  const executor = await (Object.hasOwn(executorsMod, "getExecutorAsync")
+    ? executorsMod.getExecutorAsync(provider)
+    : executorsMod.getExecutor(provider));
   if (
     !executor?.noAuth &&
     !adapter.noAuth &&

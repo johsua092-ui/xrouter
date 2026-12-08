@@ -68,7 +68,7 @@ export { handleChatCore, isTokenExpiringSoon } from "./handlers/chatCore.js";
 export { createStreamController, pipeWithDisconnect, createDisconnectAwareStream } from "./utils/streamHandler.js";
 
 // Executors
-export { getExecutor, hasSpecializedExecutor } from "./executors/index.js";
+export { getExecutor, getExecutorAsync, hasSpecializedExecutor } from "./executors/index.js";
 
 // Utils
 export { errorResponse, formatProviderError } from "./utils/error.js";

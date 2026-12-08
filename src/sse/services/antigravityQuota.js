@@ -8,12 +8,21 @@ import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { getAntigravityUsage } from "open-sse/services/usage/google.js";
 import * as log from "../utils/logger.js";
 
-// In-memory cache: connectionId → { [modelId]: { remainingPercentage, resetAt } }
-const quotaCache = new Map();
-// Track last refresh per connection to avoid hammering
-const lastRefreshAt = new Map();
-// In-flight refresh promises — dedup concurrent 409/429 bursts
-const inflightRefresh = new Map();
+const AG_QUOTA_GLOBAL_KEY = "__xrouterAntigravityQuotaState";
+const quotaState =
+  globalThis[AG_QUOTA_GLOBAL_KEY] && typeof globalThis[AG_QUOTA_GLOBAL_KEY] === "object"
+    ? globalThis[AG_QUOTA_GLOBAL_KEY]
+    : (globalThis[AG_QUOTA_GLOBAL_KEY] = {
+        // In-memory cache: connectionId → { [modelId]: { remainingPercentage, resetAt } }
+        quotaCache: new Map(),
+        // Track last refresh per connection to avoid hammering
+        lastRefreshAt: new Map(),
+        // In-flight refresh promises — dedup concurrent 409/429 bursts
+        inflightRefresh: new Map(),
+        strikeCounts: new Map(), // "connectionId|model" → { count, windowStart (anchored at first strike) }
+        strikeBlocks: new Map(), // "connectionId|model" → blockedUntil ms
+      });
+const { quotaCache, lastRefreshAt, inflightRefresh, strikeCounts, strikeBlocks } = quotaState;
 
 const MIN_REFRESH_INTERVAL_MS = 30_000; // 30s between refreshes per connection
 
@@ -25,8 +34,6 @@ const MIN_REFRESH_INTERVAL_MS = 30_000; // 30s between refreshes per connection
 const STRIKE_WINDOW_MS = 60_000; // strikes older than this reset the count
 const STRIKE_THRESHOLD = 3;
 const STRIKE_BLOCK_MS = 15 * 60_000;
-const strikeCounts = new Map(); // "connectionId|model" → { count, windowStart (anchored at first strike) }
-const strikeBlocks = new Map(); // "connectionId|model" → blockedUntil ms
 
 /**
  * Re-apply active strike blocks onto a fresh quotas snapshot so the auth

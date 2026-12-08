@@ -1,6 +1,6 @@
 import { createErrorResult, parseUpstreamError, formatProviderError } from "../utils/error.js";
 import { HTTP_STATUS, FETCH_CONNECT_TIMEOUT_MS } from "../config/runtimeConfig.js";
-import { getExecutor } from "../executors/index.js";
+import * as executorsMod from "../executors/index.js";
 import { refreshWithRetry } from "../services/tokenRefresh.js";
 import { getEmbeddingAdapter } from "./embeddingProviders/index.js";
 
@@ -76,7 +76,9 @@ export async function handleEmbeddingsCore({
   }
 
   // Handle 401/403 — try token refresh (skip for noAuth providers)
-  const executor = getExecutor(provider);
+  const executor = await (Object.hasOwn(executorsMod, "getExecutorAsync")
+    ? executorsMod.getExecutorAsync(provider)
+    : executorsMod.getExecutor(provider));
   if (
     !executor?.noAuth &&
     (providerResponse.status === HTTP_STATUS.UNAUTHORIZED ||

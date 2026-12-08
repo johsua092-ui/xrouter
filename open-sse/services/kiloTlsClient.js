@@ -2,42 +2,16 @@
 // Combines Chrome 133 BoringSSL TLS impersonation with strict proxy awareness,
 // fail-fast proxy connect timeout, and stream error cleanup.
 
-import { loadRuntimeDep } from "./lazyRuntime.js";
+import {
+  createWreqSessionPool,
+  wrapStreamWithErrorCleanup,
+} from "./wreqSessionPool.js";
 
 const DEFAULT_TIMEOUT_MS = 120000;
 const PROXY_CONNECT_TIMEOUT_MS = 12000;
-const MAX_TLS_SESSIONS = 64;
-const sessionCache = new Map();
-
-let cachedWreq = null;
-
-function isValidWreq(mod) {
-  return mod && (typeof mod.createSession === "function" || typeof mod.default?.createSession === "function");
-}
-
-function normalizeWreq(mod) {
-  if (!mod) return null;
-  return typeof mod.createSession === "function" ? mod : mod.default;
-}
-
-async function getWreqModule() {
-  if (cachedWreq) return cachedWreq;
-
-  if (typeof globalThis !== "undefined" && isValidWreq(globalThis.__xrouter_wreq__)) {
-    cachedWreq = normalizeWreq(globalThis.__xrouter_wreq__);
-    return cachedWreq;
-  }
-
-  try {
-    const mod = await loadRuntimeDep("wreq-js");
-    if (isValidWreq(mod)) {
-      cachedWreq = normalizeWreq(mod);
-      return cachedWreq;
-    }
-  } catch {}
-
-  throw new Error("wreq-js runtime unavailable");
-}
+const MAX_TLS_SESSIONS = 16;
+const SESSION_IDLE_TTL_MS = 3 * 60 * 1000;
+const SESSION_SWEEP_INTERVAL_MS = 60 * 1000;
 
 function normalizeProxyUrl(proxyUrl = "") {
   return typeof proxyUrl === "string" ? proxyUrl.trim() : "";
@@ -52,90 +26,31 @@ function sessionKeyFor(proxyUrl = "") {
   return !normalized || isRelayProxy(normalized) ? "direct" : normalized;
 }
 
-function evictTlsSessionsOverCap(justInsertedKey) {
-  while (sessionCache.size > MAX_TLS_SESSIONS) {
-    let victimKey = null;
-    for (const k of sessionCache.keys()) {
-      if (k !== justInsertedKey) {
-        victimKey = k;
-        break;
-      }
+const kiloPool = createWreqSessionPool({
+  namespace: "kilo",
+  maxSessions: MAX_TLS_SESSIONS,
+  idleTtlMs: SESSION_IDLE_TTL_MS,
+  sweepIntervalMs: SESSION_SWEEP_INTERVAL_MS,
+  buildSessionOptions: (proxyUrl) => {
+    const opts = { profile: "chrome_133" };
+    if (proxyUrl && !isRelayProxy(proxyUrl)) {
+      opts.proxy = proxyUrl;
     }
-    if (victimKey === null) break;
-    const promise = sessionCache.get(victimKey);
-    sessionCache.delete(victimKey);
-    promise?.then((s) => s?.close?.()).catch(() => {});
-  }
+    return opts;
+  },
+});
+
+export function sweepIdleTlsSessions(now = Date.now(), idleTtlMs = SESSION_IDLE_TTL_MS) {
+  return kiloPool.sweepIdle(now, idleTtlMs);
 }
 
-async function getSession(proxyUrl = "") {
-  const normalizedProxy = normalizeProxyUrl(proxyUrl);
-  const cacheKey = sessionKeyFor(normalizedProxy);
-  if (sessionCache.has(cacheKey)) {
-    const hit = sessionCache.get(cacheKey);
-    sessionCache.delete(cacheKey);
-    sessionCache.set(cacheKey, hit);
-    return hit;
-  }
-
-  const promise = (async () => {
-    const wreq = await getWreqModule();
-    if (!wreq || typeof wreq.createSession !== "function") {
-      throw new Error("wreq-js runtime missing createSession");
-    }
-
-    const sessionOpts = {
-      profile: "chrome_133",
-    };
-
-    if (normalizedProxy && !isRelayProxy(normalizedProxy)) {
-      sessionOpts.proxy = normalizedProxy;
-    }
-
-    return await wreq.createSession(sessionOpts);
-  })().catch((err) => {
-    sessionCache.delete(cacheKey);
-    throw err;
-  });
-
-  sessionCache.set(cacheKey, promise);
-  evictTlsSessionsOverCap(cacheKey);
-  return promise;
-}
-
-/**
- * Pull-based stream wrapper with zero extra buffering that triggers cleanup on mid-stream errors
- * (e.g. broken pipe) and properly forwards downstream cancellation.
- */
-function wrapStreamWithErrorCleanup(body, onStreamError) {
-  if (!body || typeof body.getReader !== "function" || typeof onStreamError !== "function") {
-    return body;
-  }
-  const reader = body.getReader();
-  return new ReadableStream({
-    async pull(controller) {
-      try {
-        const { done, value } = await reader.read();
-        if (done) {
-          try { reader.releaseLock(); } catch {}
-          controller.close();
-          return;
-        }
-        controller.enqueue(value);
-      } catch (err) {
-        try { reader.releaseLock(); } catch {}
-        try { onStreamError(err); } catch {}
-        controller.error(err);
-      }
-    },
-    async cancel(reason) {
-      try {
-        await reader.cancel(reason);
-      } catch {}
-      try { reader.releaseLock(); } catch {}
-    },
-  });
-}
+export const __test__ = {
+  MAX_TLS_SESSIONS,
+  SESSION_IDLE_TTL_MS,
+  getSessionCacheSize: () => kiloPool.sessionCache.size,
+  sweepIdleTlsSessions,
+  clearAllSessions: () => kiloPool.resetAll(),
+};
 
 /**
  * Fetch through Chrome 133 BoringSSL TLS session (wreq-js).
@@ -149,10 +64,11 @@ export async function kiloTlsFetch(
 ) {
   const proxyUrl = normalizeProxyUrl(proxy || init.proxy || "");
   const cacheKey = sessionKeyFor(proxyUrl);
+  let entry;
   let session;
 
   try {
-    session = await getSession(proxyUrl);
+    ({ entry, session } = await kiloPool.acquire(cacheKey, proxyUrl));
   } catch (error) {
     if (proxyUrl) {
       throw error;
@@ -165,6 +81,13 @@ export async function kiloTlsFetch(
       signal,
     });
   }
+
+  let released = false;
+  const releaseOnce = () => {
+    if (released) return;
+    released = true;
+    kiloPool.release(entry);
+  };
 
   const connectCtrl = proxyUrl && connectTimeoutMs > 0 ? new AbortController() : null;
   const connectTimer = connectCtrl
@@ -189,20 +112,25 @@ export async function kiloTlsFetch(
     const res = await session.fetch(url, options);
     if (connectTimer) clearTimeout(connectTimer);
     if (res.status === 429) {
-      sessionCache.delete(cacheKey);
+      kiloPool.retire(cacheKey, entry);
     }
     const headers = {};
     res.headers?.forEach?.((value, key) => {
       headers[key] = value;
     });
-    const wrappedBody = wrapStreamWithErrorCleanup(res.body, (streamErr) => {
-      sessionCache.delete(cacheKey);
-      onStreamError?.(streamErr);
-    });
+    const wrappedBody = wrapStreamWithErrorCleanup(
+      res.body,
+      (streamErr) => {
+        kiloPool.retire(cacheKey, entry);
+        onStreamError?.(streamErr);
+      },
+      releaseOnce
+    );
     return new Response(wrappedBody, { status: res.status, statusText: res.statusText, headers });
   } catch (fetchErr) {
     if (connectTimer) clearTimeout(connectTimer);
-    sessionCache.delete(cacheKey);
+    kiloPool.retire(cacheKey, entry);
+    releaseOnce();
     if (proxyUrl) {
       if (connectCtrl?.signal.aborted && !signal?.aborted) {
         throw new Error(`Proxy connect/headers timeout (${connectTimeoutMs}ms)`);

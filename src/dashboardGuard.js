@@ -300,15 +300,32 @@ async function canAccessPublicLlmApi(request) {
 
 async function canAccessLocalOnlyRoute(request) {
   if (await hasValidCliToken(request)) return true;
-  // Authenticated session (valid token or requireLogin=false) can access tunnel/management routes
-  if (await isAuthenticated(request)) return true;
-  // Browser on host: loopback Host + Origin (blocks tunnel/CSRF)
-  if (isLocalRequest(request)) return true;
+  // Remote admin access on management/tunnel routes requires an actual JWT session
+  // (never requireLogin=false alone) and must not accept a cross-site Origin.
+  if (await hasValidToken(request)) {
+    const origin = request.headers.get("origin");
+    if (!origin || isLocalRequest(request)) return true;
+    try {
+      const hostRaw =
+        request.headers.get("x-9r-forwarded-host") ||
+        request.headers.get("x-forwarded-host") ||
+        request.headers.get("host") ||
+        "";
+      const reqHost = hostRaw.split(":")[0].trim().toLowerCase();
+      if (reqHost && new URL(origin).hostname.toLowerCase() === reqHost) return true;
+    } catch {
+      return false;
+    }
+    return false;
+  }
+  // Browser on host: loopback Host + Origin (blocks tunnel/CSRF) + auth (JWT or requireLogin=false)
+  if (isLocalRequest(request) && await isAuthenticated(request)) return true;
   return false;
 }
 
 async function hasValidToken(request) {
   const token = request.cookies.get("auth_token")?.value;
+  if (!token) return false;
   return await verifyDashboardAuthToken(token);
 }
 
@@ -316,6 +333,7 @@ async function hasValidToken(request) {
 // here and are treated as full administrators everywhere else in this file.
 async function getApiKeySession(request) {
   const token = request.cookies.get("auth_token")?.value;
+  if (!token) return null;
   const session = await getDashboardAuthSession(token);
   if (!session || session.role !== "apikey") return null;
   return { session, permissions: normalizePermissions(session.permissions) };

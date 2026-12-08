@@ -21,7 +21,16 @@ import * as log from "../utils/logger.js";
 // request (measured ~64 write syscalls/request end to end, WAL churn included).
 // One write per connection per window carries the same information.
 const TOUCH_INTERVAL_MS = Math.max(0, Number(process.env.XR_CONNECTION_TOUCH_MS ?? 5000) || 0);
-const touchedAt = new Map();
+const AUTH_SELECTION_GLOBAL_KEY = "__xrouterAuthSelectionState";
+const authSelectionState =
+  globalThis[AUTH_SELECTION_GLOBAL_KEY] && typeof globalThis[AUTH_SELECTION_GLOBAL_KEY] === "object"
+    ? globalThis[AUTH_SELECTION_GLOBAL_KEY]
+    : (globalThis[AUTH_SELECTION_GLOBAL_KEY] = {
+        touchedAt: new Map(),
+        freePiRoundRobinWarned: new Set(),
+        selectionMutex: Promise.resolve(),
+      });
+const { touchedAt, freePiRoundRobinWarned: FREE_PI_ROUND_ROBIN_WARNED } = authSelectionState;
 
 function touchConnection(connection) {
   if (!connection?.id) return;
@@ -35,10 +44,6 @@ function touchConnection(connection) {
   updateProviderConnection(connection.id, { lastUsedAt: new Date().toISOString() })
     .catch((err) => log.warn("AUTH", `lastUsedAt touch failed for ${connection.id?.slice(0, 8)}: ${err.message}`));
 }
-const FREE_PI_ROUND_ROBIN_WARNED = new Set();
-
-// Mutex to prevent race conditions during account selection
-let selectionMutex = Promise.resolve();
 
 const GITHUB_MONTHLY_USAGE_LIMIT = "you've reached your additional usage limit for your plan";
 
@@ -89,10 +94,10 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
   const conversationKey = options?.conversationKey || null;
   const requestedModel = options?.requestedModel || model;
   const body = options?.body || null;
-  // Acquire mutex to prevent race conditions
-  const currentMutex = selectionMutex;
+  // Acquire shared mutex to prevent race conditions across ESM and Next.js realms
+  const currentMutex = authSelectionState.selectionMutex;
   let resolveMutex;
-  selectionMutex = new Promise(resolve => { resolveMutex = resolve; });
+  authSelectionState.selectionMutex = new Promise(resolve => { resolveMutex = resolve; });
 
   try {
     await currentMutex;

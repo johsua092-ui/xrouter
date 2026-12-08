@@ -78,6 +78,13 @@ export function copyStandaloneAssets({ projectRoot = process.cwd(), distDir = pr
     cpSync(guardSrc, guardDest, { force: true });
   }
 
+  const hooksSrc = resolve(projectRoot, "scripts", "auth-guard-hooks.mjs");
+  const hooksDest = resolve(standaloneDir, "scripts", "auth-guard-hooks.mjs");
+  if (existsSync(hooksSrc)) {
+    cpSync(hooksSrc, hooksDest, { force: true });
+    console.log(`[standalone-assets] Copied scripts/auth-guard-hooks.mjs to ${hooksDest}`);
+  }
+
   // Copy the whole open-sse source tree into standalone. Code in src/ resolves it
 // through the jsconfig alias (`open-sse/*` → ./open-sse/*), and the dynamic
 // imports inside that chain (`await import("open-sse/rtk/kernelPrompt.js")`) are

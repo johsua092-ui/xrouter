@@ -8,26 +8,38 @@ const DEFAULT_FLUSH_INTERVAL_MS = 5000;
 const DEFAULT_MAX_JSON_SIZE = 5 * 1024;
 const CONFIG_CACHE_TTL_MS = 5000;
 
-let cachedConfig = null;
-let cachedConfigTs = 0;
+const DETAILS_STATE_KEY = "__xrouterRequestDetailsState";
+const detailsState =
+  globalThis[DETAILS_STATE_KEY] && typeof globalThis[DETAILS_STATE_KEY] === "object"
+    ? globalThis[DETAILS_STATE_KEY]
+    : (globalThis[DETAILS_STATE_KEY] = {
+        cachedConfig: null,
+        cachedConfigTs: 0,
+        writeBuffer: [],
+        flushTimer: null,
+        isFlushing: false,
+        shutdownRegistered: false,
+      });
 
 async function getObservabilityConfig() {
-  if (cachedConfig && (Date.now() - cachedConfigTs) < CONFIG_CACHE_TTL_MS) return cachedConfig;
+  if (detailsState.cachedConfig && (Date.now() - detailsState.cachedConfigTs) < CONFIG_CACHE_TTL_MS) {
+    return detailsState.cachedConfig;
+  }
   try {
     const { getSettings } = await import("./settingsRepo.js");
     const settings = await getSettings();
     const envRequestLogs = process.env.ENABLE_REQUEST_LOGS;
     if (envRequestLogs !== undefined) {
       const enabled = envRequestLogs.toLowerCase() === "true";
-      cachedConfig = {
+      detailsState.cachedConfig = {
         enabled,
         maxRecords: settings.observabilityMaxRecords || parseInt(process.env.OBSERVABILITY_MAX_RECORDS || String(DEFAULT_MAX_RECORDS), 10),
         batchSize: settings.observabilityBatchSize || parseInt(process.env.OBSERVABILITY_BATCH_SIZE || String(DEFAULT_BATCH_SIZE), 10),
         flushIntervalMs: settings.observabilityFlushIntervalMs || parseInt(process.env.OBSERVABILITY_FLUSH_INTERVAL_MS || String(DEFAULT_FLUSH_INTERVAL_MS), 10),
         maxJsonSize: (settings.observabilityMaxJsonSize || parseInt(process.env.OBSERVABILITY_MAX_JSON_SIZE || "5", 10)) * 1024,
       };
-      cachedConfigTs = Date.now();
-      return cachedConfig;
+      detailsState.cachedConfigTs = Date.now();
+      return detailsState.cachedConfig;
     }
     const envFallback = process.env.OBSERVABILITY_ENABLED !== "false";
     const uiFlag = typeof settings.enableObservability === "boolean";
@@ -35,7 +47,7 @@ async function getObservabilityConfig() {
       ? settings.enableObservability
       : envFallback;
 
-    cachedConfig = {
+    detailsState.cachedConfig = {
       enabled,
       maxRecords: settings.observabilityMaxRecords || parseInt(process.env.OBSERVABILITY_MAX_RECORDS || String(DEFAULT_MAX_RECORDS), 10),
       batchSize: settings.observabilityBatchSize || parseInt(process.env.OBSERVABILITY_BATCH_SIZE || String(DEFAULT_BATCH_SIZE), 10),
@@ -43,7 +55,7 @@ async function getObservabilityConfig() {
       maxJsonSize: (settings.observabilityMaxJsonSize || parseInt(process.env.OBSERVABILITY_MAX_JSON_SIZE || "5", 10)) * 1024,
     };
   } catch {
-    cachedConfig = {
+    detailsState.cachedConfig = {
       enabled: false,
       maxRecords: DEFAULT_MAX_RECORDS,
       batchSize: DEFAULT_BATCH_SIZE,
@@ -51,13 +63,9 @@ async function getObservabilityConfig() {
       maxJsonSize: DEFAULT_MAX_JSON_SIZE,
     };
   }
-  cachedConfigTs = Date.now();
-  return cachedConfig;
+  detailsState.cachedConfigTs = Date.now();
+  return detailsState.cachedConfig;
 }
-
-let writeBuffer = [];
-let flushTimer = null;
-let isFlushing = false;
 
 function sanitizeHeaders(headers) {
   if (!headers || typeof headers !== "object") return {};
@@ -87,13 +95,13 @@ function truncateField(obj, maxSize) {
 }
 
 async function flushToDatabase() {
-  if (isFlushing) return;
-  if (writeBuffer.length === 0) return;
-  isFlushing = true;
+  if (detailsState.isFlushing) return;
+  if (detailsState.writeBuffer.length === 0) return;
+  detailsState.isFlushing = true;
   try {
     // Drain entire buffer (loop in case more pushed during await)
-    while (writeBuffer.length > 0) {
-      const items = writeBuffer.splice(0, writeBuffer.length);
+    while (detailsState.writeBuffer.length > 0) {
+      const items = detailsState.writeBuffer.splice(0, detailsState.writeBuffer.length);
       const db = await getAdapter();
       const config = await getObservabilityConfig();
 
@@ -139,7 +147,7 @@ async function flushToDatabase() {
   } catch (e) {
     console.error("[requestDetailsRepo] Batch write failed:", e);
   } finally {
-    isFlushing = false;
+    detailsState.isFlushing = false;
   }
 }
 
@@ -147,18 +155,19 @@ export async function saveRequestDetail(detail) {
   const config = await getObservabilityConfig();
   if (!config.enabled) {return;}
 
-  writeBuffer.push(detail);
+  detailsState.writeBuffer.push(detail);
 
   // Trigger immediate flush if batch threshold reached.
   // flushToDatabase() drains entire buffer in a loop, so all pushes during await are persisted.
-  if (writeBuffer.length >= config.batchSize) {
-    if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+  if (detailsState.writeBuffer.length >= config.batchSize) {
+    if (detailsState.flushTimer) { clearTimeout(detailsState.flushTimer); detailsState.flushTimer = null; }
     flushToDatabase().catch((e) => console.error("[requestDetailsRepo] flush err:", e));
-  } else if (!flushTimer) {
-    flushTimer = setTimeout(() => {
-      flushTimer = null;
+  } else if (!detailsState.flushTimer) {
+    detailsState.flushTimer = setTimeout(() => {
+      detailsState.flushTimer = null;
       flushToDatabase().catch(() => {});
     }, config.flushIntervalMs);
+    detailsState.flushTimer?.unref?.();
   }
 }
 
@@ -219,15 +228,13 @@ export async function getRequestDetailById(id) {
 }
 
 const _shutdownHandler = async () => {
-  if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
-  if (writeBuffer.length > 0) await flushToDatabase();
+  if (detailsState.flushTimer) { clearTimeout(detailsState.flushTimer); detailsState.flushTimer = null; }
+  if (detailsState.writeBuffer.length > 0) await flushToDatabase();
 };
 
 function ensureShutdownHandler() {
-  process.off("beforeExit", _shutdownHandler);
-  process.off("SIGINT", _shutdownHandler);
-  process.off("SIGTERM", _shutdownHandler);
-  process.off("exit", _shutdownHandler);
+  if (detailsState.shutdownRegistered) return;
+  detailsState.shutdownRegistered = true;
 
   process.on("beforeExit", _shutdownHandler);
   process.on("SIGINT", _shutdownHandler);

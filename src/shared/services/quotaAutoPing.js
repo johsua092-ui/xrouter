@@ -4,7 +4,7 @@ import "open-sse/index.js";
 import { getSettings, getProviderConnections, updateProviderConnection } from "@/lib/localDb";
 import { getClaudeUsage } from "open-sse/services/usage/claude.js";
 import { getCodexUsage } from "open-sse/services/usage/codex.js";
-import { getExecutor } from "open-sse/executors/index.js";
+import * as executorsMod from "open-sse/executors/index.js";
 import { CLAUDE_CLI_SPOOF_HEADERS } from "open-sse/providers/shared.js";
 import { proxyAwareFetch } from "open-sse/utils/proxyFetch.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
@@ -154,7 +154,12 @@ async function drainResponseBody(response) {
 }
 
 async function sendCodexPing(connection, providerConfig, proxyOptions, deps) {
-  const executor = deps.getExecutor("codex");
+  const executor =
+    deps.getExecutor !== executorsMod.getExecutor
+      ? await deps.getExecutor("codex")
+      : await (Object.hasOwn(deps, "getExecutorAsync")
+          ? deps.getExecutorAsync("codex")
+          : deps.getExecutor("codex"));
   const { response } = await executor.execute({
     model: providerConfig.pingModel,
     stream: true,
@@ -272,7 +277,8 @@ function createDefaultDeps() {
     resolveConnectionProxyConfig,
     refreshAndUpdateCredentials,
     proxyAwareFetch,
-    getExecutor,
+    getExecutor: executorsMod.getExecutor,
+    getExecutorAsync: executorsMod.getExecutorAsync || executorsMod.getExecutor,
   };
 }
 

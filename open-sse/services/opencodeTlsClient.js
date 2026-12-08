@@ -2,10 +2,10 @@
 // Combines Chrome 133+ Post-Quantum TLS 1.3 with BoringSSL / Bun cipher suite
 // via wreq-js, with proxy awareness and native fetch fail-open resilience.
 
-import fs from "node:fs";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { loadRuntimeDep } from "./lazyRuntime.js";
+import {
+  createWreqSessionPool,
+  wrapStreamWithErrorCleanup,
+} from "./wreqSessionPool.js";
 
 // BoringSSL/Chrome-family cipher list the upstream accepts, in the order Bun sends it.
 const OPENCODE_CIPHER_LIST = [
@@ -29,185 +29,15 @@ const OPENCODE_CIPHER_LIST = [
 ].join(":");
 
 const DEFAULT_TIMEOUT_MS = 120000;
-
-const sessionCache = new Map();
+const MAX_TLS_SESSIONS = 16;
+const SESSION_IDLE_TTL_MS = 3 * 60 * 1000;
+const SESSION_SWEEP_INTERVAL_MS = 60 * 1000;
 
 export class OpencodeTlsUnavailableError extends Error {
   constructor(message) {
     super(message);
     this.name = "OpencodeTlsUnavailableError";
   }
-}
-
-let cachedWreq = null;
-
-function getNativeRequire() {
-  if (typeof globalThis !== "undefined") {
-    if (typeof globalThis.__xrouter_native_require__ === "function") return globalThis.__xrouter_native_require__;
-    if (typeof globalThis.__non_webpack_require__ === "function") return globalThis.__non_webpack_require__;
-  }
-  if (typeof __non_webpack_require__ === "function") return __non_webpack_require__;
-  try {
-    if (typeof process !== "undefined" && typeof process.getBuiltinModule === "function") {
-      const nodeModule = process.getBuiltinModule("module");
-      if (typeof nodeModule?.createRequire === "function") {
-        return nodeModule.createRequire(process.cwd() + "/package.json");
-      }
-    }
-  } catch {}
-  try {
-    const dynamicRequire = new Function("fromPath", "const m = typeof process !== 'undefined' && process.getBuiltinModule ? process.getBuiltinModule('module') : (typeof require !== 'undefined' ? require('module') : null); return m ? m.createRequire(fromPath) : null;");
-    const req = dynamicRequire(process.cwd() + "/package.json");
-    if (req) return req;
-  } catch {}
-  return null;
-}
-
-function isValidWreq(mod) {
-  return mod && (typeof mod.createSession === "function" || typeof mod.default?.createSession === "function");
-}
-
-function normalizeWreq(mod) {
-  if (!mod) return null;
-  return typeof mod.createSession === "function" ? mod : mod.default;
-}
-
-async function getWreqModule() {
-  if (cachedWreq) return cachedWreq;
-
-  // 0. Global preloaded instance from custom-server.js / standalone server.js
-  if (typeof globalThis !== "undefined" && isValidWreq(globalThis.__xrouter_wreq__)) {
-    cachedWreq = normalizeWreq(globalThis.__xrouter_wreq__);
-    return cachedWreq;
-  }
-
-  const nativeReq = getNativeRequire();
-
-  // 1. Direct native CommonJS require (bypasses webpack chunk scope)
-  if (nativeReq) {
-    try {
-      const mod = nativeReq("wreq-js");
-      if (isValidWreq(mod)) {
-        cachedWreq = normalizeWreq(mod);
-        return cachedWreq;
-      }
-    } catch {}
-  }
-
-  // 2. createRequire via native module
-  let createReq = null;
-  if (nativeReq && typeof nativeReq.resolve === "function") {
-    try {
-      const nodeModule = nativeReq("node:module") || nativeReq("module");
-      createReq = nodeModule?.createRequire || nodeModule?.default?.createRequire;
-    } catch {}
-  }
-  if (!createReq && typeof process !== "undefined" && typeof process.getBuiltinModule === "function") {
-    try {
-      createReq = process.getBuiltinModule("module")?.createRequire;
-    } catch {}
-  }
-  if (!createReq) {
-    try {
-      const dynamicModule = new Function("return (typeof process !== 'undefined' && process.getBuiltinModule ? process.getBuiltinModule('module') : (typeof require !== 'undefined' ? require('module') : null));");
-      createReq = dynamicModule()?.createRequire;
-    } catch {}
-  }
-
-  const cwd = process.cwd();
-  const pkgCandidates = [
-    path.resolve(cwd, "package.json"),
-    path.resolve(cwd, ".next", "standalone", "package.json"),
-    path.resolve(cwd, "..", "package.json"),
-    path.resolve(cwd, "..", "..", "package.json"),
-    "/root/xrouter/.next/standalone/package.json",
-    "/root/xrouter/package.json",
-  ];
-
-  if (typeof createReq === "function") {
-    for (const pkg of pkgCandidates) {
-      if (fs.existsSync(pkg)) {
-        try {
-          const req = createReq(pkg);
-          const mod = req("wreq-js");
-          if (isValidWreq(mod)) {
-            cachedWreq = normalizeWreq(mod);
-            return cachedWreq;
-          }
-        } catch {}
-      }
-    }
-
-    const directCandidates = [
-      path.resolve(cwd, "node_modules", "wreq-js", "dist", "wreq-js.cjs"),
-      path.resolve(cwd, ".next", "standalone", "node_modules", "wreq-js", "dist", "wreq-js.cjs"),
-      path.resolve(cwd, "..", "..", "node_modules", "wreq-js", "dist", "wreq-js.cjs"),
-      "/root/xrouter/.next/standalone/node_modules/wreq-js/dist/wreq-js.cjs",
-      "/root/xrouter/node_modules/wreq-js/dist/wreq-js.cjs",
-    ];
-
-    for (const direct of directCandidates) {
-      if (fs.existsSync(direct)) {
-        for (const pkg of pkgCandidates) {
-          if (fs.existsSync(pkg)) {
-            try {
-              const req = createReq(pkg);
-              const mod = req(direct);
-              if (isValidWreq(mod)) {
-                cachedWreq = normalizeWreq(mod);
-                return cachedWreq;
-              }
-            } catch {}
-          }
-        }
-      }
-    }
-  }
-
-  // 3. True native ESM dynamic import via Function constructor (completely hidden from webpack AST)
-  try {
-    const dynamicImport = new Function("specifier", "return import(specifier)");
-    const mod = await dynamicImport("wreq-js");
-    if (isValidWreq(mod)) {
-      cachedWreq = normalizeWreq(mod);
-      return cachedWreq;
-    }
-  } catch {}
-
-  // 4. Direct file URL import via dynamic import
-  try {
-    const directCandidates = [
-      path.resolve(cwd, "node_modules", "wreq-js", "dist", "wreq-js.cjs"),
-      path.resolve(cwd, ".next", "standalone", "node_modules", "wreq-js", "dist", "wreq-js.cjs"),
-      "/root/xrouter/.next/standalone/node_modules/wreq-js/dist/wreq-js.cjs",
-      "/root/xrouter/node_modules/wreq-js/dist/wreq-js.cjs",
-    ];
-    const dynamicImport = new Function("specifier", "return import(specifier)");
-    for (const file of directCandidates) {
-      if (fs.existsSync(file)) {
-        try {
-          const mod = await dynamicImport(pathToFileURL(file).href);
-          if (isValidWreq(mod)) {
-            cachedWreq = normalizeWreq(mod);
-            return cachedWreq;
-          }
-        } catch {}
-      }
-    }
-  } catch {}
-
-  // 5. Fallback webpack import as last resort
-  try {
-    const mod = await import(/* webpackIgnore: true */ "wreq-js");
-    if (isValidWreq(mod)) {
-      cachedWreq = normalizeWreq(mod);
-      return cachedWreq;
-    }
-  } catch (esmError) {
-    throw new Error(`wreq-js import failed: ${esmError?.message || esmError}`);
-  }
-
-  throw new Error("wreq-js runtime missing createSession");
 }
 
 /** Accept both "host:port" and a full URL; the cache key is always the normalized form. */
@@ -224,95 +54,104 @@ function sessionKeyFor(proxyUrl = "") {
   return normalizeProxyUrl(proxyUrl) || "direct";
 }
 
-/**
- * Bound on cached TLS sessions.
- *
- * A rotating proxy (e.g. `http://user-session123:pass@proxy.com`) mints a new
- * cacheKey per rotation, and each miss allocates a native wreq/Rust session.
- * That allocation lives OUTSIDE the V8 heap, so Node's GC never reclaims it —
- * an unbounded cache turns proxy rotation into a slow native-memory leak. The
- * sibling pools (`proxyDaemonPool`, `serviceSessionPool`) are already capped;
- * this one was missed.
- */
-const MAX_TLS_SESSIONS = 32;
+function isRelayProxy(proxyUrl = "") {
+  return /workers\.dev|vercel\.app|pages\.dev|deno\.dev/i.test(proxyUrl);
+}
+
+const opencodePool = createWreqSessionPool({
+  namespace: "opencode",
+  maxSessions: MAX_TLS_SESSIONS,
+  idleTtlMs: SESSION_IDLE_TTL_MS,
+  sweepIntervalMs: SESSION_SWEEP_INTERVAL_MS,
+  buildSessionOptions: (normalizedProxy) => {
+    const opts = {
+      profile: "chrome_133",
+      emulation: {
+        tlsOptions: { cipherList: OPENCODE_CIPHER_LIST },
+      },
+    };
+    if (normalizedProxy && !isRelayProxy(normalizedProxy)) {
+      opts.proxy = normalizedProxy;
+    }
+    return opts;
+  },
+});
+
+const sessionCache = opencodePool.sessionCache;
 
 /** Close and drop every session except `keepKey`, oldest-first (Map is ordered). */
 function evictTlsSessionsOverCap(keepKey) {
   while (sessionCache.size > MAX_TLS_SESSIONS) {
     let victimKey = null;
     for (const key of sessionCache.keys()) {
-      if (key !== keepKey) { victimKey = key; break; }
+      if (key !== keepKey) {
+        victimKey = key;
+        break;
+      }
     }
     if (victimKey === null) break;
-    const promise = sessionCache.get(victimKey);
+    const victim = sessionCache.get(victimKey);
     sessionCache.delete(victimKey);
-    // Sessions may still be in-flight when evicted; close on settle.
-    promise?.then((s) => s?.close?.()).catch(() => {});
+    if (victim) {
+      victim.pendingClose = true;
+      if ((victim.activeCount || 0) <= 0) {
+        victim.closed = true;
+        victim.promise?.then((s) => s?.close?.()).catch(() => {});
+      }
+    }
   }
 }
 
 async function getSession(proxyUrl = "") {
   const normalizedProxy = normalizeProxyUrl(proxyUrl);
   const cacheKey = sessionKeyFor(proxyUrl);
-  if (sessionCache.has(cacheKey)) {
-    // Refresh LRU position so a hot proxy is not evicted ahead of a cold one.
-    const hit = sessionCache.get(cacheKey);
-    sessionCache.delete(cacheKey);
-    sessionCache.set(cacheKey, hit);
-    return hit;
+  const now = Date.now();
+  const hit = sessionCache.get(cacheKey);
+  if (hit) {
+    if ((hit.activeCount || 0) <= 0 && now - (hit.lastUsedAt || 0) >= SESSION_IDLE_TTL_MS) {
+      opencodePool.retire(cacheKey, hit);
+    } else {
+      // Refresh LRU position so a hot proxy is not evicted ahead of a cold one.
+      sessionCache.delete(cacheKey);
+      sessionCache.set(cacheKey, hit);
+      hit.lastUsedAt = now;
+      hit.activeCount = (hit.activeCount || 0) + 1;
+      const session = await hit.promise;
+      return { cacheKey, entry: hit, session };
+    }
   }
 
-  const promise = (async () => {
-    const wreq = await getWreqModule();
-    if (!wreq || typeof wreq.createSession !== "function") {
-      throw new Error("wreq-js runtime missing createSession");
-    }
-
-    const sessionOpts = {
-      profile: "chrome_133",
-      emulation: {
-        tlsOptions: { cipherList: OPENCODE_CIPHER_LIST },
-      },
-    };
-
-    // Only forward real forward proxies (http/https/socks5). Serverless relays (workers/vercel)
-    // do not support TCP CONNECT tunneling for TLS impersonation.
-    if (normalizedProxy && !/workers\.dev|vercel\.app|pages\.dev|deno\.dev/i.test(normalizedProxy)) {
-      sessionOpts.proxy = normalizedProxy;
-    }
-
-    return await wreq.createSession(sessionOpts);
-  })().catch((err) => {
-    sessionCache.delete(cacheKey);
-    throw err;
-  });
-
-  sessionCache.set(cacheKey, promise);
+  const entry = opencodePool.createEntry(cacheKey, normalizedProxy);
   evictTlsSessionsOverCap(cacheKey);
-  return promise;
+  try {
+    const session = await entry.promise;
+    return { cacheKey, entry, session };
+  } catch (err) {
+    opencodePool.release(entry);
+    throw err;
+  }
+}
+
+export function sweepIdleOpencodeTlsSessions(now = Date.now(), idleTtlMs = SESSION_IDLE_TTL_MS) {
+  return opencodePool.sweepIdle(now, idleTtlMs);
 }
 
 export function resetOpencodeTlsSession() {
-  for (const [, promise] of sessionCache) {
-    promise.then((s) => s.close?.()).catch(() => {});
-  }
-  sessionCache.clear();
+  opencodePool.resetAll();
 }
 
 /**
  * Fetch through the impersonated-TLS session. Returns a native Response so
  * downstream `.body` / `.text()` / `.json()` consumers keep working unchanged.
  */
-export async function opencodeTlsFetch(url, init = {}, { signal, timeoutMs = DEFAULT_TIMEOUT_MS, proxy } = {}) {
+export async function opencodeTlsFetch(url, init = {}, { signal, timeoutMs = DEFAULT_TIMEOUT_MS, proxy, onStreamError } = {}) {
   const proxyUrl = proxy || init.proxy || "";
-  // The same key getSession cached under — a raw `proxyUrl` here would miss the entry,
-  // and reading an out-of-scope name here used to throw a ReferenceError inside the
-  // request path, which surfaced as a 502 on every proxied call.
-  const cacheKey = sessionKeyFor(proxyUrl);
+  let cacheKey;
+  let entry;
   let session;
 
   try {
-    session = await getSession(proxyUrl);
+    ({ cacheKey, entry, session } = await getSession(proxyUrl));
   } catch (error) {
     // Fail-open to native fetch if wreq-js is uninstalled or broken
     console.warn(`[OpenCodeTLS] wreq-js unavailable (${error?.message || error}), failing open to native fetch`);
@@ -323,6 +162,13 @@ export async function opencodeTlsFetch(url, init = {}, { signal, timeoutMs = DEF
       signal,
     });
   }
+
+  let released = false;
+  const releaseOnce = () => {
+    if (released) return;
+    released = true;
+    opencodePool.release(entry);
+  };
 
   const options = {
     method: init.method || "GET",
@@ -336,15 +182,24 @@ export async function opencodeTlsFetch(url, init = {}, { signal, timeoutMs = DEF
   try {
     const res = await session.fetch(url, options);
     if (res.status === 429) {
-      sessionCache.delete(cacheKey);
+      opencodePool.retire(cacheKey, entry);
     }
     const headers = {};
     res.headers?.forEach?.((value, key) => {
       headers[key] = value;
     });
-    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+    const wrappedBody = wrapStreamWithErrorCleanup(
+      res.body,
+      (streamErr) => {
+        opencodePool.retire(cacheKey, entry);
+        onStreamError?.(streamErr);
+      },
+      releaseOnce
+    );
+    return new Response(wrappedBody, { status: res.status, statusText: res.statusText, headers });
   } catch (fetchErr) {
-    sessionCache.delete(cacheKey);
+    opencodePool.retire(cacheKey, entry);
+    releaseOnce();
     console.warn(`[OpenCodeTLS] Session fetch failed (${fetchErr.message})`);
 
     // Strict proxy mode: if a proxy was requested and failed, propagate the error so the router
@@ -362,4 +217,11 @@ export async function opencodeTlsFetch(url, init = {}, { signal, timeoutMs = DEF
   }
 }
 
-export const __test__ = { OPENCODE_CIPHER_LIST };
+export const __test__ = {
+  OPENCODE_CIPHER_LIST,
+  MAX_TLS_SESSIONS,
+  SESSION_IDLE_TTL_MS,
+  getSessionCacheSize: () => opencodePool.sessionCache.size,
+  sweepIdleOpencodeTlsSessions,
+  clearAllSessions: () => opencodePool.resetAll(),
+};

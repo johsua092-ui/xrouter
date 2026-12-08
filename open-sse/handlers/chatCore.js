@@ -15,7 +15,7 @@ import { upstreamResponseHeaders } from "../utils/upstreamHeaders.js";
 import { HTTP_STATUS, TOKEN_SAVER_HEADER } from "../config/runtimeConfig.js";
 import { handleBypassRequest } from "../utils/bypassHandler.js";
 import { trackPendingRequest, appendRequestLog, saveRequestDetail } from "@/lib/usageDb.js";
-import { getExecutor } from "../executors/index.js";
+import * as executorsMod from "../executors/index.js";
 import { supportsGrokCliReasoningEffort } from "../config/grokCli.js";
 import { buildRequestDetail, extractRequestConfig, saveFailedUsage } from "./chatCore/requestDetail.js";
 import { handleForcedSSEToJson } from "./chatCore/sseToJsonHandler.js";
@@ -513,7 +513,9 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   // system/tools/messages, and a stale anchor costs a full prefix rewrite.
   if (passthrough && clientTool === "claude") anchorClaudeCache(translatedBody);
 
-  const executor = getExecutor(provider);
+  const executor = await (Object.hasOwn(executorsMod, "getExecutorAsync")
+    ? executorsMod.getExecutorAsync(provider)
+    : executorsMod.getExecutor(provider));
   trackPendingRequest(trackedModel, provider, connectionId, true);
   appendRequestLog({ model: trackedModel, provider, connectionId, status: "PENDING" }).catch(() => { });
 

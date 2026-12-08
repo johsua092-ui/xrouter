@@ -1,16 +1,8 @@
 import { BaseExecutor } from "./base.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import { applyOpenAIToolBridge } from "../translator/concerns/toolBridge.js";
-
-const require = createRequire(import.meta.url);
-let wreq = null;
-try {
-  wreq = require("wreq-js");
-} catch (e) {
-  // Graceful fallback if wreq-js not available
-}
+import { createWreqSessionPool, getWreqModule } from "../services/wreqSessionPool.js";
 
 const VENICE_OUTERFACE_URL = "https://outerface.venice.ai";
 const INFERENCE_URL = `${VENICE_OUTERFACE_URL}/api/inference/chat`;
@@ -18,7 +10,33 @@ const MINT_URL = `${VENICE_OUTERFACE_URL}/api/app/user/client_attestation/mint`;
 const MIDDLEFACE_VERSION = "0.1.1272";
 const DEFAULT_MODEL = "deepseek-v4-1-flash-uncensored";
 const TOKEN_EXPIRATION_GRACE_MS = 60_000;
-const SESSION_TTL_MS = 10 * 60_000;
+const MAX_TLS_SESSIONS = 16;
+const SESSION_IDLE_TTL_MS = 5 * 60 * 1000;
+const SESSION_SWEEP_INTERVAL_MS = 60 * 1000;
+
+const venicePool = createWreqSessionPool({
+  namespace: "venice",
+  maxSessions: MAX_TLS_SESSIONS,
+  idleTtlMs: SESSION_IDLE_TTL_MS,
+  sweepIntervalMs: SESSION_SWEEP_INTERVAL_MS,
+  buildSessionOptions: (proxyUrl) => ({
+    profile: "chrome_133",
+    proxy: proxyUrl || undefined,
+    timeout: 45000,
+  }),
+});
+
+export function sweepIdleVeniceTlsSessions(now = Date.now(), idleTtlMs = SESSION_IDLE_TTL_MS) {
+  return venicePool.sweepIdle(now, idleTtlMs);
+}
+
+export const __test__ = {
+  MAX_TLS_SESSIONS,
+  SESSION_IDLE_TTL_MS,
+  getSessionCacheSize: () => venicePool.sessionCache.size,
+  sweepIdleVeniceTlsSessions,
+  clearAllSessions: () => venicePool.resetAll(),
+};
 
 function errorResponse(status, message) {
   return new Response(
@@ -41,7 +59,7 @@ export class VeniceExecutor extends BaseExecutor {
     super("venice");
     this.noAuth = true;
     this.tokenCache = new Map(); // proxyKey -> { queue: string[], expiresAt: number }
-    this.sessionPool = new Map(); // proxyKey -> { session: any, createdAt: number, lastUsed: number }
+    this.sessionPool = venicePool.sessionCache; // shared bounded wreq-js pool
     this.inFlightMints = new Map(); // proxyKey -> Promise<string>
     this.proxyIndex = 0;
     this.localProxies = this.loadLocalProxies();
@@ -75,39 +93,26 @@ export class VeniceExecutor extends BaseExecutor {
     return (expiresAt * 1000 - TOKEN_EXPIRATION_GRACE_MS) > Date.now();
   }
 
-  async getOrCreateSession(proxyKey, proxyUrl) {
-    if (!wreq) return null;
-    const now = Date.now();
-    const entry = this.sessionPool.get(proxyKey);
-    if (entry && (now - entry.createdAt < SESSION_TTL_MS)) {
-      entry.lastUsed = now;
-      return entry.session;
-    }
-
-    const session = await wreq.createSession({
-      profile: "chrome_133",
-      proxy: proxyUrl || undefined,
-      timeout: 45000,
-    });
-
-    this.sessionPool.set(proxyKey, {
-      session,
-      createdAt: now,
-      lastUsed: now,
-    });
-
-    // Cleanup stale sessions (> 15 mins)
-    for (const [key, val] of this.sessionPool.entries()) {
-      if (now - val.lastUsed > 15 * 60_000) {
-        this.sessionPool.delete(key);
-      }
-    }
-
-    return session;
+  async acquireSessionLease(proxyKey, proxyUrl) {
+    return venicePool.acquire(proxyKey || "direct", proxyUrl || "");
   }
 
-  evictSession(proxyKey) {
-    this.sessionPool.delete(proxyKey);
+  releaseSessionLease(entry) {
+    venicePool.release(entry);
+  }
+
+  async getOrCreateSession(proxyKey, proxyUrl) {
+    try {
+      const lease = await this.acquireSessionLease(proxyKey, proxyUrl);
+      this.releaseSessionLease(lease.entry);
+      return lease.session;
+    } catch {
+      return null;
+    }
+  }
+
+  evictSession(proxyKey, targetEntry = undefined) {
+    venicePool.retire(proxyKey, targetEntry);
     this.tokenCache.delete(proxyKey);
   }
 
@@ -156,86 +161,108 @@ export class VeniceExecutor extends BaseExecutor {
   }
 
   async mintAndQueue(proxyKey, proxyUrl, existingSession = null) {
-    const session = existingSession || (await this.getOrCreateSession(proxyKey, proxyUrl));
-    if (!session) {
-      throw new Error("Failed to obtain session for Venice attestation mint");
+    let ownedLease = null;
+    let activeSession = existingSession;
+    if (!activeSession) {
+      ownedLease = await this.acquireSessionLease(proxyKey, proxyUrl);
+      activeSession = ownedLease.session;
     }
 
-    const headers = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      Origin: "https://venice.ai",
-      Referer: "https://venice.ai/chat/v2",
-      "User-Agent": `venice-middleface/${MIDDLEFACE_VERSION}`,
-      "x-venice-middleface-version": MIDDLEFACE_VERSION,
-      "x-venice-request-timestamp-ms": String(Date.now()),
-      "Sec-CH-UA": '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
-      "Sec-CH-UA-Mobile": "?0",
-      "Sec-CH-UA-Platform": '"Windows"',
-      "Sec-Fetch-Dest": "empty",
-      "Sec-Fetch-Mode": "cors",
-      "Sec-Fetch-Site": "same-site",
+    const releaseOwnedLease = () => {
+      if (ownedLease?.entry) {
+        this.releaseSessionLease(ownedLease.entry);
+        ownedLease = null;
+      }
     };
 
-    const body = JSON.stringify({
-      count: 5,
-      env: {
-        nativeIntegrityOk: true,
-        webdriver: false,
-        unexpectedGlobalsCount: 0,
-      },
-    });
-
-    const doMint = async (sess) => {
-      return await sess.fetch(MINT_URL, {
-        method: "POST",
-        headers,
-        body,
-      });
-    };
-
-    let mintRes;
     try {
-      mintRes = await doMint(session);
-    } catch (err) {
-      this.evictSession(proxyKey);
-      const freshSession = await this.getOrCreateSession(proxyKey, proxyUrl);
-      if (!freshSession) throw err;
-      mintRes = await doMint(freshSession);
+      const headers = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Origin: "https://venice.ai",
+        Referer: "https://venice.ai/chat/v2",
+        "User-Agent": `venice-middleface/${MIDDLEFACE_VERSION}`,
+        "x-venice-middleface-version": MIDDLEFACE_VERSION,
+        "x-venice-request-timestamp-ms": String(Date.now()),
+        "Sec-CH-UA": '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
+        "Sec-CH-UA-Mobile": "?0",
+        "Sec-CH-UA-Platform": '"Windows"',
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "same-site",
+      };
+
+      const body = JSON.stringify({
+        count: 5,
+        env: {
+          nativeIntegrityOk: true,
+          webdriver: false,
+          unexpectedGlobalsCount: 0,
+        },
+      });
+
+      const doMint = async (sess) => {
+        return await sess.fetch(MINT_URL, {
+          method: "POST",
+          headers,
+          body,
+        });
+      };
+
+      let mintRes;
+      try {
+        mintRes = await doMint(activeSession);
+      } catch (err) {
+        this.evictSession(proxyKey, ownedLease?.entry);
+        releaseOwnedLease();
+        ownedLease = await this.acquireSessionLease(proxyKey, proxyUrl);
+        activeSession = ownedLease.session;
+        mintRes = await doMint(activeSession);
+      }
+
+      // Transient retry with 400ms delay for 429 or 5xx (official client behavior)
+      if (mintRes && [429, 500, 502, 503, 504].includes(mintRes.status)) {
+        const is429 = mintRes.status === 429;
+        await mintRes.body?.cancel?.().catch(() => {});
+        if (is429) {
+          this.evictSession(proxyKey, ownedLease?.entry);
+          releaseOwnedLease();
+          ownedLease = await this.acquireSessionLease(proxyKey, proxyUrl);
+          activeSession = ownedLease.session;
+        }
+        await new Promise((r) => setTimeout(r, 400));
+        mintRes = await doMint(activeSession);
+      }
+
+      if (!mintRes || mintRes.status !== 200) {
+        const status = mintRes ? mintRes.status : 502;
+        const errText = mintRes ? await mintRes.text().catch(() => "") : "No response";
+        throw new Error(`Attestation mint failed with HTTP ${status}: ${errText}`);
+      }
+
+      const data = await mintRes.json();
+      const tokens = data.tokens
+        ? data.tokens.map((t) => (typeof t === "string" ? t : t.token))
+        : data.token
+        ? [data.token]
+        : [];
+
+      if (!tokens.length) {
+        throw new Error("No tokens returned from Venice attestation mint");
+      }
+
+      const expiresAt = typeof data.expiresAt === "number" ? data.expiresAt : Math.floor(Date.now() / 1000) + 300;
+      const firstToken = tokens.shift();
+
+      this.tokenCache.set(proxyKey, {
+        queue: tokens,
+        expiresAt,
+      });
+
+      return firstToken;
+    } finally {
+      releaseOwnedLease();
     }
-
-    // Transient retry with 400ms delay for 429 or 5xx (official client behavior)
-    if (mintRes && [429, 500, 502, 503, 504].includes(mintRes.status)) {
-      await new Promise((r) => setTimeout(r, 400));
-      mintRes = await doMint(session);
-    }
-
-    if (!mintRes || mintRes.status !== 200) {
-      const status = mintRes ? mintRes.status : 502;
-      const errText = mintRes ? await mintRes.text().catch(() => "") : "No response";
-      throw new Error(`Attestation mint failed with HTTP ${status}: ${errText}`);
-    }
-
-    const data = await mintRes.json();
-    const tokens = data.tokens
-      ? data.tokens.map((t) => (typeof t === "string" ? t : t.token))
-      : data.token
-      ? [data.token]
-      : [];
-
-    if (!tokens.length) {
-      throw new Error("No tokens returned from Venice attestation mint");
-    }
-
-    const expiresAt = typeof data.expiresAt === "number" ? data.expiresAt : Math.floor(Date.now() / 1000) + 300;
-    const firstToken = tokens.shift();
-
-    this.tokenCache.set(proxyKey, {
-      queue: tokens,
-      expiresAt,
-    });
-
-    return firstToken;
   }
 
   formatPayload(model, bodyObj) {
@@ -306,7 +333,9 @@ export class VeniceExecutor extends BaseExecutor {
   }
 
   async execute({ model, body, stream, credentials, signal, log, proxyOptions = null }) {
-    if (!wreq) {
+    try {
+      await getWreqModule();
+    } catch {
       return {
         response: errorResponse(500, "wreq-js is required for Venice executor TLS impersonation"),
         url: INFERENCE_URL,
@@ -319,7 +348,14 @@ export class VeniceExecutor extends BaseExecutor {
     let proxyUrl = this.resolveProxy(proxyOptions);
     let proxyKey = proxyUrl || "direct";
 
-    let session = null;
+    let lease = null;
+    const releaseLeaseOnce = () => {
+      if (lease?.entry) {
+        this.releaseSessionLease(lease.entry);
+        lease = null;
+      }
+    };
+
     let attestationToken = null;
     let attempts = 0;
     const maxAttempts = (this.localProxies.length > 1 && !proxyOptions?.connectionProxyUrl) ? 3 : 1;
@@ -327,11 +363,12 @@ export class VeniceExecutor extends BaseExecutor {
     while (attempts < maxAttempts) {
       attempts++;
       try {
-        session = await this.getOrCreateSession(proxyKey, proxyUrl);
-        attestationToken = await this.getAttestationToken(proxyKey, proxyUrl);
-        if (attestationToken && session) break;
+        lease = await this.acquireSessionLease(proxyKey, proxyUrl);
+        attestationToken = await this.getAttestationToken(lease.session, proxyKey);
+        if (attestationToken && lease?.session) break;
       } catch (err) {
-        this.evictSession(proxyKey);
+        this.evictSession(proxyKey, lease?.entry);
+        releaseLeaseOnce();
         if (attempts >= maxAttempts) {
           return {
             response: errorResponse(502, `Venice Attestation error: ${err.message}`),
@@ -366,14 +403,15 @@ export class VeniceExecutor extends BaseExecutor {
 
     let upstreamRes;
     try {
-      upstreamRes = await session.fetch(INFERENCE_URL, {
+      upstreamRes = await lease.session.fetch(INFERENCE_URL, {
         method: "POST",
         headers,
         body: JSON.stringify(payload),
         signal,
       });
     } catch (err) {
-      this.evictSession(proxyKey);
+      this.evictSession(proxyKey, lease?.entry);
+      releaseLeaseOnce();
       return {
         response: errorResponse(502, `Failed to connect to Venice AI: ${err.message}`),
         url: INFERENCE_URL,
@@ -383,8 +421,9 @@ export class VeniceExecutor extends BaseExecutor {
     }
 
     if (!upstreamRes.ok) {
-      this.evictSession(proxyKey);
+      this.evictSession(proxyKey, lease?.entry);
       const errText = await upstreamRes.text().catch(() => "");
+      releaseLeaseOnce();
       return {
         response: errorResponse(upstreamRes.status, `Venice AI Error (${upstreamRes.status}): ${errText}`),
         url: INFERENCE_URL,
@@ -466,8 +505,19 @@ export class VeniceExecutor extends BaseExecutor {
             controller.enqueue(encoder.encode("data: [DONE]\n\n"));
             controller.close();
           } catch (err) {
+            this.evictSession(proxyKey, lease?.entry);
             controller.error(err);
+          } finally {
+            try { reader.releaseLock(); } catch {}
+            releaseLeaseOnce();
           }
+        },
+        async cancel(reason) {
+          try {
+            await reader.cancel(reason);
+          } catch {}
+          try { reader.releaseLock(); } catch {}
+          releaseLeaseOnce();
         },
       });
 
@@ -488,6 +538,7 @@ export class VeniceExecutor extends BaseExecutor {
 
     // Non-streaming response handling
     const rawBody = await upstreamRes.text().catch(() => "");
+    releaseLeaseOnce();
     let fullText = "";
     for (const line of rawBody.split("\n")) {
       const trimmed = line.trim();

@@ -1,7 +1,7 @@
 // Antigravity image adapter - delegates to the executor for correct request
 // envelope (project, model, requestType, sessionId) and auth headers.
 import { nowSec, sizeToAspectRatio } from "./_base.js";
-import { getExecutor } from "../../executors/index.js";
+import * as executorsMod from "../../executors/index.js";
 
 // Convert image input (data URI or raw base64) to Gemini inlineData part
 function resolveImageInput(input) {
@@ -28,7 +28,9 @@ export default {
   buildBody: () => ({}),
 
   async executeViaExecutor(model, body, credentials, log, proxyOptions = null) {
-    const executor = getExecutor("antigravity");
+    const executor = await (Object.hasOwn(executorsMod, "getExecutorAsync")
+      ? executorsMod.getExecutorAsync("antigravity")
+      : executorsMod.getExecutor("antigravity"));
     if (!executor) throw new Error("Antigravity executor not found");
 
     // Ensure we use an image model for image generation

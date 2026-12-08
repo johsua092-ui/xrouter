@@ -18,8 +18,12 @@ import { cooldownRegistry } from "./cooldownRegistry.js";
  * 3. Successful probe auto-recovers testStatus to "active" and clears error state.
  */
 
-// In-memory circuit breaker table: connectionId -> { state, cooldownUntil, failures, timer }
-const circuitBreakerState = new Map();
+// In-memory circuit breaker table shared across ESM and Next.js: connectionId -> { state, cooldownUntil, failures, timer }
+const CIRCUIT_BREAKER_GLOBAL_KEY = "__xrouterCircuitBreakerState";
+const circuitBreakerState =
+  globalThis[CIRCUIT_BREAKER_GLOBAL_KEY] instanceof Map
+    ? globalThis[CIRCUIT_BREAKER_GLOBAL_KEY]
+    : (globalThis[CIRCUIT_BREAKER_GLOBAL_KEY] = new Map());
 
 const CIRCUIT_STATES = {
   HEALTHY: "healthy",

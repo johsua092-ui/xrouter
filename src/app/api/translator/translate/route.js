@@ -4,7 +4,7 @@ import { translateRequest } from "open-sse/translator/index.js";
 import { FORMATS } from "open-sse/translator/formats.js";
 import { getModelInfo } from "@/sse/services/model.js";
 import { getProviderConnections } from "@/lib/localDb.js";
-import { getExecutor } from "open-sse/executors/index.js";
+import * as executorsMod from "open-sse/executors/index.js";
 
 export async function POST(request) {
   try {
@@ -72,7 +72,9 @@ export async function POST(request) {
           providerSpecificData: connection.providerSpecificData
         };
 
-        const executor = getExecutor(provider);
+        const executor = await (Object.hasOwn(executorsMod, "getExecutorAsync")
+          ? executorsMod.getExecutorAsync(provider)
+          : executorsMod.getExecutor(provider));
         const url = executor.buildUrl(model, stream, 0, credentials);
         const headers = executor.buildHeaders(credentials, stream);
         const finalBody = executor.transformRequest(model, translated, stream, credentials);

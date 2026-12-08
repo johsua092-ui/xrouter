@@ -1,8 +1,8 @@
 import Database from "better-sqlite3";
 import { PRAGMA_SQL } from "../schema.js";
 
-// Periodic checkpoint to keep WAL file small (avoid huge -wal/-shm growth)
-const CHECKPOINT_INTERVAL_MS = 60 * 1000;
+// Periodic non-blocking PASSIVE checkpoint to keep WAL bounded without write locks
+const CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000;
 
 function cleanParams(params) {
   if (!params || !Array.isArray(params)) return params;
@@ -30,9 +30,9 @@ export function createBetterSqliteAdapter(filePath) {
     return stmt;
   }
 
-  // Truncate WAL periodically so file stays small for backup/copy
+  // Run PASSIVE checkpoint periodically; TRUNCATE stays on shutdown/manual checkpoint
   const checkpointTimer = setInterval(() => {
-    try { db.pragma("wal_checkpoint(TRUNCATE)"); } catch {}
+    try { db.pragma("wal_checkpoint(PASSIVE)"); } catch {}
   }, CHECKPOINT_INTERVAL_MS);
   if (typeof checkpointTimer.unref === "function") checkpointTimer.unref();
 

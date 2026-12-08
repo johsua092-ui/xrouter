@@ -1,155 +1,234 @@
-import { AntigravityExecutor } from "./antigravity.js";
-import { AzureExecutor } from "./azure.js";
-import { GeminiCLIExecutor } from "./gemini-cli.js";
-import { GithubExecutor } from "./github.js";
-import { IFlowExecutor } from "./iflow.js";
-import { QoderExecutor } from "./qoder.js";
-import { KiroExecutor } from "./kiro.js";
-import { KimchiExecutor } from "./kimchi.js";
-import { CodexExecutor } from "./codex.js";
-import { CursorExecutor } from "./cursor.js";
-import { VertexExecutor } from "./vertex.js";
-import { OpenCodeExecutor } from "./opencode.js";
-import { OpenCodeGoExecutor } from "./opencode-go.js";
-import { OpenCodeZenExecutor } from "./opencode-zen.js";
-import { GrokCliExecutor } from "./grok-cli.js";
-import { DeepSeekWebExecutor } from "./deepseek-web.js";
-import { ArenaAIExecutor } from "./arena-ai.js";
-import { GeminiWebExecutor } from "./gemini-web.js";
-import { KimiWebExecutor } from "./kimi-web.js";
-import { OllamaLocalExecutor } from "./ollama-local.js";
-import { CommandCodeExecutor } from "./commandcode.js";
-import { XiaomiTokenplanExecutor } from "./xiaomi-tokenplan.js";
-import { XiaomiMimoExecutor } from "./xiaomi-mimo.js";
-import { CodeBuddyExecutor } from "./codebuddy-cn.js";
-import { CodeBuddyIntlExecutor } from "./codebuddy-intl.js";
-import TraeExecutor from "./trae.js";
-import ZedExecutor from "./zed.js";
-import WindsurfExecutor from "./windsurf.js";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { BaseExecutor } from "./base.js";
 import { DefaultExecutor } from "./default.js";
-import { DevinCliExecutor } from "./devin-cli.js";
-import { ZCodeExecutor } from "./zcode.js";
-import { MinimaxCodeExecutor } from "./minimax-code.js";
-import { AdcodeExecutor } from "./adcode.js";
 import { FreePiExecutor } from "./freepi.js";
-import { VeniceExecutor } from "./venice.js";
-import { AwsQuickExecutor } from "./aws-quick.js";
-import { JetBrainsExecutor } from "./jetbrains.js";
-import { GptMeExecutor } from "./gptme.js";
-import { KiloFreeExecutor } from "./kilo-free.js";
 
-const executors = {
-  antigravity: new AntigravityExecutor(),
-  azure: new AzureExecutor(),
-  "gemini-cli": new GeminiCLIExecutor(),
-  github: new GithubExecutor(),
-  iflow: new IFlowExecutor(),
-  qoder: new QoderExecutor(),
-  "qoder-cn": new QoderExecutor("qoder-cn"),
-  "minimax-code": new MinimaxCodeExecutor("minimax-code"),
-  "minimax-code-global": new MinimaxCodeExecutor("minimax-code-global"),
-  kiro: new KiroExecutor(),
-  kimchi: new KimchiExecutor(),
-  codex: new CodexExecutor(),
-  cursor: new CursorExecutor(),
-  cu: new CursorExecutor(), // Alias for cursor
-  vertex: new VertexExecutor("vertex"),
-  "vertex-partner": new VertexExecutor("vertex-partner"),
-  opencode: new OpenCodeExecutor(),
-  "opencode-go": new OpenCodeGoExecutor(),
-  "opencode-zen": new OpenCodeZenExecutor(),
-  "grok-cli": new GrokCliExecutor(),
-  gcli: new GrokCliExecutor(), // Alias
-  gb: new GrokCliExecutor(), // Alias (Grok Build)
-  "deepseek-web": new DeepSeekWebExecutor(),
-  dsw: new DeepSeekWebExecutor(),
-  "deepseek-cookie": new DeepSeekWebExecutor(),
-  "arena-ai": new ArenaAIExecutor(),
-  arena: new ArenaAIExecutor(),
-  lmsys: new ArenaAIExecutor(),
-  "arena-web": new ArenaAIExecutor(),
-  "gemini-web": new GeminiWebExecutor(),
-  gweb: new GeminiWebExecutor(),
-  "gemini-cookie": new GeminiWebExecutor(),
-  "kimi-web": new KimiWebExecutor(),
-  kweb: new KimiWebExecutor(),
-  "kimi-cookie": new KimiWebExecutor(),
-  "ollama-local": new OllamaLocalExecutor(),
-  commandcode: new CommandCodeExecutor(),
-  "xiaomi-tokenplan": new XiaomiTokenplanExecutor(),
-  "xiaomi-mimo": new XiaomiMimoExecutor(),
-  "codebuddy-cn": new CodeBuddyExecutor(),
-  "codebuddy-intl": new CodeBuddyIntlExecutor(),
-  trae: new TraeExecutor(),
-  zed: new ZedExecutor(),
-  windsurf: new WindsurfExecutor(),
-  "devin-cli": new DevinCliExecutor(),
-  zcode: new ZCodeExecutor(),
-  glm: new ZCodeExecutor("glm"),
-  "glm-cn": new ZCodeExecutor("glm-cn"),
-  adcode: new AdcodeExecutor(),
-  adc: new AdcodeExecutor(),
-  freepi: new FreePiExecutor(),
-  fp: new FreePiExecutor(),
-  venice: new VeniceExecutor(),
-  "venice-ai": new VeniceExecutor(),
-  veniceai: new VeniceExecutor(),
-  "aws-quick": new AwsQuickExecutor(),
-  aq: new AwsQuickExecutor(),
-  jetbrains: new JetBrainsExecutor(),
-  jb: new JetBrainsExecutor(),
-  grazie: new JetBrainsExecutor(),
-  junie: new JetBrainsExecutor(),
-  gptme: new GptMeExecutor(),
-  gm: new GptMeExecutor(),
-  "kilo-free": new KiloFreeExecutor(),
-  kf: new KiloFreeExecutor(),
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const syncRequire = createRequire(import.meta.url);
+
+const loadLazy = (file, exportName, cacheKey, args = []) => ({
+  file,
+  exportName,
+  cacheKey,
+  args,
+  importMod: () => {
+    switch (file) {
+      case "./antigravity.js": return import("./antigravity.js");
+      case "./azure.js": return import("./azure.js");
+      case "./gemini-cli.js": return import("./gemini-cli.js");
+      case "./github.js": return import("./github.js");
+      case "./iflow.js": return import("./iflow.js");
+      case "./qoder.js": return import("./qoder.js");
+      case "./minimax-code.js": return import("./minimax-code.js");
+      case "./kiro.js": return import("./kiro.js");
+      case "./kimchi.js": return import("./kimchi.js");
+      case "./codex.js": return import("./codex.js");
+      case "./cursor.js": return import("./cursor.js");
+      case "./vertex.js": return import("./vertex.js");
+      case "./opencode.js": return import("./opencode.js");
+      case "./opencode-go.js": return import("./opencode-go.js");
+      case "./opencode-zen.js": return import("./opencode-zen.js");
+      case "./grok-cli.js": return import("./grok-cli.js");
+      case "./deepseek-web.js": return import("./deepseek-web.js");
+      case "./arena-ai.js": return import("./arena-ai.js");
+      case "./gemini-web.js": return import("./gemini-web.js");
+      case "./kimi-web.js": return import("./kimi-web.js");
+      case "./ollama-local.js": return import("./ollama-local.js");
+      case "./commandcode.js": return import("./commandcode.js");
+      case "./xiaomi-tokenplan.js": return import("./xiaomi-tokenplan.js");
+      case "./xiaomi-mimo.js": return import("./xiaomi-mimo.js");
+      case "./codebuddy-cn.js": return import("./codebuddy-cn.js");
+      case "./codebuddy-intl.js": return import("./codebuddy-intl.js");
+      case "./trae.js": return import("./trae.js");
+      case "./zed.js": return import("./zed.js");
+      case "./windsurf.js": return import("./windsurf.js");
+      case "./devin-cli.js": return import("./devin-cli.js");
+      case "./zcode.js": return import("./zcode.js");
+      case "./adcode.js": return import("./adcode.js");
+      case "./venice.js": return import("./venice.js");
+      case "./aws-quick.js": return import("./aws-quick.js");
+      case "./jetbrains.js": return import("./jetbrains.js");
+      case "./gptme.js": return import("./gptme.js");
+      case "./kilo-free.js": return import("./kilo-free.js");
+      default: throw new Error(`Unknown executor module: ${file}`);
+    }
+  },
+  syncCreate: null,
+});
+
+const freepiEntry = {
+  file: "./freepi.js",
+  exportName: "FreePiExecutor",
+  cacheKey: "freepi",
+  args: [],
+  importMod: () => Promise.resolve({ FreePiExecutor }),
+  syncCreate: () => new FreePiExecutor(),
 };
 
+const cursorEntry = loadLazy("./cursor.js", "CursorExecutor", "cursor");
+const grokCliEntry = loadLazy("./grok-cli.js", "GrokCliExecutor", "grok-cli");
+const deepseekWebEntry = loadLazy("./deepseek-web.js", "DeepSeekWebExecutor", "deepseek-web");
+const arenaAiEntry = loadLazy("./arena-ai.js", "ArenaAIExecutor", "arena-ai");
+const geminiWebEntry = loadLazy("./gemini-web.js", "GeminiWebExecutor", "gemini-web");
+const kimiWebEntry = loadLazy("./kimi-web.js", "KimiWebExecutor", "kimi-web");
+const adcodeEntry = loadLazy("./adcode.js", "AdcodeExecutor", "adcode");
+const veniceEntry = loadLazy("./venice.js", "VeniceExecutor", "venice");
+const awsQuickEntry = loadLazy("./aws-quick.js", "AwsQuickExecutor", "aws-quick");
+const jetbrainsEntry = loadLazy("./jetbrains.js", "JetBrainsExecutor", "jetbrains");
+const gptmeEntry = loadLazy("./gptme.js", "GptMeExecutor", "gptme");
+const kiloFreeEntry = loadLazy("./kilo-free.js", "KiloFreeExecutor", "kilo-free");
+
+const executorFactories = {
+  antigravity: loadLazy("./antigravity.js", "AntigravityExecutor", "antigravity"),
+  azure: loadLazy("./azure.js", "AzureExecutor", "azure"),
+  "gemini-cli": loadLazy("./gemini-cli.js", "GeminiCLIExecutor", "gemini-cli"),
+  github: loadLazy("./github.js", "GithubExecutor", "github"),
+  iflow: loadLazy("./iflow.js", "IFlowExecutor", "iflow"),
+  qoder: loadLazy("./qoder.js", "QoderExecutor", "qoder"),
+  "qoder-cn": loadLazy("./qoder.js", "QoderExecutor", "qoder-cn", ["qoder-cn"]),
+  "minimax-code": loadLazy("./minimax-code.js", "MinimaxCodeExecutor", "minimax-code", ["minimax-code"]),
+  "minimax-code-global": loadLazy("./minimax-code.js", "MinimaxCodeExecutor", "minimax-code-global", ["minimax-code-global"]),
+  kiro: loadLazy("./kiro.js", "KiroExecutor", "kiro"),
+  kimchi: loadLazy("./kimchi.js", "KimchiExecutor", "kimchi"),
+  codex: loadLazy("./codex.js", "CodexExecutor", "codex"),
+  cursor: cursorEntry,
+  cu: cursorEntry, // Alias for cursor
+  vertex: loadLazy("./vertex.js", "VertexExecutor", "vertex", ["vertex"]),
+  "vertex-partner": loadLazy("./vertex.js", "VertexExecutor", "vertex-partner", ["vertex-partner"]),
+  opencode: loadLazy("./opencode.js", "OpenCodeExecutor", "opencode"),
+  "opencode-go": loadLazy("./opencode-go.js", "OpenCodeGoExecutor", "opencode-go"),
+  "opencode-zen": loadLazy("./opencode-zen.js", "OpenCodeZenExecutor", "opencode-zen"),
+  "grok-cli": grokCliEntry,
+  gcli: grokCliEntry, // Alias
+  gb: grokCliEntry, // Alias (Grok Build)
+  "deepseek-web": deepseekWebEntry,
+  dsw: deepseekWebEntry,
+  "deepseek-cookie": deepseekWebEntry,
+  "arena-ai": arenaAiEntry,
+  arena: arenaAiEntry,
+  lmsys: arenaAiEntry,
+  "arena-web": arenaAiEntry,
+  "gemini-web": geminiWebEntry,
+  gweb: geminiWebEntry,
+  "gemini-cookie": geminiWebEntry,
+  "kimi-web": kimiWebEntry,
+  kweb: kimiWebEntry,
+  "kimi-cookie": kimiWebEntry,
+  "ollama-local": loadLazy("./ollama-local.js", "OllamaLocalExecutor", "ollama-local"),
+  commandcode: loadLazy("./commandcode.js", "CommandCodeExecutor", "commandcode"),
+  "xiaomi-tokenplan": loadLazy("./xiaomi-tokenplan.js", "XiaomiTokenplanExecutor", "xiaomi-tokenplan"),
+  "xiaomi-mimo": loadLazy("./xiaomi-mimo.js", "XiaomiMimoExecutor", "xiaomi-mimo"),
+  "codebuddy-cn": loadLazy("./codebuddy-cn.js", "CodeBuddyExecutor", "codebuddy-cn"),
+  "codebuddy-intl": loadLazy("./codebuddy-intl.js", "CodeBuddyIntlExecutor", "codebuddy-intl"),
+  trae: loadLazy("./trae.js", "default", "trae"),
+  zed: loadLazy("./zed.js", "default", "zed"),
+  windsurf: loadLazy("./windsurf.js", "default", "windsurf"),
+  "devin-cli": loadLazy("./devin-cli.js", "DevinCliExecutor", "devin-cli"),
+  zcode: loadLazy("./zcode.js", "ZCodeExecutor", "zcode"),
+  glm: loadLazy("./zcode.js", "ZCodeExecutor", "glm", ["glm"]),
+  "glm-cn": loadLazy("./zcode.js", "ZCodeExecutor", "glm-cn", ["glm-cn"]),
+  adcode: adcodeEntry,
+  adc: adcodeEntry,
+  freepi: freepiEntry,
+  fp: freepiEntry,
+  venice: veniceEntry,
+  "venice-ai": veniceEntry,
+  veniceai: veniceEntry,
+  "aws-quick": awsQuickEntry,
+  aq: awsQuickEntry,
+  jetbrains: jetbrainsEntry,
+  jb: jetbrainsEntry,
+  grazie: jetbrainsEntry,
+  junie: jetbrainsEntry,
+  gptme: gptmeEntry,
+  gm: gptmeEntry,
+  "kilo-free": kiloFreeEntry,
+  kf: kiloFreeEntry,
+};
+
+const executorCache = new Map();
+const inflightLoads = new Map();
 const defaultCache = new Map();
 
+function instantiateExecutor(mod, entry) {
+  const Ctor = entry.exportName === "default" ? (mod.default || mod) : mod[entry.exportName];
+  return new Ctor(...entry.args);
+}
+
+/**
+ * Resolve a provider executor asynchronously using lazy dynamic import(),
+ * loading only the requested provider module into V8 memory.
+ */
+export async function getExecutorAsync(provider) {
+  if (Object.hasOwn(executorFactories, provider)) {
+    const entry = executorFactories[provider];
+    if (executorCache.has(entry.cacheKey)) {
+      return executorCache.get(entry.cacheKey);
+    }
+    if (entry.syncCreate) {
+      const instance = entry.syncCreate();
+      executorCache.set(entry.cacheKey, instance);
+      return instance;
+    }
+    let pending = inflightLoads.get(entry.cacheKey);
+    if (!pending) {
+      pending = entry.importMod().then((mod) => {
+        if (!executorCache.has(entry.cacheKey)) {
+          executorCache.set(entry.cacheKey, instantiateExecutor(mod, entry));
+        }
+        return executorCache.get(entry.cacheKey);
+      }).finally(() => {
+        inflightLoads.delete(entry.cacheKey);
+      });
+      inflightLoads.set(entry.cacheKey, pending);
+    }
+    return pending;
+  }
+  if (!defaultCache.has(provider)) defaultCache.set(provider, new DefaultExecutor(provider));
+  return defaultCache.get(provider);
+}
+
+/**
+ * Synchronous executor lookup (prefers already-loaded cache; falls back to sync require in Node).
+ */
 export function getExecutor(provider) {
-  if (executors[provider]) return executors[provider];
+  if (Object.hasOwn(executorFactories, provider)) {
+    const entry = executorFactories[provider];
+    if (executorCache.has(entry.cacheKey)) {
+      return executorCache.get(entry.cacheKey);
+    }
+    if (entry.syncCreate) {
+      const instance = entry.syncCreate();
+      executorCache.set(entry.cacheKey, instance);
+      return instance;
+    }
+    const resolved = path.resolve(__dirname, entry.file);
+    const mod = syncRequire(/* turbopackIgnore: true */ resolved);
+    const instance = instantiateExecutor(mod, entry);
+    executorCache.set(entry.cacheKey, instance);
+    return instance;
+  }
   if (!defaultCache.has(provider)) defaultCache.set(provider, new DefaultExecutor(provider));
   return defaultCache.get(provider);
 }
 
 export function hasSpecializedExecutor(provider) {
-  return !!executors[provider];
+  return Object.hasOwn(executorFactories, provider);
 }
 
-export { BaseExecutor } from "./base.js";
-export { AntigravityExecutor } from "./antigravity.js";
-export { AzureExecutor } from "./azure.js";
-export { GeminiCLIExecutor } from "./gemini-cli.js";
-export { GithubExecutor } from "./github.js";
-export { IFlowExecutor } from "./iflow.js";
-export { QoderExecutor } from "./qoder.js";
-export { KiroExecutor } from "./kiro.js";
-export { KimchiExecutor } from "./kimchi.js";
-export { CodexExecutor } from "./codex.js";
-export { CursorExecutor } from "./cursor.js";
-export { VertexExecutor } from "./vertex.js";
-export { DefaultExecutor } from "./default.js";
-export { ArenaAIExecutor } from "./arena-ai.js";
-export { OpenCodeExecutor } from "./opencode.js";
-export { OpenCodeGoExecutor } from "./opencode-go.js";
-export { OpenCodeZenExecutor } from "./opencode-zen.js";
-export { GrokCliExecutor } from "./grok-cli.js";
-export { OllamaLocalExecutor } from "./ollama-local.js";
-export { CommandCodeExecutor } from "./commandcode.js";
-export { XiaomiTokenplanExecutor } from "./xiaomi-tokenplan.js";
-export { XiaomiMimoExecutor } from "./xiaomi-mimo.js";
-export { CodeBuddyExecutor } from "./codebuddy-cn.js";
-export { CodeBuddyIntlExecutor } from "./codebuddy-intl.js";
-export { default as TraeExecutor } from "./trae.js";
-export { default as ZedExecutor } from "./zed.js";
-export { default as WindsurfExecutor } from "./windsurf.js";
-export { DevinCliExecutor } from "./devin-cli.js";
-export { ZCodeExecutor } from "./zcode.js";
-export { AdcodeExecutor } from "./adcode.js";
-export { FreePiExecutor } from "./freepi.js";
-export { VeniceExecutor } from "./venice.js";
-export { AwsQuickExecutor } from "./aws-quick.js";
-export { JetBrainsExecutor } from "./jetbrains.js";
-export { GptMeExecutor } from "./gptme.js";
+export { BaseExecutor, DefaultExecutor, FreePiExecutor };
+
+// In Vitest runs, populate dynamic executors via Vite's module loader so legacy
+// synchronous getExecutor() unit tests still share vi.mock() and class prototypes.
+if (process.env.VITEST === "true") {
+  const seen = new Set();
+  const preload = [];
+  for (const [providerKey, entry] of Object.entries(executorFactories)) {
+    if (seen.has(entry.cacheKey)) continue;
+    seen.add(entry.cacheKey);
+    preload.push(getExecutorAsync(providerKey).catch(() => null));
+  }
+  await Promise.all(preload);
+}
