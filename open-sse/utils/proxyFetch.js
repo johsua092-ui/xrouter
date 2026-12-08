@@ -412,7 +412,8 @@ async function createBypassRequest(parsedUrl, realIP, options) {
         // verification works without any extra trust store.
         servername: parsedUrl.hostname,
         path: parsedUrl.pathname + parsedUrl.search,
-        method: options.method || "POST",
+        // Match standard fetch() semantics: default method is GET when omitted.
+        method: options.method || "GET",
         headers: {
           ...rawHeaders,
           Host: parsedUrl.hostname,
