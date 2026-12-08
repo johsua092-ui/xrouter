@@ -1,35 +1,20 @@
 "use server";
 
 import { NextResponse } from "next/server";
-import { exec } from "child_process";
-import { promisify } from "util";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
-
-const execAsync = promisify(exec);
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const getDataDir = () => path.join(os.homedir(), ".local", "share", "kilo");
 const getAuthPath = () => path.join(getDataDir(), "auth.json");
 const getVscodeSettingsPath = () => path.join(os.homedir(), ".config", "Code", "User", "settings.json");
 
 const checkInstalled = async () => {
-  try {
-    const isWindows = os.platform() === "win32";
-    const command = isWindows ? "where kilo" : "which kilo";
-    const env = isWindows
-      ? { ...process.env, PATH: `${process.env.APPDATA}\\npm;${process.env.PATH}` }
-      : process.env;
-    await execAsync(command, { windowsHide: true, env });
-    return true;
-  } catch {
-    try {
-      await fs.access(getAuthPath());
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  return isCommandAvailable("kilo", {
+    includeNpmGlobal: true,
+    candidates: [getAuthPath()],
+  });
 };
 
 const readJson = async (filePath) => {
@@ -52,17 +37,21 @@ const hasXRouterConfig = (auth) => {
   return baseUrl.includes("localhost") || baseUrl.includes("127.0.0.1") || baseUrl.includes("xrouter");
 };
 
-export async function GET() {
+export async function GET(request) {
   try {
     const installed = await checkInstalled();
     if (!installed) {
       return NextResponse.json({ installed: false, settings: null, message: "Kilo Code CLI is not installed" });
     }
     const auth = await readJson(getAuthPath());
+    const hasXRouter = hasXRouterConfig(auth);
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter });
+    }
     return NextResponse.json({
       installed: true,
       settings: { auth: auth ? Object.keys(auth) : [] },
-      hasXRouter: hasXRouterConfig(auth),
+      hasXRouter,
       authPath: getAuthPath(),
     });
   } catch (error) {

@@ -4,10 +4,7 @@ import { NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
-import { exec } from "child_process";
-import { promisify } from "util";
-
-const execAsync = promisify(exec);
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const PROVIDER_ID = "xrouter";
 const getOmpDir = () => path.join(os.homedir(), ".omp", "agent");
@@ -15,24 +12,9 @@ const getOmpDbPath = () => path.join(getOmpDir(), "agent.db");
 const getOmpModelsYmlPath = () => path.join(getOmpDir(), "models.yml");
 
 const checkOmpInstalled = async () => {
-  const isWindows = os.platform() === "win32";
-  try {
-    const command = isWindows ? "where omp" : "which omp";
-    await execAsync(command, { windowsHide: true });
-    return true;
-  } catch {
-    try {
-      await fs.access(getOmpDbPath());
-      return true;
-    } catch {
-      try {
-        await fs.access(getOmpModelsYmlPath());
-        return true;
-      } catch {
-        return false;
-      }
-    }
-  }
+  return isCommandAvailable("omp", {
+    candidates: [getOmpDbPath(), getOmpModelsYmlPath()],
+  });
 };
 
 const readModelsYml = async () => {
@@ -62,7 +44,7 @@ const buildOmpProviderYaml = (baseUrl, apiKey) => {
       type: proxy`;
 };
 
-export async function GET() {
+export async function GET(request) {
   try {
     const installed = await checkOmpInstalled();
     if (!installed) {
@@ -75,6 +57,9 @@ export async function GET() {
 
     const ymlContent = await readModelsYml();
     const hasXRouter = hasXRouterInYml(ymlContent);
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter });
+    }
 
     return NextResponse.json({
       installed: true,

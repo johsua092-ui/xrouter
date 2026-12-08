@@ -1,35 +1,20 @@
 "use server";
 
 import { NextResponse } from "next/server";
-import { exec } from "child_process";
-import { promisify } from "util";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
-
-const execAsync = promisify(exec);
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const getDroidDir = () => path.join(os.homedir(), ".factory");
 const getDroidSettingsPath = () => path.join(getDroidDir(), "settings.json");
 
-// Check if droid CLI is installed (via which/where or config file exists)
+// Check if droid CLI is installed (via PATH or config file exists)
 const checkDroidInstalled = async () => {
-  try {
-    const isWindows = os.platform() === "win32";
-    const command = isWindows ? "where droid" : "which droid";
-    const env = isWindows
-      ? { ...process.env, PATH: `${process.env.APPDATA}\\npm;${process.env.PATH}` }
-      : process.env;
-    await execAsync(command, { windowsHide: true, env });
-    return true;
-  } catch {
-    try {
-      await fs.access(getDroidSettingsPath());
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  return isCommandAvailable("droid", {
+    includeNpmGlobal: true,
+    candidates: [getDroidSettingsPath()],
+  });
 };
 
 // Read current settings.json
@@ -53,7 +38,7 @@ const hasXRouterConfig = (settings) => {
 };
 
 // GET - Check droid CLI and read current settings
-export async function GET() {
+export async function GET(request) {
   try {
     const isInstalled = await checkDroidInstalled();
     
@@ -66,6 +51,9 @@ export async function GET() {
     }
 
     const settings = await readSettings();
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter: hasXRouterConfig(settings) });
+    }
 
     return NextResponse.json({
       installed: true,

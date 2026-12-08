@@ -2,15 +2,26 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { CardSkeleton } from "@/shared/components";
+import dynamic from "next/dynamic";
+import { CardSkeleton } from "@/shared/components/Loading";
 import { CLI_TOOLS } from "@/shared/constants/cliTools";
 import { getModelsByProviderId, PROVIDER_ID_TO_ALIAS } from "@/shared/constants/models";
-import {
-  ClaudeToolCard, CodexToolCard, DroidToolCard, OpenClawToolCard,
-  HermesToolCard, DefaultToolCard, OpenCodeToolCard, CoworkToolCard,
-  ClineToolCard, KiloToolCard, DeepSeekTuiToolCard,
-  JcodeToolCard, GrokBuildToolCard, GenericCliToolCard,
-} from "../components";
+
+const cardLoading = () => <CardSkeleton />;
+const ClaudeToolCard = dynamic(() => import("../components/ClaudeToolCard"), { loading: cardLoading });
+const CodexToolCard = dynamic(() => import("../components/CodexToolCard"), { loading: cardLoading });
+const DroidToolCard = dynamic(() => import("../components/DroidToolCard"), { loading: cardLoading });
+const OpenClawToolCard = dynamic(() => import("../components/OpenClawToolCard"), { loading: cardLoading });
+const HermesToolCard = dynamic(() => import("../components/HermesToolCard"), { loading: cardLoading });
+const DefaultToolCard = dynamic(() => import("../components/DefaultToolCard"), { loading: cardLoading });
+const OpenCodeToolCard = dynamic(() => import("../components/OpenCodeToolCard"), { loading: cardLoading });
+const CoworkToolCard = dynamic(() => import("../components/CoworkToolCard"), { loading: cardLoading });
+const ClineToolCard = dynamic(() => import("../components/ClineToolCard"), { loading: cardLoading });
+const KiloToolCard = dynamic(() => import("../components/KiloToolCard"), { loading: cardLoading });
+const DeepSeekTuiToolCard = dynamic(() => import("../components/DeepSeekTuiToolCard"), { loading: cardLoading });
+const JcodeToolCard = dynamic(() => import("../components/JcodeToolCard"), { loading: cardLoading });
+const GrokBuildToolCard = dynamic(() => import("../components/GrokBuildToolCard"), { loading: cardLoading });
+const GenericCliToolCard = dynamic(() => import("../components/GenericCliToolCard"), { loading: cardLoading });
 
 const CLOUD_URL = process.env.NEXT_PUBLIC_CLOUD_URL;
 
@@ -62,7 +73,10 @@ export default function ToolDetailClient({ toolId, machineId }) {
         if (mounted) setLoading(false);
       }
     })();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+      try { sessionStorage.setItem("xr_cli_tools_dirty", "1"); } catch {}
+    };
   }, []);
 
   const getActiveProviders = () => connections.filter(c => c.isActive !== false);

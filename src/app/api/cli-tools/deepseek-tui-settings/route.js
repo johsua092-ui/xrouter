@@ -1,13 +1,10 @@
 "use server";
 
 import { NextResponse } from "next/server";
-import { exec } from "child_process";
-import { promisify } from "util";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
-
-const execAsync = promisify(exec);
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const PROVIDER_NAME = "xrouter";
 
@@ -68,19 +65,9 @@ const DEFAULT_CONFIG = `provider = "deepseek"
 `;
 
 const checkDeepSeekInstalled = async () => {
-    try {
-        const isWindows = os.platform() === "win32";
-        const command = isWindows ? "where deepseek" : "which deepseek";
-        await execAsync(command, { windowsHide: true });
-        return true;
-    } catch {
-        try {
-            await fs.access(getDeepSeekConfigPath());
-            return true;
-        } catch {
-            return false;
-        }
-    }
+    return isCommandAvailable("deepseek", {
+        candidates: [getDeepSeekConfigPath()],
+    });
 };
 
 const readConfigToml = async () => {
@@ -102,7 +89,7 @@ const hasXRouterConfig = (config) => {
     return /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(openaiSection.base_url);
 };
 
-export async function GET() {
+export async function GET(request) {
     try {
         const installed = await checkDeepSeekInstalled();
         if (!installed) {
@@ -110,10 +97,14 @@ export async function GET() {
         }
         const toml = await readConfigToml();
         const config = parseToml(toml);
+        const hasXRouter = hasXRouterConfig(config);
+        if (isSummaryRequest(request)) {
+            return NextResponse.json({ installed: true, hasXRouter });
+        }
         return NextResponse.json({
             installed: true,
             settings: config,
-            hasXRouter: hasXRouterConfig(config),
+            hasXRouter,
             configPath: getDeepSeekConfigPath(),
         });
     } catch (error) {

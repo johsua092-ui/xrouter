@@ -2,19 +2,20 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Card } from "@/shared/components";
+import Card from "@/shared/components/Card";
 
 // Derive simple connected/configured/not-installed status from API payload
-function getStatus(status, tool) {
+function getStatus(status, tool, loading) {
   if (tool?.configType === "guide") return { label: "Guide", cls: "bg-info-bg text-info" };
+  if (loading && !status) return { label: "Checking...", cls: "bg-surface-2 text-muted animate-pulse" };
   if (!status) return { label: "Unknown", cls: "bg-surface-2 text-muted" };
   if (!status.installed) return { label: "Not installed", cls: "bg-surface-2 text-muted" };
-  if (status.hasXRouter) return { label: "Connected", cls: "bg-success-bg text-success" };
+  if (status.hasXRouter || status.has9Router) return { label: "Connected", cls: "bg-success-bg text-success" };
   return { label: "Not configured", cls: "bg-warning-bg text-warning" };
 }
 
-export default function ToolSummaryCard({ toolId, tool, status }) {
-  const s = getStatus(status, tool);
+export default function ToolSummaryCard({ toolId, tool, status, loading = false }) {
+  const s = getStatus(status, tool, loading);
   return (
     <Link href={`/dashboard/cli-tools/${toolId}`} className="block">
       <Card padding="sm" className="h-full overflow-hidden hover:border-primary/50 transition-colors cursor-pointer">

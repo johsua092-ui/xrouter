@@ -1,16 +1,13 @@
 "use server";
 
 import { NextResponse } from "next/server";
-import { exec } from "child_process";
-import { promisify } from "util";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
 import { ALIAS_TO_ID } from "@/shared/constants/providers";
 import { PROVIDER_ID_TO_ALIAS } from "@/shared/constants/models";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
-
-const execAsync = promisify(exec);
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const getConfigDir = () => path.join(os.homedir(), ".config", "opencode");
 const getConfigPath = () => path.join(getConfigDir(), "opencode.json");
@@ -32,24 +29,12 @@ const buildEffortVariants = (fullModelId) => {
   return Object.fromEntries(levels.map((level) => [level, { reasoningEffort: level }]));
 };
 
-// Check if opencode CLI is installed (via which/where or config file exists)
+// Check if opencode CLI is installed (via PATH or config file exists)
 const checkOpenCodeInstalled = async () => {
-  try {
-    const isWindows = os.platform() === "win32";
-    const command = isWindows ? "where opencode" : "which opencode";
-    const env = isWindows
-      ? { ...process.env, PATH: `${process.env.APPDATA}\\npm;${process.env.PATH}` }
-      : process.env;
-    await execAsync(command, { windowsHide: true, env });
-    return true;
-  } catch {
-    try {
-      await fs.access(getConfigPath());
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  return isCommandAvailable("opencode", {
+    includeNpmGlobal: true,
+    candidates: [getConfigPath()],
+  });
 };
 
 const readConfig = async () => {
@@ -74,7 +59,7 @@ const hasXRouterConfig = (config) => {
 };
 
 // GET - Check opencode CLI and read current settings
-export async function GET() {
+export async function GET(request) {
   try {
     const isInstalled = await checkOpenCodeInstalled();
 
@@ -87,6 +72,9 @@ export async function GET() {
     }
 
     const config = await readConfig();
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter: hasXRouterConfig(config) });
+    }
     const providerConfig = config?.provider?.["xrouter"];
     const modelMap = providerConfig?.models || {};
 

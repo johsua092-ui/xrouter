@@ -8,6 +8,7 @@ import crypto from "crypto";
 import { DEFAULT_PLUGINS, LOCAL_STDIO_PLUGINS, buildManagedMcpServers } from "@/shared/constants/coworkPlugins";
 import { UPDATER_CONFIG } from "@/shared/constants/config";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
+import { isSummaryRequest } from "../_cliDetect";
 
 const APP_PORT = UPDATER_CONFIG.appPort;
 const CLI_TOKEN_HEADER = "x-9r-cli-token";
@@ -241,7 +242,7 @@ async function writeSkipApprovals(managedServers) {
   return { written: Object.keys(skip).length };
 }
 
-export async function GET() {
+export async function GET(request) {
   try {
     const installed = await checkInstalled();
     if (!installed) {
@@ -254,11 +255,14 @@ export async function GET() {
     const config = configPath ? await readJson(configPath) : null;
 
     const baseUrl = config?.inferenceGatewayBaseUrl || null;
+    const hasXRouter = !!(config?.inferenceProvider === PROVIDER && baseUrl);
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter });
+    }
     const models = Array.isArray(config?.inferenceModels)
       ? config.inferenceModels.map((m) => (typeof m === "string" ? m : m?.name)).filter(Boolean)
       : [];
     const managedMcp = Array.isArray(config?.managedMcpServers) ? config.managedMcpServers : [];
-    const hasXRouter = !!(config?.inferenceProvider === PROVIDER && baseUrl);
 
     // Active local plugins = managedMcp entries whose URL points at our inline bridge.
     const stdioNames = new Set(LOCAL_STDIO_PLUGINS.map((p) => p.name));

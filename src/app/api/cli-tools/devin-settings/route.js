@@ -6,6 +6,7 @@ import { promisify } from "util";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const execAsync = promisify(exec);
 
@@ -35,14 +36,9 @@ const candidateDevinPaths = () => {
 };
 
 const checkDevinInstalled = async () => {
-  // 1. PATH lookup
-  try {
-    const isWindows = os.platform() === "win32";
-    const command = isWindows ? "where devin" : "which devin";
-    await execAsync(command, { windowsHide: true });
+  // 1. Pure-Node PATH lookup
+  if (await isCommandAvailable("devin")) {
     return { installed: true, source: "path" };
-  } catch {
-    // fall through to filesystem probes
   }
   // 2. Known installer paths
   for (const candidate of candidateDevinPaths()) {
@@ -56,7 +52,7 @@ const checkDevinInstalled = async () => {
 
 const readDevinVersion = async () => {
   try {
-    const { stdout } = await execAsync("devin --version", { windowsHide: true });
+    const { stdout } = await execAsync("devin --version", { windowsHide: true, timeout: 2000 });
     return stdout.trim().split("\n")[0] || null;
   } catch {
     return null;
@@ -64,7 +60,7 @@ const readDevinVersion = async () => {
 };
 
 // GET — install detection only. No config to write: the binary handles its own auth.
-export async function GET() {
+export async function GET(request) {
   try {
     const { installed, source } = await checkDevinInstalled();
     if (!installed) {
@@ -73,6 +69,9 @@ export async function GET() {
         message: "Devin CLI is not installed. Install it from https://cli.devin.ai and run `devin auth login`.",
         installUrl: "https://cli.devin.ai",
       });
+    }
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter: false });
     }
     const version = await readDevinVersion();
     return NextResponse.json({

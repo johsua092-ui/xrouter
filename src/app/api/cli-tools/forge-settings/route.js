@@ -4,29 +4,16 @@ import { NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
-import { exec } from "child_process";
-import { promisify } from "util";
 import { parseTOML, stringifyTOML } from "confbox";
-
-const execAsync = promisify(exec);
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const getForgeDir = () => path.join(os.homedir(), ".forge");
 const getForgeConfigPath = () => path.join(getForgeDir(), "config.toml");
 
 const checkForgeInstalled = async () => {
-  const isWindows = os.platform() === "win32";
-  try {
-    const command = isWindows ? "where forge" : "which forge";
-    await execAsync(command, { windowsHide: true });
-    return true;
-  } catch {
-    try {
-      await fs.access(getForgeConfigPath());
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  return isCommandAvailable("forge", {
+    candidates: [getForgeConfigPath()],
+  });
 };
 
 const hasXRouterConfig = (content) => {
@@ -42,7 +29,7 @@ const readConfig = async () => {
   }
 };
 
-export async function GET() {
+export async function GET(request) {
   try {
     const installed = await checkForgeInstalled();
     if (!installed) {
@@ -54,6 +41,10 @@ export async function GET() {
     }
 
     const content = await readConfig();
+    const hasXRouter = hasXRouterConfig(content);
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter });
+    }
     let config = null;
     try {
       if (content) config = parseTOML(content);
@@ -62,7 +53,7 @@ export async function GET() {
     return NextResponse.json({
       installed: true,
       config,
-      hasXRouter: hasXRouterConfig(content),
+      hasXRouter,
       configPath: getForgeConfigPath(),
     });
   } catch (err) {

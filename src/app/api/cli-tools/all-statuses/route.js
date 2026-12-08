@@ -1,6 +1,7 @@
 "use server";
 
 import { NextResponse } from "next/server";
+import { getCachedCliStatuses, isRefreshRequest, withTimeout } from "../_cliDetect";
 import { GET as claudeGet } from "../claude-settings/route";
 import { GET as codexGet } from "../codex-settings/route";
 import { GET as opencodeGet } from "../opencode-settings/route";
@@ -44,17 +45,26 @@ const STATUS_GETTERS = {
 };
 
 // Batch endpoint: gather all CLI tool statuses in one round-trip
-export async function GET() {
-  const entries = await Promise.all(
-    Object.entries(STATUS_GETTERS).map(async ([toolId, getter]) => {
-      try {
-        const res = await getter();
-        const data = await res.json();
-        return [toolId, data];
-      } catch {
-        return [toolId, null];
-      }
-    })
+export async function GET(request) {
+  const forceRefresh = isRefreshRequest(request);
+  const data = await getCachedCliStatuses(
+    async () => {
+      const summaryReq = new Request("http://localhost/api/cli-tools/all-statuses?summary=1");
+      const entries = await Promise.all(
+        Object.entries(STATUS_GETTERS).map(async ([toolId, getter]) => {
+          try {
+            const res = await withTimeout(getter(summaryReq), 2500, null);
+            if (!res) return [toolId, null];
+            const payload = await res.json();
+            return [toolId, payload];
+          } catch {
+            return [toolId, null];
+          }
+        })
+      );
+      return Object.fromEntries(entries);
+    },
+    { forceRefresh }
   );
-  return NextResponse.json(Object.fromEntries(entries));
+  return NextResponse.json(data);
 }

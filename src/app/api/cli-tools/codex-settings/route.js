@@ -1,14 +1,11 @@
 import { NextResponse } from "next/server";
-import { exec } from "child_process";
-import { promisify } from "util";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
 import { parseTOML, stringifyTOML } from "confbox";
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 export const dynamic = "force-dynamic";
-
-const execAsync = promisify(exec);
 
 const getCodexDir = () => path.join(os.homedir(), ".codex");
 const getCodexConfigPath = () => path.join(getCodexDir(), "config.toml");
@@ -41,24 +38,12 @@ const deleteNestedSection = (obj, dottedKey) => {
   delete cur[keys[keys.length - 1]];
 };
 
-// Check if codex CLI is installed (via which/where or config file exists)
+// Check if codex CLI is installed (via PATH or config file exists)
 const checkCodexInstalled = async () => {
-  try {
-    const isWindows = os.platform() === "win32";
-    const command = isWindows ? "where codex" : "which codex";
-    const env = isWindows
-      ? { ...process.env, PATH: `${process.env.APPDATA}\\npm;${process.env.PATH}` }
-      : process.env;
-    await execAsync(command, { windowsHide: true, env });
-    return true;
-  } catch {
-    try {
-      await fs.access(getCodexConfigPath());
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  return isCommandAvailable("codex", {
+    includeNpmGlobal: true,
+    candidates: [getCodexConfigPath()],
+  });
 };
 
 // Read current config.toml
@@ -80,7 +65,7 @@ const hasXRouterConfig = (config) => {
 };
 
 // GET - Check codex CLI and read current settings
-export async function GET() {
+export async function GET(request) {
   try {
     const isInstalled = await checkCodexInstalled();
     
@@ -93,6 +78,9 @@ export async function GET() {
     }
 
     const config = await readConfig();
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter: hasXRouterConfig(config) });
+    }
 
     return NextResponse.json({
       installed: true,

@@ -1,10 +1,9 @@
 "use server";
 
 import { NextResponse } from "next/server";
-import { exec } from "child_process";
-import { promisify } from "util";
 import fs from "fs/promises";
 import os from "os";
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 import {
   buildModelBlock,
@@ -28,8 +27,6 @@ import {
   removeStt9Router,
 } from "./hermesYaml.js";
 import { resolveHermesHome, listProfiles, dirExists } from "./hermesProfiles.js";
-
-const execAsync = promisify(exec);
 
 const PROVIDER_NAME = "xrouter";
 const API_KEY_ENV = "OPENAI_API_KEY";
@@ -88,19 +85,9 @@ const writeHomeEnv = async (home, apiKey) => {
 };
 
 const checkHermesInstalled = async () => {
-  try {
-    const isWindows = os.platform() === "win32";
-    const command = isWindows ? "where hermes" : "which hermes";
-    await execAsync(command, { windowsHide: true });
-    return true;
-  } catch {
-    try {
-      await fs.access(resolveHermesHome(null).configPath);
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  return isCommandAvailable("hermes", {
+    candidates: [resolveHermesHome(null).configPath],
+  });
 };
 
 export async function GET(request) {
@@ -120,12 +107,17 @@ export async function GET(request) {
     const model = parseModelBlock(yaml);
     const delegation = parseDelegationBlock(yaml);
     const auxiliary = parseAuxRoles(yaml);
+    const has9Router = has9RouterConfig(model) || has9RouterConfig(delegation) || Object.values(auxiliary).some(has9RouterConfig);
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, has9Router, hasXRouter: has9Router });
+    }
     const stt = parseSttBlock(yaml);
     return NextResponse.json({
       installed: true,
       profile: { name: home.name, dir: home.dir, isDefault: home.isDefault },
       settings: { model, delegation, auxiliary, stt },
-      has9Router: has9RouterConfig(model) || has9RouterConfig(delegation) || Object.values(auxiliary).some(has9RouterConfig),
+      has9Router,
+      hasXRouter: has9Router,
       has9RouterStt: is9RouterStt(stt),
       configPath: home.configPath,
     });

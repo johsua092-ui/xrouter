@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Card } from "@/shared/components";
+import Card from "@/shared/components/Card";
 import Image from "next/image";
 
 /**
