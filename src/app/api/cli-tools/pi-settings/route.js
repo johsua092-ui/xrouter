@@ -4,10 +4,7 @@ import { NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
-import { exec } from "child_process";
-import { promisify } from "util";
-
-const execAsync = promisify(exec);
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const getPiModelsJsonPath = () => {
   const agentPath = path.join(os.homedir(), ".pi", "agent", "models.json");
@@ -17,24 +14,9 @@ const getPiModelsJsonPath = () => {
 const getPiDir = () => path.dirname(getPiModelsJsonPath());
 
 const checkPiInstalled = async () => {
-  const isWindows = os.platform() === "win32";
-  try {
-    const command = isWindows ? "where pi" : "which pi";
-    await execAsync(command, { windowsHide: true });
-    return true;
-  } catch {
-    try {
-      await fs.access(getPiModelsJsonPath());
-      return true;
-    } catch {
-      try {
-        await fs.access(path.join(os.homedir(), ".pi", "models.json"));
-        return true;
-      } catch {
-        return false;
-      }
-    }
-  }
+  return isCommandAvailable("pi", {
+    candidates: [getPiModelsJsonPath(), path.join(os.homedir(), ".pi", "models.json")],
+  });
 };
 
 const hasXRouterConfig = (settings) => {
@@ -73,7 +55,7 @@ const readConfig = async () => {
   }
 };
 
-export async function GET() {
+export async function GET(request) {
   try {
     const installed = await checkPiInstalled();
     if (!installed) {
@@ -85,12 +67,16 @@ export async function GET() {
     }
 
     const config = await readConfig();
+    const hasXRouter = hasXRouterConfig(config);
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter });
+    }
     const configPath = await resolveModelsJsonPath();
 
     return NextResponse.json({
       installed: true,
       config,
-      hasXRouter: hasXRouterConfig(config),
+      hasXRouter,
       configPath,
     });
   } catch (err) {

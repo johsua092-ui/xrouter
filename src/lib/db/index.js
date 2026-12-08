@@ -2,6 +2,8 @@
 import { getAdapter } from "./driver.js";
 import { stringifyJson, parseJson } from "./helpers/jsonCol.js";
 import { sealCredential, unsealCredential, tryUnsealCredential } from "../vault/credentialVault.js";
+import { invalidateSettingsCache } from "./repos/settingsRepo.js";
+import { invalidateApiKeyValidationCache } from "./repos/apiKeysRepo.js";
 
 const CONNECTION_CREDENTIAL_FIELDS = ["apiKey", "accessToken", "refreshToken"];
 const IMPORT_UNSEAL_ERROR_MSG =
@@ -65,7 +67,7 @@ function prepareImportedConnection(conn) {
 
 // Settings
 export {
-  getSettings, updateSettings, isCloudEnabled, getCloudUrl, exportSettings,
+  getSettings, updateSettings, isCloudEnabled, getCloudUrl, exportSettings, invalidateSettingsCache,
 } from "./repos/settingsRepo.js";
 
 // Provider connections
@@ -92,7 +94,7 @@ export {
 
 // API keys
 export {
-  getApiKeys, getApiKeyById, getApiKeyByKey, createApiKey, updateApiKey, rotateApiKey, deleteApiKey, validateApiKey, recordApiKeyUsageInWindow,
+  getApiKeys, getApiKeyById, getApiKeyByKey, createApiKey, updateApiKey, rotateApiKey, deleteApiKey, validateApiKey, recordApiKeyUsageInWindow, invalidateApiKeyValidationCache,
 } from "./repos/apiKeysRepo.js";
 
 // Combos
@@ -298,6 +300,7 @@ export async function importDb(payload) {
     if (payload.settings !== undefined) {
       db.run(`DELETE FROM settings`);
       db.run(`INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`, [stringifyJson(payload.settings)]);
+      invalidateSettingsCache();
     }
 
     if (payload.providerConnections !== undefined) {
@@ -375,6 +378,7 @@ export async function importDb(payload) {
           ]
         );
       }
+      invalidateApiKeyValidationCache();
     }
 
     if (payload.combos !== undefined) {
@@ -545,6 +549,7 @@ export async function importDbProgressive(payload, onProgress) {
       db.run(`DELETE FROM settings`);
       db.run(`INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`, [stringifyJson(payload.settings)]);
     });
+    invalidateSettingsCache();
     await finishStage("settings", stages.findIndex(([name]) => name === "settings"));
   }
 

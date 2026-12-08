@@ -10,23 +10,32 @@ const require = createRequire(import.meta.url);
 let server;
 let baseUrl;
 let seenHeaders;
+let prevPort;
 
 beforeAll(async () => {
+  prevPort = process.env.PORT;
   require("../../custom-server.js");
   server = http.createServer((req, res) => {
     seenHeaders = req.headers;
     res.end("ok");
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const port = server.address().port;
+  process.env.PORT = String(port);
+  baseUrl = `http://127.0.0.1:${port}`;
 });
 
 afterAll(async () => {
+  if (prevPort === undefined) delete process.env.PORT;
+  else process.env.PORT = prevPort;
   await new Promise((resolve) => server.close(resolve));
 });
 
 async function get(headers = {}) {
-  await fetch(baseUrl, { headers });
+  const res = await fetch(`${baseUrl}/api/health`, { headers, redirect: "manual" });
+  if (res.status !== 200) {
+    throw new Error(`Unexpected guard status ${res.status}: ${await res.text()}`);
+  }
   return seenHeaders;
 }
 

@@ -228,60 +228,81 @@ process.on("unhandledRejection", (err) => {
 // /api/* route unauthenticated and never asked for a password. Wrapping the
 // HTTP handler keeps src/dashboardGuard.js the single source of truth for which
 // paths are public, so no path list is duplicated here.
+const REPO_SEARCH_DIRS = [__dirname, path.join(__dirname, "..")];
+function resolveRepoFile(rel) {
+  return REPO_SEARCH_DIRS.map((d) => path.join(d, rel)).find((p) => fs.existsSync(p));
+}
+
 let guardModulePromise = null;
-let guardHooksInstalled = false;
+let guardHooksRegistered = false;
+async function ensureAuthGuardHooksRegistered() {
+  const hooksPath = resolveRepoFile(path.join("scripts", "auth-guard-hooks.mjs"));
+  if (!hooksPath) return false;
+  if (!guardHooksRegistered) {
+    const nodeModule = require("node:module");
+    const hooks = await import(pathToFileURL(hooksPath).href);
+    // Prefer synchronous in-thread hooks (Node >= 22.15). The worker-thread
+    // module.register() path forces a synchronous round-trip on every module
+    // resolution Next performs per dynamic request, which measured ~110 ms of
+    // latency on /api/health and even on 404s. registerHooks() does the same
+    // aliasing in-process for microseconds.
+    // Registered once per process: a failed guard load re-arms itself, and hooks
+    // cannot be deregistered, so repeated attempts would stack duplicate resolvers.
+    const canSync =
+      typeof nodeModule.registerHooks === "function" &&
+      typeof hooks.resolveSync === "function" &&
+      typeof hooks.loadSync === "function";
+    if (canSync) {
+      try {
+        nodeModule.registerHooks({ resolve: hooks.resolveSync, load: hooks.loadSync });
+        guardHooksRegistered = true;
+      } catch (error) {
+        console.error("[AuthGuard] registerHooks failed, falling back to worker hooks:", error && error.message);
+      }
+    }
+    if (!guardHooksRegistered) {
+      nodeModule.register(pathToFileURL(hooksPath).href);
+      guardHooksRegistered = true;
+    }
+  }
+  return true;
+}
+
 function getGuardModule() {
   if (!guardModulePromise) {
-    guardModulePromise = (async () => {
-      const dirs = [__dirname, path.join(__dirname, "..")];
-      const resolve = (rel) => dirs.map((d) => path.join(d, rel)).find((p) => fs.existsSync(p));
-      const hooksPath = resolve(path.join("scripts", "auth-guard-hooks.mjs"));
-      const guardPath = resolve(path.join("src", "dashboardGuard.js"));
-      if (!hooksPath || !guardPath) return null;
-      const nodeModule = require("node:module");
-      const hooks = await import(pathToFileURL(hooksPath).href);
-      // Prefer synchronous in-thread hooks (Node >= 22.15). The worker-thread
-      // module.register() path forces a synchronous round-trip on every module
-      // resolution Next performs per dynamic request, which measured ~110 ms of
-      // latency on /api/health and even on 404s. registerHooks() does the same
-      // aliasing in-process for microseconds.
-      // Registered once per process: a failed guard load re-arms itself (see the
-      // finally below), and hooks cannot be deregistered, so repeated attempts
-      // would stack duplicate resolvers on every retry.
-      if (!guardHooksInstalled) {
-        const canSync =
-          typeof nodeModule.registerHooks === "function" &&
-          typeof hooks.resolveSync === "function" &&
-          typeof hooks.loadSync === "function";
-        if (canSync) {
-          try {
-            nodeModule.registerHooks({ resolve: hooks.resolveSync, load: hooks.loadSync });
-            guardHooksInstalled = true;
-          } catch (error) {
-            console.error("[AuthGuard] registerHooks failed, falling back to worker hooks:", error && error.message);
-          }
-        }
-        if (!guardHooksInstalled) {
-          nodeModule.register(pathToFileURL(hooksPath).href);
-          guardHooksInstalled = true;
-        }
-      }
+    const pending = (async () => {
+      const guardPath = resolveRepoFile(path.join("src", "dashboardGuard.js"));
+      if (!guardPath || !(await ensureAuthGuardHooksRegistered())) return null;
       return await import(pathToFileURL(guardPath).href);
     })().catch((error) => {
       console.error("[AuthGuard] load failed:", error && (error.stack || error.message));
       return null;
     });
+    guardModulePromise = pending;
+    // Clear the cached promise only if loading failed (settled to null) so transient
+    // startup/rebuild errors self-heal without re-registering ESM hooks on healthy traffic.
+    pending.then((mod) => {
+      if (!mod && guardModulePromise === pending) guardModulePromise = null;
+    });
   }
-  // A failed load must not stay cached: the promise settles to null forever,
-  // and `if (!guardModulePromise)` never fires again — every later request then
-  // answers 503 "Auth guard unavailable" until the process restarts. Clearing
-  // the slot from the promise's own finally re-arms the next request, so a
-  // transient failure (files mid-rebuild, a bad import once) self-heals.
-  const pending = guardModulePromise;
-  pending.finally(() => {
-    if (guardModulePromise === pending) guardModulePromise = null;
-  });
-  return pending;
+  return guardModulePromise;
+}
+
+function resolveRequestOrigin(req) {
+  const proto = (req.headers && (req.headers["x-9r-forwarded-proto"] || req.headers["x-forwarded-proto"] || req.headers["x-forwarded-protocol"])) || "http";
+  const host = (req.headers && (req.headers["x-9r-forwarded-host"] || req.headers["x-forwarded-host"] || req.headers["host"])) || "localhost";
+  return `${proto}://${host}`;
+}
+
+function toStandardHeaders(rawHeaders) {
+  const standardHeaders = new Headers();
+  if (!rawHeaders) return standardHeaders;
+  for (const [k, v] of Object.entries(rawHeaders)) {
+    if (v === undefined) continue;
+    if (Array.isArray(v)) v.forEach((val) => standardHeaders.append(k, val));
+    else standardHeaders.set(k, v);
+  }
+  return standardHeaders;
 }
 
 // M11 fix: normalize dot-segments before the skip test — the old unanchored
@@ -308,27 +329,22 @@ function toGuardRequest(req) {
   const pathname = normalizedPathname(url); // M11: guard sees the path Next will actually route
   const search = qIndex === -1 ? "" : url.slice(qIndex + 1);
   const rawCookies = req.headers && req.headers.cookie ? req.headers.cookie : "";
-  const standardHeaders = new Headers();
-  if (req.headers) {
-    for (const [k, v] of Object.entries(req.headers)) {
-      if (v !== undefined) {
-        if (Array.isArray(v)) v.forEach((val) => standardHeaders.append(k, val));
-        else standardHeaders.set(k, v);
-      }
-    }
-  }
-  const proto = (req.headers && (req.headers["x-9r-forwarded-proto"] || req.headers["x-forwarded-proto"] || req.headers["x-forwarded-protocol"])) || "http";
-  const host = (req.headers && (req.headers["x-9r-forwarded-host"] || req.headers["x-forwarded-host"] || req.headers["host"])) || "localhost";
   return {
     method: req.method || "GET",
-    url: `${proto}://${host}${url}`,
+    url: `${resolveRequestOrigin(req)}${url}`,
     nextUrl: { pathname, searchParams: new URLSearchParams(search) },
-    headers: standardHeaders,
+    headers: toStandardHeaders(req.headers),
     cookies: {
       get(name) {
+        if (!rawCookies) return undefined;
         const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const m = rawCookies.match(new RegExp("(?:^|;\\s*)" + esc + "=([^;]*)"));
-        return m ? { name, value: decodeURIComponent(m[1]) } : undefined;
+        if (!m) return undefined;
+        try {
+          return { name, value: decodeURIComponent(m[1]) };
+        } catch {
+          return undefined;
+        }
       },
     },
   };
@@ -470,7 +486,10 @@ http.createServer = (...args) => {
     // Auth gate ahead of Next; runAuthGuard resolves false when the request
     // may pass through, true when it already answered (401 or redirect).
     return runAuthGuard(req, res)
-      .then((handled) => { if (!handled) return handler(req, res); })
+      .then((handled) => {
+        if (handled) return;
+        return handler(req, res);
+      })
       .catch((error) => {
         // L2 fix: never fall back to passing the request through.
         console.error("[AuthGuard] request failed (failing closed):", error && error.message);

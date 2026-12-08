@@ -4,11 +4,8 @@ import { NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
-import { exec } from "child_process";
-import { promisify } from "util";
 import { parseTOML, stringifyTOML } from "confbox";
-
-const execAsync = promisify(exec);
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const getJcodeConfigDir = () => path.join(os.homedir(), ".jcode");
 const getConfigPath = () => path.join(getJcodeConfigDir(), "config.toml");
@@ -19,19 +16,9 @@ const getProviderEnvPath = () => {
 };
 
 const checkJcodeInstalled = async () => {
-  try {
-    const isWindows = os.platform() === "win32";
-    const command = isWindows ? "where jcode" : "which jcode";
-    await execAsync(command, { windowsHide: true });
-    return true;
-  } catch {
-    try {
-      await fs.access(getJcodeConfigDir());
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  return isCommandAvailable("jcode", {
+    candidates: [getJcodeConfigDir()],
+  });
 };
 
 const readConfig = async () => {
@@ -107,7 +94,7 @@ const writeProviderEnv = async (env) => {
   await fs.writeFile(envPath, content, "utf-8");
 };
 
-export async function GET() {
+export async function GET(request) {
   const isInstalled = await checkJcodeInstalled();
 
   if (!isInstalled) {
@@ -119,6 +106,9 @@ export async function GET() {
 
   const config = await readConfig();
   const hasXRouter = hasXRouterConfig(config);
+  if (isSummaryRequest(request)) {
+    return NextResponse.json({ installed: true, hasXRouter });
+  }
 
   return NextResponse.json({
     installed: true,

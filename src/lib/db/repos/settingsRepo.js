@@ -81,9 +81,25 @@ const DEFAULT_SETTINGS = {
   providerOverrides: {},
 };
 
-async function readRaw() {
-  const db = await getAdapter();
-  const row = db.get(`SELECT data FROM settings WHERE id = 1`);
+const SETTINGS_CACHE_TTL_MS = 5000;
+const SETTINGS_CACHE_GLOBAL_KEY = "__xrouterSettingsCache";
+
+function getSettingsCacheEntry() {
+  return globalThis[SETTINGS_CACHE_GLOBAL_KEY] || null;
+}
+
+function setSettingsCacheEntry(entry) {
+  globalThis[SETTINGS_CACHE_GLOBAL_KEY] = entry;
+}
+
+/** Clear the shared settings cache after out-of-band DB writes or tests. */
+export function invalidateSettingsCache() {
+  globalThis[SETTINGS_CACHE_GLOBAL_KEY] = null;
+}
+
+async function readRaw(db) {
+  const adapter = db || await getAdapter();
+  const row = adapter.get(`SELECT data FROM settings WHERE id = 1`);
   return row ? parseJson(row.data, {}) : {};
 }
 
@@ -117,8 +133,16 @@ export function mergeWithDefaults(raw) {
 }
 
 export async function getSettings() {
-  const raw = await readRaw();
-  return mergeWithDefaults(raw);
+  const db = await getAdapter();
+  const now = Date.now();
+  const cached = getSettingsCacheEntry();
+  if (cached && cached.adapter === db && now < cached.expiresAt) {
+    return { ...cached.value };
+  }
+  const raw = await readRaw(db);
+  const merged = mergeWithDefaults(raw);
+  setSettingsCacheEntry({ adapter: db, value: merged, expiresAt: now + SETTINGS_CACHE_TTL_MS });
+  return { ...merged };
 }
 
 // Atomic read-merge-write inside transaction (prevents losing concurrent updates)
@@ -134,7 +158,9 @@ export async function updateSettings(updates) {
       [stringifyJson(next)],
     );
   });
-  return mergeWithDefaults(next);
+  const merged = mergeWithDefaults(next);
+  setSettingsCacheEntry({ adapter: db, value: merged, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS });
+  return { ...merged };
 }
 
 export async function isCloudEnabled() {

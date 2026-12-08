@@ -1,12 +1,11 @@
 "use server";
 
 import { NextResponse } from "next/server";
-import { exec } from "child_process";
-import { promisify } from "util";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 import {
   applyGrokBuildConfig,
   GROK_SUBAGENT_TYPES,
@@ -14,26 +13,14 @@ import {
   resetGrokBuildConfig,
 } from "@/lib/grokBuildConfig";
 
-const execAsync = promisify(exec);
-
 const getGrokDir = () => path.join(os.homedir(), ".grok");
 const getGrokConfigPath = () => path.join(getGrokDir(), "config.toml");
 const getGrokBinPath = () => path.join(getGrokDir(), "bin", "grok");
 
 const checkGrokInstalled = async () => {
-  try {
-    const isWindows = os.platform() === "win32";
-    await execAsync(isWindows ? "where grok" : "which grok", { windowsHide: true });
-    return true;
-  } catch {
-    for (const candidate of [getGrokBinPath(), getGrokConfigPath()]) {
-      try {
-        await fs.access(candidate);
-        return true;
-      } catch { /* try next */ }
-    }
-    return false;
-  }
+  return isCommandAvailable("grok", {
+    candidates: [getGrokBinPath(), getGrokConfigPath()],
+  });
 };
 
 const readConfigToml = async () => {
@@ -72,7 +59,7 @@ const normalizeSubagentModels = (value) => {
 
 const hasXRouterConfig = (settings) => Boolean(settings?.model?.base_url);
 
-export async function GET() {
+export async function GET(request) {
   try {
     const installed = await checkGrokInstalled();
     if (!installed) {
@@ -84,10 +71,14 @@ export async function GET() {
     }
 
     const settings = parseGrokBuildConfig(await readConfigToml());
+    const hasXRouter = hasXRouterConfig(settings);
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter });
+    }
     return NextResponse.json({
       installed: true,
       settings,
-      hasXRouter: hasXRouterConfig(settings),
+      hasXRouter,
       configPath: getGrokConfigPath(),
     });
   } catch (error) {

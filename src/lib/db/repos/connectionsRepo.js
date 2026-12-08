@@ -187,22 +187,30 @@ function deriveConnectionName(data, fallbackName) {
   return fallbackName;
 }
 
-// Memory snapshot cache for active connections to eliminate N+1 SQL queries during high-concurrency routing
-let connectionSnapshotCache = null;
-let connectionSnapshotTime = 0;
+// Shared cross-realm memory snapshot cache for active connections to eliminate N+1 SQL queries
+const SNAPSHOT_STATE_KEY = "__xrouterConnectionSnapshotState";
+const snapshotState =
+  globalThis[SNAPSHOT_STATE_KEY] && typeof globalThis[SNAPSHOT_STATE_KEY] === "object"
+    ? globalThis[SNAPSHOT_STATE_KEY]
+    : (globalThis[SNAPSHOT_STATE_KEY] = { cache: null, adapter: null, time: 0 });
 const SNAPSHOT_TTL_MS = 5000; // 5-second memory snapshot
 
 export function invalidateConnectionSnapshot() {
-  connectionSnapshotCache = null;
-  connectionSnapshotTime = 0;
+  snapshotState.cache = null;
+  snapshotState.adapter = null;
+  snapshotState.time = 0;
 }
 
 export async function getRouteSnapshot() {
-  const now = Date.now();
-  if (connectionSnapshotCache && now - connectionSnapshotTime < SNAPSHOT_TTL_MS) {
-    return connectionSnapshotCache;
-  }
   const db = await getAdapter();
+  const now = Date.now();
+  if (
+    snapshotState.cache &&
+    snapshotState.adapter === db &&
+    now - snapshotState.time < SNAPSHOT_TTL_MS
+  ) {
+    return snapshotState.cache;
+  }
   const rows = db.all(`SELECT * FROM providerConnections WHERE isActive = 1`);
   const list = rows.map(rowToConn);
   list.sort((a, b) => (a.priority || 999) - (b.priority || 999));
@@ -214,9 +222,10 @@ export async function getRouteSnapshot() {
     byProvider.get(conn.provider).push(conn);
   }
 
-  connectionSnapshotCache = { list, byProvider };
-  connectionSnapshotTime = now;
-  return connectionSnapshotCache;
+  snapshotState.cache = { list, byProvider };
+  snapshotState.adapter = db;
+  snapshotState.time = now;
+  return snapshotState.cache;
 }
 
 export async function getProviderConnections(filter = {}) {

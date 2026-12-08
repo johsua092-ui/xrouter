@@ -1,5 +1,5 @@
 import { getProviderConnections, updateProviderConnection } from "@/lib/localDb.js";
-import { getExecutor } from "open-sse/index.js";
+import * as openSseMod from "open-sse/index.js";
 
 async function persistRefreshedCredentials(connection, newCredentials) {
   const updateData = {};
@@ -59,7 +59,9 @@ export async function POST(request) {
       providerSpecificData: connection.providerSpecificData
     };
 
-    const executor = getExecutor(provider);
+    const executor = await (Object.hasOwn(openSseMod, "getExecutorAsync")
+      ? openSseMod.getExecutorAsync(provider)
+      : openSseMod.getExecutor(provider));
     const stream = body.stream !== false;
 
     let { response } = await executor.execute({ model, body, stream, credentials });

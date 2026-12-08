@@ -67,15 +67,25 @@ function affinityProvider(provider) {
   }
 }
 const PERSIST_MIN_INTERVAL_MS = 60 * 1000;
-const lastPersisted = new Map();
-let hydration = null;
-let hydrationSettled = false;
-let adapterPromise = null;
+const AFFINITY_STATE_KEY = "__xrouterConversationAffinityState";
+const affinityState =
+  globalThis[AFFINITY_STATE_KEY] && typeof globalThis[AFFINITY_STATE_KEY] === "object"
+    ? globalThis[AFFINITY_STATE_KEY]
+    : (globalThis[AFFINITY_STATE_KEY] = {
+        lastPersisted: new Map(),
+        affinityStore: new Map(),
+        hydration: null,
+        hydrationSettled: false,
+        driverPromise: null,
+        cleanupStarted: false,
+      });
+const { lastPersisted, affinityStore } = affinityState;
 
-function affinityDb() {
-  // One import for the life of the process instead of one per persist/forget call.
-  if (!adapterPromise) adapterPromise = import("@/lib/db/driver.js").then((m) => m.getAdapter());
-  return adapterPromise;
+async function affinityDb() {
+  // Load driver module once, then call getAdapter() so DB closes/reopens resolve cleanly.
+  if (!affinityState.driverPromise) affinityState.driverPromise = import("@/lib/db/driver.js");
+  const driver = await affinityState.driverPromise;
+  return driver.getAdapter();
 }
 
 function persistAffinity(storeKey, entry, force = false) {
@@ -102,8 +112,8 @@ function forgetAffinity(storeKey) {
 }
 
 export function hydrateAffinity() {
-  if (!hydration) {
-    hydration = (async () => {
+  if (!affinityState.hydration) {
+    affinityState.hydration = (async () => {
       try {
         const db = await affinityDb();
         const rows = db.all("SELECT key, value FROM kv WHERE scope=? ORDER BY rowid DESC", [AFFINITY_SCOPE]) || [];
@@ -143,30 +153,33 @@ export function hydrateAffinity() {
         // No database yet (first boot) — affinity simply starts empty.
         console.log(`[AFFINITY] restore skipped: ${err?.message || err}`);
       } finally {
-        hydrationSettled = true;
+        affinityState.hydrationSettled = true;
       }
     })();
   }
-  return hydration;
+  return affinityState.hydration;
 }
 
 // Key: `${resolvedProviderId}:${convKey}` -> { connectionId, lastUsedAt, expiresAt }
-const affinityStore = new Map();
+// Shared on globalThis via affinityState.affinityStore so ESM and Next.js see identical pins.
 
 /**
  * Periodically purge expired affinities
  */
-const cleanupInterval = setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of affinityStore) {
-    if (now >= v.expiresAt) {
-      affinityStore.delete(k);
-      // Drop the persisted copy too, otherwise it is re-read on the next boot.
-      forgetAffinity(k);
+if (!affinityState.cleanupStarted) {
+  affinityState.cleanupStarted = true;
+  const cleanupInterval = setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of affinityStore) {
+      if (now >= v.expiresAt) {
+        affinityStore.delete(k);
+        // Drop the persisted copy too, otherwise it is re-read on the next boot.
+        forgetAffinity(k);
+      }
     }
-  }
-}, 60000);
-if (cleanupInterval.unref) cleanupInterval.unref();
+  }, 60000);
+  if (cleanupInterval.unref) cleanupInterval.unref();
+}
 
 /**
  * Derive a stable conversation identifier from request headers, body, or message prefix.
@@ -242,7 +255,7 @@ export function getAffinityConnectionId(provider, convKey) {
   if (!provider || !convKey) return null;
   // Do not start a lookup before the pins are back from the database: an early request
   // would miss its pin and route to another account — the 403 this whole file prevents.
-  if (!hydration || hydrationSettled !== true) return null;
+  if (!affinityState.hydration || affinityState.hydrationSettled !== true) return null;
   const storeKey = `${affinityProvider(provider)}:${convKey}`;
   const entry = affinityStore.get(storeKey);
   if (!entry) return null;

@@ -4,28 +4,15 @@ import { NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
-import { exec } from "child_process";
-import { promisify } from "util";
-
-const execAsync = promisify(exec);
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const getSmeltConfigPath = () => path.join(os.homedir(), ".smelt", "config.json");
 const getSmeltDir = () => path.dirname(getSmeltConfigPath());
 
 const checkSmeltInstalled = async () => {
-  const isWindows = os.platform() === "win32";
-  try {
-    const command = isWindows ? "where smelt" : "which smelt";
-    await execAsync(command, { windowsHide: true });
-    return true;
-  } catch {
-    try {
-      await fs.access(getSmeltConfigPath());
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  return isCommandAvailable("smelt", {
+    candidates: [getSmeltConfigPath()],
+  });
 };
 
 const hasXRouterConfig = (settings) => {
@@ -45,7 +32,7 @@ const readConfig = async () => {
   }
 };
 
-export async function GET() {
+export async function GET(request) {
   try {
     const installed = await checkSmeltInstalled();
     if (!installed) {
@@ -57,11 +44,15 @@ export async function GET() {
     }
 
     const config = await readConfig();
+    const hasXRouter = hasXRouterConfig(config);
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter });
+    }
 
     return NextResponse.json({
       installed: true,
       config,
-      hasXRouter: hasXRouterConfig(config),
+      hasXRouter,
       configPath: getSmeltConfigPath(),
     });
   } catch (err) {

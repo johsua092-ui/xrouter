@@ -1,35 +1,20 @@
 "use server";
 
 import { NextResponse } from "next/server";
-import { exec } from "child_process";
-import { promisify } from "util";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
-
-const execAsync = promisify(exec);
+import { isCommandAvailable, isSummaryRequest } from "../_cliDetect";
 
 const getDataDir = () => path.join(os.homedir(), ".cline", "data");
 const getGlobalStatePath = () => path.join(getDataDir(), "globalState.json");
 const getSecretsPath = () => path.join(getDataDir(), "secrets.json");
 
 const checkInstalled = async () => {
-  try {
-    const isWindows = os.platform() === "win32";
-    const command = isWindows ? "where cline" : "which cline";
-    const env = isWindows
-      ? { ...process.env, PATH: `${process.env.APPDATA}\\npm;${process.env.PATH}` }
-      : process.env;
-    await execAsync(command, { windowsHide: true, env });
-    return true;
-  } catch {
-    try {
-      await fs.access(getGlobalStatePath());
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  return isCommandAvailable("cline", {
+    includeNpmGlobal: true,
+    candidates: [getGlobalStatePath()],
+  });
 };
 
 const readJson = async (filePath) => {
@@ -52,13 +37,17 @@ const hasXRouterConfig = (globalState) => {
   return isOpenAi && (baseUrl.includes("localhost") || baseUrl.includes("127.0.0.1") || baseUrl.includes("xrouter"));
 };
 
-export async function GET() {
+export async function GET(request) {
   try {
     const installed = await checkInstalled();
     if (!installed) {
       return NextResponse.json({ installed: false, settings: null, message: "Cline CLI is not installed" });
     }
     const globalState = await readJson(getGlobalStatePath());
+    const hasXRouter = hasXRouterConfig(globalState);
+    if (isSummaryRequest(request)) {
+      return NextResponse.json({ installed: true, hasXRouter });
+    }
     return NextResponse.json({
       installed: true,
       settings: {
@@ -67,7 +56,7 @@ export async function GET() {
         openAiBaseUrl: globalState?.openAiBaseUrl,
         openAiModelId: globalState?.openAiModelId,
       },
-      hasXRouter: hasXRouterConfig(globalState),
+      hasXRouter,
       globalStatePath: getGlobalStatePath(),
     });
   } catch (error) {

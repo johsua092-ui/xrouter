@@ -138,6 +138,8 @@ export async function setKeyAcl(apiKeyId, { deniedModels, allowedProviders, note
      VALUES(?, ?, ?, ?, ?)`,
     [apiKeyId, next.deniedModels, next.allowedProviders, next.notes, nowIso()]
   );
+  const { invalidateApiKeyValidationCache } = await import("./apiKeysRepo.js");
+  invalidateApiKeyValidationCache();
   return { ok: true, acl: { apiKeyId, ...next } };
 }
 
@@ -145,6 +147,8 @@ export async function deleteKeyAcl(apiKeyId) {
   if (!apiKeyId) return { ok: false, error: "apiKeyId is required" };
   const db = await getAdapter();
   db.run(`DELETE FROM apiKeyAcls WHERE apiKeyId = ?`, [apiKeyId]);
+  const { invalidateApiKeyValidationCache } = await import("./apiKeysRepo.js");
+  invalidateApiKeyValidationCache();
   return { ok: true };
 }
 

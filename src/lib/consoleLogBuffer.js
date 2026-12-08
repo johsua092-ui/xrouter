@@ -49,6 +49,7 @@ function toLogLine(level, args) {
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 
 function stripAnsi(str) {
+  if (!str.includes("\x1b")) return str;
   return str.replace(ANSI_RE, "");
 }
 
@@ -66,8 +67,9 @@ function appendLine(line) {
   state.logs.push(line);
   const maxLines = CONSOLE_LOG_CONFIG.maxLines;
   if (state.logs.length > maxLines) {
-    state.logs = state.logs.slice(-maxLines);
+    state.logs.splice(0, state.logs.length - maxLines);
   }
+  if (state.emitter.listenerCount("lines") === 0) return;
   state.pendingLines.push(line);
   if (state.pendingLines.length >= MAX_BATCH_LINES) {
     if (state.flushTimer) {
