@@ -1,4 +1,4 @@
-import { ensureDirs, DATA_FILE } from "./paths.js";
+import { ensureDirs, DATA_FILE, hardenDbFilePermissions, hardenDbStoragePermissions } from "./paths.js";
 import { stripNullBytes } from "./helpers/nullBytes.js";
 
 // Use global to survive Next.js dev hot-reload (module state resets on reload)
@@ -83,6 +83,7 @@ function withNullByteSafeParams(adapter) {
 
 async function initAdapter() {
   ensureDirs();
+  hardenDbStoragePermissions();
   // Order per runtime:
   //   Bun:  bun:sqlite → sql.js
   //   Node: better-sqlite3 → node:sqlite (≥22.5) → sql.js
@@ -101,6 +102,8 @@ async function initAdapter() {
 
   const { runMigrationOnce } = await import("./migrate.js");
   await runMigrationOnce(adapter);
+  hardenDbFilePermissions(DATA_FILE);
+  hardenDbStoragePermissions();
   return adapter;
 }
 

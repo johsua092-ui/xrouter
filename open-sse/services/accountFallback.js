@@ -1,4 +1,42 @@
 import { ERROR_RULES, BACKOFF_CONFIG, TRANSIENT_COOLDOWN_MS } from "../config/errorConfig.js";
+import freepiRegistry from "../providers/registry/freepi.js";
+
+const FREEPI_PROVIDER_IDS = new Set(
+  [freepiRegistry.id, freepiRegistry.alias, ...(freepiRegistry.aliases || [])]
+    .filter(Boolean)
+    .map((id) => String(id).toLowerCase()),
+);
+
+const FREEPI_FREE_MODEL_IDS = new Set(
+  (freepiRegistry.models || [])
+    .filter((m) => m?.isFree === true && typeof m.id === "string")
+    .map((m) => m.id.toLowerCase()),
+);
+
+const FREEPI_CREDIT_ERROR_RE = /insufficient|credit|daily_cap|hourly_ceiling|quota|balance|allowance|402/i;
+
+export function isFreePiFreeModel(provider, model) {
+  const p = String(provider || "").trim().toLowerCase();
+  if (!FREEPI_PROVIDER_IDS.has(p) || !model || typeof model !== "string") return false;
+  const normalized = model.trim().toLowerCase().replace(/^(?:freepi|fp|free-pi)\//, "");
+  return FREEPI_FREE_MODEL_IDS.has(normalized);
+}
+
+export function isFreePiCreditOrCapError(status, errorText) {
+  return Number(status) === 402 || FREEPI_CREDIT_ERROR_RE.test(String(errorText || ""));
+}
+
+export function isFreePiAuthDead(connection) {
+  if (!connection) return false;
+  const code = Number(connection.errorCode);
+  if (code === 401 || connection.testStatus === "needs_reauth" || connection.testStatus === "expired") return true;
+  if (code === 403 && !isFreePiCreditOrCapError(code, connection.lastError)) return true;
+  return false;
+}
+
+export function isFreePiFreeBypass(connection, provider, model) {
+  return isFreePiFreeModel(provider, model) && !isFreePiAuthDead(connection);
+}
 
 /**
  * Calculate exponential backoff cooldown for rate limits (429)
@@ -134,10 +172,15 @@ export function getModelLockKey(model) {
 /**
  * Check if a model lock on a connection is still active.
  * Reads flat field `modelLock_${model}` (or `modelLock___all` when model=null).
+ * FreePI `isFree` unlimited models bypass account-wide locks (`modelLock___all`)
+ * unless the connection itself failed auth (401/expired/non-credit 403).
  */
-export function isModelLockActive(connection, model) {
+export function isModelLockActive(connection, model, provider = null) {
   const key = getModelLockKey(model);
-  const expiry = connection[key] || connection[MODEL_LOCK_ALL];
+  const bypassAccountLock = provider && isFreePiFreeBypass(connection, provider, model);
+  const expiry = bypassAccountLock
+    ? (model ? connection[key] : connection[MODEL_LOCK_ALL])
+    : (connection[key] || connection[MODEL_LOCK_ALL]);
   if (!expiry) return false;
   return new Date(expiry).getTime() > Date.now();
 }

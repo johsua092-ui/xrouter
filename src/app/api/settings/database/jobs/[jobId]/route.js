@@ -1,14 +1,13 @@
 import { NextResponse } from "next/server";
 import { verifyDashboardPassword } from "@/lib/auth/dashboardSession";
+import {
+  isCliRequest,
+  verifyPasswordWithRateLimit,
+  passwordAuthErrorResponse,
+  NO_STORE_HEADERS,
+} from "@/lib/auth/cliToken";
 import { verifyPollToken, PASSWORD_HEADER } from "@/lib/db/importJobAuth.js";
 import { getImportJob } from "@/lib/db/importJobs";
-
-const CLI_TOKEN_HEADER = "x-9r-cli-token";
-
-// CLI token requests are already trusted (local machine); skip password re-auth.
-function isCliRequest(request) {
-  return Boolean(request.headers.get(CLI_TOKEN_HEADER));
-}
 
 export async function GET(request, context) {
   try {
@@ -17,12 +16,12 @@ export async function GET(request, context) {
     // job id" and the dashboard never saw a backup/restore job again.
     const { jobId } = await context.params;
     if (!jobId) {
-      return NextResponse.json({ error: "Missing job id" }, { status: 400 });
+      return NextResponse.json({ error: "Missing job id" }, { status: 400, headers: NO_STORE_HEADERS });
     }
 
     const job = getImportJob(jobId);
     if (!job) {
-      return NextResponse.json({ error: "Job not found" }, { status: 404 });
+      return NextResponse.json({ error: "Job not found" }, { status: 404, headers: NO_STORE_HEADERS });
     }
 
     // The poll credential issued when this job was created is checked first.
@@ -31,11 +30,15 @@ export async function GET(request, context) {
     // import replaces the very settings row that stores the password hash, so
     // comparing against it mid-import 401s an already-authenticated poll.
     const pollToken = request.headers.get("x-9r-poll-token") || "";
-    const authorized = isCliRequest(request)
-      || verifyPollToken(job, pollToken)
-      || (await verifyDashboardPassword(request.headers.get(PASSWORD_HEADER)));
-    if (!authorized) {
-      return NextResponse.json({ error: "Invalid password" }, { status: 401 });
+    if (!verifyPollToken(job, pollToken) && !(await isCliRequest(request))) {
+      const pwAuth = await verifyPasswordWithRateLimit(
+        request,
+        request.headers.get(PASSWORD_HEADER),
+        (pw) => verifyDashboardPassword(pw)
+      );
+      if (!pwAuth.ok) {
+        return passwordAuthErrorResponse(pwAuth);
+      }
     }
 
     const response = {
@@ -49,9 +52,9 @@ export async function GET(request, context) {
     if (job.status === "error") {
       response.error = job.error || "Failed to import database";
     }
-    return NextResponse.json(response);
+    return NextResponse.json(response, { headers: NO_STORE_HEADERS });
   } catch (error) {
     console.log("Error reading database import job:", error);
-    return NextResponse.json({ error: "Failed to read import job" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to read import job" }, { status: 500, headers: NO_STORE_HEADERS });
   }
 }

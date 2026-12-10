@@ -9,7 +9,9 @@ import { DATA_DIR } from "../dataDir.js";
 // import. Read it off the default export instead.
 const machineIdSync = midPkg?.machineIdSync ?? midPkg;
 
-const ENCRYPT_ALGO = "aes-256-gcm";
+export const ENCRYPT_ALGO = "aes-256-gcm";
+export const UNSEAL_ERROR_MSG =
+  "Credential cannot be decrypted on this machine; please re-authenticate or re-enter your API key.";
 const VAULT_SALT = "xrouter-credential-vault-salt-2026";
 
 // Same persisted identity the server, the CLI and middleware read. Deriving
@@ -222,4 +224,39 @@ export function describeSealingKey(stored) {
     }
   }
   return null;
+}
+
+const LEGACY_AES_GCM_RE = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/i;
+
+/**
+ * Decrypt legacy 3-part "<iv_hex>:<tag_hex>:<ciphertext_hex>" secrets stored
+ * before plaintext vault migration (used by autoBackupRepo / connectionRepo).
+ * Returns { value, encrypted, ok }. Plaintext inputs pass through untouched.
+ */
+export function decryptLegacyMachineSecret(stored, salt) {
+  if (typeof stored !== "string" || !stored) {
+    return { value: "", encrypted: false, ok: true };
+  }
+  if (!LEGACY_AES_GCM_RE.test(stored)) {
+    return { value: stored, encrypted: false, ok: true };
+  }
+  const [ivHex, tagHex, dataHex] = stored.split(":");
+  const candidates = [];
+  try {
+    candidates.push(sha256(machineIdSync() + salt));
+  } catch {
+    // node-machine-id unavailable
+  }
+  const persistedMid = readTrimmed(MACHINE_ID_FILE);
+  if (persistedMid) candidates.push(sha256(persistedMid + salt));
+  candidates.push(sha256(salt));
+
+  for (const key of candidates) {
+    try {
+      return { value: openWith(key, ivHex, tagHex, dataHex), encrypted: true, ok: true };
+    } catch {
+      // next candidate key
+    }
+  }
+  return { value: stored, encrypted: true, ok: false };
 }

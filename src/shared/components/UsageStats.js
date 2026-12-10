@@ -338,6 +338,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
 
   // Fetch filtered stats via REST when period changes
   useEffect(() => {
+    const controller = new AbortController();
     // First load: show full spinner; subsequent: show subtle fetching indicator
     if (isInitialLoad.current) {
       isInitialLoad.current = false;
@@ -346,28 +347,33 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       setFetching(true);
     }
 
-    fetch(`/api/usage/stats?period=${period}`)
+    fetch(`/api/usage/stats?period=${period}`, { signal: controller.signal })
       .then((r) => r.ok ? r.json() : null)
       .then((data) => {
-        if (data) {
+        if (data && !controller.signal.aborted) {
           hasLoadedStats.current = true;
           setStats((prev) => ({ ...prev, ...data }));
         }
       })
       .catch(() => {})
       .finally(() => {
-        setLoading(false);
-        setFetching(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setFetching(false);
+        }
       });
+    return () => controller.abort();
   }, [period]);
 
   // Sparkline series + heatmap source. Separate fetch on purpose: when it
   // fails the overview still renders, just without the trend lines.
   useEffect(() => {
-    fetch(`/api/usage/sparks?period=${period}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => { if (data) setSparks(data); })
+    const controller = new AbortController();
+    fetch(`/api/usage/sparks?period=${period}`, { signal: controller.signal })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data && !controller.signal.aborted) setSparks(data); })
       .catch(() => {});
+    return () => controller.abort();
   }, [period]);
 
   const heat = useMemo(
@@ -375,14 +381,15 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
     [sparks],
   );
 
-  // SSE connection - real-time updates synced to selected period
+  // SSE connection - real-time updates synced to selected period.
+  // skipInitial=1 avoids running a duplicate full getUsageStats(period) alongside the REST fetch above.
   const esRef = useRef(null);
   const [chartUpdateKey, setChartUpdateKey] = useState(0);
 
   useEffect(() => {
     if (esRef.current) esRef.current.close();
 
-    const es = new EventSource(`/api/usage/stream?period=${period}`);
+    const es = new EventSource(`/api/usage/stream?period=${period}&skipInitial=1`);
     esRef.current = es;
 
     es.onmessage = (e) => {

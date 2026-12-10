@@ -12,6 +12,7 @@ import {
   isNousApiKeyAccepted,
 } from "open-sse/services/nous.js";
 import { refreshNousToken } from "open-sse/services/tokenRefresh.js";
+import { acquireFreePiQueueLock } from "open-sse/executors/freepi.js";
 import { CODEX_CLI_VERSION } from "open-sse/config/appConstants.js";
 import { buildKiroIdentityHeaders } from "open-sse/shared/kiroIdentity.js";
 import {
@@ -38,7 +39,9 @@ import { buildClineHeaders } from "@/shared/utils/clineAuth";
 async function probeFreePi(connection, effectiveProxy = null) {
   const token = connection?.accessToken || connection?.apiKey;
   if (!token) return { valid: false, error: "Missing FreePI token", refreshed: false };
+  let releaseLock = () => Promise.resolve();
   try {
+    releaseLock = await acquireFreePiQueueLock(token);
     const res = await fetchWithConnectionProxy(
       "https://api.freepi.ai/v1/chat/completions",
       {
@@ -69,6 +72,8 @@ async function probeFreePi(connection, effectiveProxy = null) {
     };
   } catch (err) {
     return { valid: false, refreshed: false, error: `FreePI probe failed: ${err.message}` };
+  } finally {
+    await releaseLock().catch(() => {});
   }
 }
 

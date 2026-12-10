@@ -46,6 +46,7 @@ export default {
     { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", isFree: true },
     { id: "glm-5.3-flash", name: "GLM 5.3 Flash", isFree: true },
     { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", isFree: true },
+    { id: "savant-1.4", name: "Savant 1.4", isFree: true },
     { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
     { id: "deepseek-v4.1-flash-1017-ultrafast", name: "DeepSeek V4.1 Flash 600tps" },
     { id: "gemini-4-carbon", name: "Gemini 4 Carbon" },

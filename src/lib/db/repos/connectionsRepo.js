@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
-import { sealCredential, tryUnsealCredential } from "../../vault/credentialVault.js";
+import { tryUnsealCredential, UNSEAL_ERROR_MSG } from "../../vault/credentialVault.js";
 
 const OPTIONAL_FIELDS = [
   "displayName", "email", "globalPriority", "defaultModel",
@@ -34,8 +34,29 @@ function resetHealthStateOnActivation(existing, patch) {
 }
 
 const CREDENTIAL_FIELDS = ["apiKey", "accessToken", "refreshToken"];
-const UNSEAL_ERROR_MSG =
-  "Credential cannot be decrypted on this machine; please re-authenticate or re-enter your API key.";
+const SEALED_RAW_KEY = Symbol("sealedCredentials");
+
+function attachSealedRaw(target, sealedRaw) {
+  if (!sealedRaw || Object.keys(sealedRaw).length === 0) return target;
+  Object.defineProperty(target, SEALED_RAW_KEY, {
+    value: sealedRaw,
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  });
+  return target;
+}
+
+function carrySealedRaw(target, source, patch = null) {
+  const srcRaw = source?.[SEALED_RAW_KEY];
+  if (!srcRaw || typeof srcRaw !== "object") return target;
+  const nextRaw = {};
+  for (const field of CREDENTIAL_FIELDS) {
+    if (patch && Object.hasOwn(patch, field) && patch[field] !== undefined) continue;
+    if (srcRaw[field]) nextRaw[field] = srcRaw[field];
+  }
+  return attachSealedRaw(target, nextRaw);
+}
 
 const quarantinedIds = new Set();
 const pendingSummaryIds = new Set();
@@ -80,10 +101,19 @@ function quarantineConnectionInDb(id, extra) {
     .catch(() => {});
 }
 
-function defineLazyCredentialField(conn, extra, field) {
+function toPlaintextCredential(value) {
+  if (typeof value !== "string" || !value.startsWith("enc:v1:")) return value;
+  const res = tryUnsealCredential(value, { silent: true });
+  return res.ok ? res.value : value;
+}
+
+// Lazy unseal is only used for legacy enc:v1:... rows that could not be migrated
+// (e.g. foreign ciphertext); plaintext values live directly on conn.
+function defineLazyCredentialField(conn, extra, sealedRaw, field) {
   if (!extra[field] || typeof extra[field] !== "string" || !extra[field].startsWith("enc:v1:")) {
     return;
   }
+  sealedRaw[field] = extra[field];
   let unsealedValue;
   Object.defineProperty(conn, field, {
     get() {
@@ -109,6 +139,7 @@ function defineLazyCredentialField(conn, extra, field) {
     set(v) {
       unsealedValue = v;
       extra[field] = v;
+      delete sealedRaw[field];
     },
     enumerable: true,
     configurable: true,
@@ -133,21 +164,30 @@ function rowToConn(row) {
   };
 
   // Lazy unseal credentials on demand to prevent CPU stalls when loading thousands of rows
+  const sealedRaw = {};
   for (const field of CREDENTIAL_FIELDS) {
-    defineLazyCredentialField(conn, extra, field);
+    defineLazyCredentialField(conn, extra, sealedRaw, field);
   }
+  attachSealedRaw(conn, sealedRaw);
 
   return conn;
 }
 
 function connToRow(c) {
   const { id, provider, authType, name, email, priority, isActive, createdAt, updatedAt, ...rest } = c;
+  const sealedRaw = c?.[SEALED_RAW_KEY];
 
-  // Seal sensitive credential fields before writing to SQLite database
+  // Store credential fields in plaintext (matching 9router decolua).
+  // Unseal any legacy enc:v1: token if it can be decoded locally, and preserve
+  // unreadable raw ciphertext when a quarantined row's metadata is updated.
   const toStore = { ...rest };
-  if (toStore.apiKey) toStore.apiKey = sealCredential(toStore.apiKey);
-  if (toStore.accessToken) toStore.accessToken = sealCredential(toStore.accessToken);
-  if (toStore.refreshToken) toStore.refreshToken = sealCredential(toStore.refreshToken);
+  for (const field of CREDENTIAL_FIELDS) {
+    if (toStore[field] != null) {
+      toStore[field] = toPlaintextCredential(toStore[field]);
+    } else if (sealedRaw?.[field]) {
+      toStore[field] = toPlaintextCredential(sealedRaw[field]);
+    }
+  }
 
   return {
     id,
@@ -371,7 +411,7 @@ export async function createProviderConnection(data) {
         throw err;
       }
       const normalized = resetHealthStateOnActivation(existing, data);
-      const merged = { ...existing, ...normalized, updatedAt: now };
+      const merged = carrySealedRaw({ ...existing, ...normalized, updatedAt: now }, existing, data);
       upsert(db, merged);
       result = merged;
       return;
@@ -481,7 +521,11 @@ export async function bulkCreateProviderConnections(provider, keys = []) {
             apiKey,
             providerSpecificData: withBaseUrl(entry.providerSpecificData || existing.providerSpecificData),
           });
-          const merged = { ...existing, ...normalized, updatedAt: now };
+          const merged = carrySealedRaw(
+            { ...existing, ...normalized, updatedAt: now },
+            existing,
+            { apiKey }
+          );
           upsert(db, merged);
           existingByName.set(name, merged);
           created.push(merged.id);
@@ -524,7 +568,7 @@ export async function updateProviderConnection(id, data) {
     if (!row) { result = null; return; }
     const existing = rowToConn(row);
     const normalized = resetHealthStateOnActivation(existing, data);
-    const merged = { ...existing, ...normalized, updatedAt: new Date().toISOString() };
+    const merged = carrySealedRaw({ ...existing, ...normalized, updatedAt: new Date().toISOString() }, existing, data);
     upsert(db, merged);
     if (data.priority !== undefined) reorderInTx(db, existing.provider);
     result = merged;
@@ -569,7 +613,8 @@ export async function pruneDeadProviderConnections(options = {}) {
     const status = c.errorCode;
     const err = String(c.lastError || "").toLowerCase();
     const isFatalAuth = (status === 401 || status === 403);
-    const isExhausted = status === 402 ||
+    const isExhausted = !(c.provider === "freepi" && !isUnavailable && !isFatalAuth) && (
+      status === 402 ||
       err.includes("quota") ||
       err.includes("insufficient") ||
       err.includes("exhausted") ||
@@ -577,7 +622,8 @@ export async function pruneDeadProviderConnections(options = {}) {
       err.includes("invalid token") ||
       err.includes("token revoked") ||
       err.includes("account suspended") ||
-      err.includes("balance is insufficient");
+      err.includes("balance is insufficient")
+    );
 
     if (isUnavailable || isFatalAuth || isExhausted) {
       deadIds.push(c.id);
@@ -616,6 +662,7 @@ export async function cleanupProviderConnections() {
       const conn = rowToConn(row);
       let dirty = false;
       for (const f of fieldsToCheck) {
+        if (conn[SEALED_RAW_KEY]?.[f]) continue;
         if (conn[f] === null || conn[f] === undefined) {
           if (f in conn) { delete conn[f]; cleaned++; dirty = true; }
         }
