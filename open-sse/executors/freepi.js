@@ -42,6 +42,13 @@ const SETTLING_DELAY_MS = Math.min(
   2000,
   Math.max(0, SETTLING_ENV === undefined || SETTLING_ENV === "" ? 500 : Number(SETTLING_ENV) || 0),
 );
+const ABORT_SETTLING_ENV = process.env.FREEPI_ABORT_SETTLING_DELAY_MS;
+const ABORT_SETTLING_DELAY_MS = Math.min(
+  10000,
+  Math.max(0, ABORT_SETTLING_ENV === undefined || ABORT_SETTLING_ENV === "" ? 2500 : Number(ABORT_SETTLING_ENV) || 0),
+);
+const CONCURRENT_RETRY_DELAYS_MS = [2000, 3500, 6000];
+const CONCURRENT_RETRY_JITTER_MS = 350;
 const MAX_QUEUE_SIZE = 10;
 // Particle always writes reasoning_content before any content. With a small output
 // budget the reasoning eats the whole allowance and the turn ends with
@@ -113,19 +120,36 @@ const SESSION_TTL_MS = 6 * 60 * 60 * 1000; // session id is cosmetic; drop after
 const MAX_TRACKED_TOKENS = 500; // hard ceiling per map, oldest-first
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
-// Track last impression timestamp, launch handshake timestamp, and session ID per token/connection
-const sessionMap = new Map();
-const lastImpressionMap = new Map();
-const launchHandshakeMap = new Map();
-
-// Per-token FIFO Queue for strict single concurrency (limit = 1)
-const tokenQueues = new Map();
-
-// Selections made by routing that have not reached acquireFreePiQueueLock yet.
-// Without this, two requests arriving in the same millisecond both see a free
-// account, both pick it, and one waits behind the other although a second account
-// sat idle — measured as 2 simultaneous streams serialising on one account.
-const selectionReservations = new Map(); // tokenKey -> { count, expiresAt }
+// Shared via globalThis so queue locks and counters stay unified across Next.js module realms.
+const FREEPI_STATE_KEY = "__xrouterFreePiExecutorState";
+const freepiState =
+  globalThis[FREEPI_STATE_KEY] && typeof globalThis[FREEPI_STATE_KEY] === "object"
+    ? globalThis[FREEPI_STATE_KEY]
+    : (globalThis[FREEPI_STATE_KEY] = {
+        sessionMap: new Map(),
+        lastImpressionMap: new Map(),
+        launchHandshakeMap: new Map(),
+        tokenQueues: new Map(),
+        selectionReservations: new Map(),
+        counters: {
+          requests: 0,
+          queueOverflow: 0,
+          queueTimeout: 0,
+          upstream429: 0,
+          adsCycles: 0,
+          adsFailures: 0,
+          handshakes: 0,
+          authFailures: 0,
+        },
+      });
+const {
+  sessionMap,
+  lastImpressionMap,
+  launchHandshakeMap,
+  tokenQueues,
+  selectionReservations,
+  counters,
+} = freepiState;
 const RESERVATION_TTL_MS = 5000;
 
 /**
@@ -174,20 +198,6 @@ export function sweepFreePiState(now = Date.now()) {
 
   return dropped;
 }
-
-/** Sizes of the in-process state (tests + debugging hooks). */
-// Counters for the pool panel: they are process-lifetime and monotonic, which is
-// what a scraper wants (rate() over time), while the map sizes above are gauges.
-const counters = {
-  requests: 0,
-  queueOverflow: 0,
-  queueTimeout: 0,
-  upstream429: 0,
-  adsCycles: 0,
-  adsFailures: 0,
-  handshakes: 0,
-  authFailures: 0,
-};
 
 export function getFreePiMetrics() {
   return { ...counters, ...getFreePiStateStats(), reservations: selectionReservations.size };
@@ -387,6 +397,27 @@ async function fireAdCycle(token, sessionId, turnId, proxyOptions) {
 }
 
 /**
+ * Release orphaned upstream FreePI sessions when a token hits the 4-session limit.
+ */
+async function resetFreePiSessions(token, proxyOptions = null) {
+  if (!token || typeof token !== "string" || !token.trim()) return false;
+  try {
+    const res = await proxyAwareFetch(
+      "https://api.freepi.ai/session/reset",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token.trim()}` },
+        signal: AbortSignal.timeout(4000),
+      },
+      proxyOptions
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Acquire concurrency lock for a specific FreePI token queue (strict single concurrency: N = 1).
  * Returns an asynchronous release function.
  */
@@ -408,12 +439,13 @@ export async function acquireFreePiQueueLock(token, signal) {
 
   const createReleaseFn = () => {
     let released = false;
-    return async () => {
+    return async (opts = {}) => {
       if (released) return;
       released = true;
-      // Post-stream settling delay (~500ms) to ensure upstream FreePI server has released session socket
-      if (SETTLING_DELAY_MS > 0) {
-        await new Promise((r) => setTimeout(r, SETTLING_DELAY_MS));
+      // Hold the local slot longer after client aborts so upstream finishes closing its turn
+      const delayMs = opts?.aborted || signal?.aborted ? ABORT_SETTLING_DELAY_MS : SETTLING_DELAY_MS;
+      if (delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs));
       }
 
       while (queue.waiting.length > 0) {
@@ -589,7 +621,7 @@ export function wrapStreamWithQueueLock(response, releaseLock, signal = null) {
   let released = false;
   let inactivityTimer = null;
 
-  const safeRelease = () => {
+  const safeRelease = (aborted = false) => {
     if (released) return;
     released = true;
     if (inactivityTimer) {
@@ -597,7 +629,7 @@ export function wrapStreamWithQueueLock(response, releaseLock, signal = null) {
       inactivityTimer = null;
     }
     try {
-      Promise.resolve(releaseLock()).catch(() => {});
+      Promise.resolve(releaseLock(aborted ? { aborted: true } : undefined)).catch(() => {});
     } catch { /* a throwing release must not mask the response */ }
   };
 
@@ -621,9 +653,9 @@ export function wrapStreamWithQueueLock(response, releaseLock, signal = null) {
 
   if (signal) {
     if (signal.aborted) {
-      safeRelease();
+      safeRelease(true);
     } else {
-      signal.addEventListener("abort", safeRelease, { once: true });
+      signal.addEventListener("abort", () => safeRelease(true), { once: true });
     }
   }
 
@@ -636,10 +668,10 @@ export function wrapStreamWithQueueLock(response, releaseLock, signal = null) {
       controller.enqueue(chunk);
     },
     flush() {
-      safeRelease();
+      safeRelease(false);
     },
     cancel() {
-      safeRelease();
+      safeRelease(Boolean(signal?.aborted));
     },
   });
 
@@ -779,6 +811,34 @@ export async function peekStreamForPinMismatch(response, limit = 8192, timeoutMs
   };
 }
 
+/** Return true when an upstream 429 body indicates FreePI's single-request concurrency lock. */
+export function isFreePiConcurrentError(text) {
+  if (typeof text !== "string" || !text) return false;
+  const lower = text.toLowerCase();
+  return (
+    lower.includes("one request at a time") ||
+    /"code"\s*:\s*"concurrent"/.test(lower) ||
+    /\bconcurrent\b/.test(lower)
+  );
+}
+
+function sleepWithSignal(ms, signal) {
+  if (ms <= 0) return Promise.resolve(!signal?.aborted);
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.("abort", onAbort);
+      resolve(true);
+    }, ms);
+    timer.unref?.();
+    function onAbort() {
+      clearTimeout(timer);
+      resolve(false);
+    }
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+  });
+}
+
 export class FreePiExecutor extends DefaultExecutor {
   constructor() {
     super("freepi");
@@ -883,21 +943,24 @@ export class FreePiExecutor extends DefaultExecutor {
     try {
       result = await super.execute(params);
 
-      // If upstream returns 429 concurrent ("one request at a time"), wait 2.1s and retry automatically (up to 2 times)
-      if (result?.response?.status === 429 && cleanToken) {
-        for (let attempt = 1; attempt <= 2; attempt++) {
+      // If upstream returns 429 concurrent ("one request at a time"), back off with jitter and retry
+      if (result?.response?.status === 429 && cleanToken && !signal?.aborted) {
+        const retryDelays = Array.isArray(params?.concurrentRetryDelaysMs)
+          ? params.concurrentRetryDelaysMs
+          : CONCURRENT_RETRY_DELAYS_MS;
+        for (let idx = 0; idx < retryDelays.length; idx++) {
           try {
-            const cloned = result.response.clone();
-            const text = await cloned.text();
-            if (text.includes("concurrent") || text.includes("one request at a time")) {
-              counters.upstream429 += 1;
-              log?.info?.("FREEPI", `Detected concurrent lock (429: one request at a time). Waiting 2.1s before retry (${attempt}/2)...`);
-              await new Promise((r) => setTimeout(r, 2100));
-              result = await super.execute(params);
-              if (result?.response?.ok || result?.response?.status !== 429) {
-                break;
-              }
-            } else {
+            const text = await result.response.clone().text();
+            if (!isFreePiConcurrentError(text)) break;
+            counters.upstream429 += 1;
+            const baseDelay = retryDelays[idx];
+            const maxJitter = Math.min(CONCURRENT_RETRY_JITTER_MS, Math.floor(baseDelay * 0.25));
+            const waitMs = baseDelay + (maxJitter > 0 ? Math.floor(Math.random() * maxJitter) : 0);
+            log?.info?.("FREEPI", `Detected concurrent lock (429: one request at a time). Waiting ${waitMs}ms before retry (${idx + 1}/${retryDelays.length})...`);
+            const resumed = await sleepWithSignal(waitMs, signal);
+            if (!resumed) break;
+            result = await super.execute(params);
+            if (result?.response?.ok || result?.response?.status !== 429) {
               break;
             }
           } catch {
@@ -939,6 +1002,22 @@ export class FreePiExecutor extends DefaultExecutor {
         }
       }
 
+      // If upstream rejects with 409 concurrent_session (orphaned sessions after restart),
+      // clear other sessions once via POST /session/reset and retry.
+      if (result?.response?.status === 409 && cleanToken) {
+        try {
+          const text = await result.response.clone().text();
+          if (text.includes("concurrent_session")) {
+            log?.info?.("FREEPI", "Detected concurrent_session (409), resetting stale sessions and retrying...");
+            if (await resetFreePiSessions(cleanToken, proxyOptions)) {
+              result = await super.execute(params);
+            }
+          }
+        } catch {
+          // Fall through to original result
+        }
+      }
+
       if (result?.response?.status === 401) counters.authFailures += 1;
 
       // 4. A pin-mismatch sentence can arrive as a normal 200. Turn it into the 403 the
@@ -956,10 +1035,10 @@ export class FreePiExecutor extends DefaultExecutor {
       }
 
       // For non-streaming or errored responses, release lock immediately
-      releaseLock();
+      releaseLock(signal?.aborted ? { aborted: true } : undefined);
       return result;
     } catch (err) {
-      releaseLock();
+      releaseLock(signal?.aborted ? { aborted: true } : undefined);
       throw err;
     }
   }

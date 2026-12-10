@@ -1,14 +1,19 @@
 // Bun runtime adapter — uses built-in bun:sqlite (native, fastest under Bun).
 // Loaded only when process.versions.bun is present.
 import { PRAGMA_SQL } from "../schema.js";
+import { hardenDbFilePermissions, withPrivateUmask } from "../paths.js";
 
 const CHECKPOINT_INTERVAL_MS = 60 * 1000;
 
 export async function createBunSqliteAdapter(filePath) {
   // Dynamic import — only resolves under Bun runtime
   const { Database } = await import("bun:sqlite");
-  const db = new Database(filePath, { create: true });
-  db.exec(PRAGMA_SQL);
+  const db = withPrivateUmask(() => {
+    const instance = new Database(filePath, { create: true });
+    instance.exec(PRAGMA_SQL);
+    return instance;
+  });
+  hardenDbFilePermissions(filePath);
 
   const stmtCache = new Map();
   function prepare(sql) {
@@ -26,9 +31,12 @@ export async function createBunSqliteAdapter(filePath) {
   if (typeof checkpointTimer.unref === "function") checkpointTimer.unref();
 
   function gracefulClose() {
-    try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {}
+    withPrivateUmask(() => {
+      try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {}
+    });
     try { stmtCache.clear(); } catch {}
     try { db.close(); } catch {}
+    hardenDbFilePermissions(filePath);
   }
   const onShutdown = () => gracefulClose();
   process.once("beforeExit", onShutdown);
@@ -53,7 +61,12 @@ export async function createBunSqliteAdapter(filePath) {
       const tx = db.transaction(fn);
       return tx();
     },
-    checkpoint() { try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {} },
+    checkpoint() {
+      withPrivateUmask(() => {
+        try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {}
+      });
+      hardenDbFilePermissions(filePath);
+    },
     close() {
       clearInterval(checkpointTimer);
       gracefulClose();

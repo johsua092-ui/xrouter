@@ -7,6 +7,7 @@ export async function GET(request) {
   const encoder = new TextEncoder();
   const { searchParams } = new URL(request.url);
   const period = searchParams.get("period") || "today";
+  const skipInitial = searchParams.get("skipInitial") === "1";
 
   const ctx = await getSessionContext();
   const apiKeyFilter = ctx.apiKeyFilter;
@@ -39,10 +40,12 @@ export async function GET(request) {
       };
 
       state.sendPending = async () => {
-        if (state.closed || !state.cachedStats) return;
+        if (state.closed || (!skipInitial && !state.cachedStats)) return;
         try {
           const { activeRequests, recentRequests, errorProvider } = await getActiveRequests(apiKeyFilter, allowedModels);
-          const stats = { ...state.cachedStats, activeRequests, recentRequests, errorProvider, _type: "pending" };
+          const stats = state.cachedStats
+            ? { ...state.cachedStats, activeRequests, recentRequests, errorProvider, _type: "pending" }
+            : { activeRequests, recentRequests, errorProvider, _type: "pending" };
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(stats)}\n\n`));
         } catch {
           state.closed = true;
@@ -52,7 +55,11 @@ export async function GET(request) {
         }
       };
 
-      await state.send();
+      if (skipInitial) {
+        await state.sendPending();
+      } else {
+        await state.send();
+      }
 
       statsEmitter.on("update", state.send);
       statsEmitter.on("pending", state.sendPending);

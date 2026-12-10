@@ -1,6 +1,6 @@
 import { getProviderConnections, validateApiKey, updateProviderConnection, getSettings, getProxyPools } from "@/lib/localDb";
 import { resolveConnectionProxyConfig, pickProxyPoolId, quarantineProxy, isProxyQuarantined } from "@/lib/network/connectionProxy";
-import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getEarliestModelLockUntil } from "open-sse/services/accountFallback.js";
+import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getEarliestModelLockUntil, isFreePiCreditOrCapError, isFreePiFreeBypass } from "open-sse/services/accountFallback.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
 import { getAzureDeploymentPool } from "open-sse/providers/azureDeployment.js";
 import { resolveProviderId, FREE_PROVIDERS, FREE_TIER_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers.js";
@@ -250,9 +250,10 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
     // Filter out model-locked, excluded, circuit-broken, cooldown-quarantined, and Antigravity quota-exhausted connections.
     const availableConnections = connections.filter(c => {
       if (excludeSet.has(c.id)) return false;
-      if (isModelLockActive(c, model)) return false;
-      if (isCircuitBreakerOpen(c.id)) return false;
-      if (cooldownRegistry.isCooling(c.id)) return false;
+      if (isModelLockActive(c, model, providerId)) return false;
+      const bypassAccountBillingLock = isFreePiFreeBypass(c, providerId, model);
+      if (!bypassAccountBillingLock && isCircuitBreakerOpen(c.id)) return false;
+      if (!bypassAccountBillingLock && cooldownRegistry.isCooling(c.id)) return false;
       if (model && cooldownRegistry.isCooling(`${c.id}|${model}`)) return false;
       if (isAzureDeployment) {
         const data = c.providerSpecificData;
@@ -277,7 +278,7 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
     log.debug("AUTH", `${provider} | available: ${availableConnections.length}/${connections.length}`);
     connections.forEach(c => {
       const excluded = excludeSet.has(c.id);
-      const locked = isModelLockActive(c, model);
+      const locked = isModelLockActive(c, model, providerId);
       if (excluded || locked) {
         const lockUntil = getEarliestModelLockUntil(c);
         log.debug("AUTH", `  → ${c.id?.slice(0, 8)} | ${excluded ? "excluded" : ""} ${locked ? `modelLocked(${model}) until ${lockUntil}` : ""}`);
@@ -286,7 +287,7 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
 
     if (availableConnections.length === 0) {
       // Find earliest persistent lock or lazy Antigravity quota-cache reset for retry timing.
-      const lockedConns = connections.filter(c => isModelLockActive(c, model));
+      const lockedConns = connections.filter(c => isModelLockActive(c, model, providerId));
       const expiries = lockedConns.map(c => getEarliestModelLockUntil(c)).filter(Boolean);
       if (isAntigravity && model && antigravityQuotaCache) {
         connections.forEach((c) => {
@@ -619,19 +620,21 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   if (!shouldFallback) return { shouldFallback: false, cooldownMs: 0 };
 
   const reason = typeof errorText === "string" ? errorText.slice(0, 200) : "Provider error";
+  const resolvedProvider = resolveProviderId(provider);
+  const freePiCreditError = resolvedProvider === "freepi" && isFreePiCreditOrCapError(status, errorText);
   // Billing exhaustion (402) is account-wide, not model-scoped: lock EVERY
   // model on the connection (modelLock___all) so rotation cannot serve the same
-  // credential under a different model name. First successful call still clears
-  // the account-wide lock via clearAccountError.
-  const isAccountWideBilling = status === 402;
+  // credential under a different model name. FreePI is the exception: its
+  // free_unlimited models still succeed with 0 daily credits, so scope credit/cap locks to the model.
+  const isAccountWideBilling = status === 402 && !(freePiCreditError && model);
   const lockUpdate = buildModelLockUpdate(githubResetAtMs || isAccountWideBilling ? null : model, cooldownMs);
   const connName = conn?.displayName || conn?.name || conn?.email || connectionId.slice(0, 8);
   const settings = await getSettings();
 
   // If an account is permanently dead (401 invalid key, 403 forbidden/banned, 402 out of credits/insufficient balance),
   // auto-delete it immediately when autoDeleteDeadKeys is enabled.
-  const isDeadAuth = status === 401 || status === 403;
-  const isOutOfCredits = status === 402 || (typeof errorText === "string" && (
+  const isDeadAuth = status === 401 || (status === 403 && !freePiCreditError);
+  const rawOutOfCredits = status === 402 || (typeof errorText === "string" && (
     errorText.toLowerCase().includes("insufficient_quota") ||
     errorText.toLowerCase().includes("quota exceeded") ||
     errorText.toLowerCase().includes("out of credits") ||
@@ -639,6 +642,8 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
     errorText.toLowerCase().includes("token quota exhausted") ||
     errorText.toLowerCase().includes("invalid_api_key")
   ));
+
+  const isOutOfCredits = !freePiCreditError && rawOutOfCredits;
 
   if (settings.autoDeleteDeadKeys === true || settings.autoPruneDeadConnections === true) {
     if (isDeadAuth || isOutOfCredits) {

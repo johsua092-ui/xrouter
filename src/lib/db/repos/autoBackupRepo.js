@@ -1,47 +1,42 @@
-// Automatic-backup config + status (channel: telegram | github). Secrets are
-// encrypted at rest with a machine-bound key (same scheme as mitm sudo
-// password). Lives in its own KV scope so tokens never travel through the
-// settings blob; it also round-trips inside DB backups (see exportDb/importDb)
-// so a restored instance keeps its schedule.
-import crypto from "node:crypto";
-import { machineIdSync } from "node-machine-id";
+// Automatic-backup config + status (channel: telegram | github).
+// Stored in plaintext in its own KV scope (matching 9router decolua); legacy
+// encrypted tokens are still decrypted on read for backward compatibility.
 import { makeKv } from "../helpers/kvStore.js";
+import { decryptLegacyMachineSecret } from "../../vault/credentialVault.js";
 
 const kv = makeKv("autoBackup");
 
-const ENCRYPT_ALGO = "aes-256-gcm";
 const ENCRYPT_SALT = "xrouter-backup-token-salt";
 
-function deriveKey() {
-  try {
-    return crypto.createHash("sha256").update(machineIdSync() + ENCRYPT_SALT).digest();
-  } catch {
-    return crypto.createHash("sha256").update(ENCRYPT_SALT).digest();
-  }
-}
-
-export function encryptSecret(plaintext) {
-  if (typeof plaintext !== "string" || !plaintext) return plaintext;
-  const key = deriveKey();
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv(ENCRYPT_ALGO, key, iv);
-  const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
-}
-
 export function decryptSecret(stored) {
-  if (typeof stored !== "string" || !stored) return "";
-  const [ivHex, tagHex, dataHex] = stored.split(":");
-  if (!ivHex || !tagHex || !dataHex) return stored; // pre-encryption plaintext value
-  try {
-    const key = deriveKey();
-    const decipher = crypto.createDecipheriv(ENCRYPT_ALGO, key, Buffer.from(ivHex, "hex"));
-    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-    return decipher.update(Buffer.from(dataHex, "hex")) + decipher.final("utf8");
-  } catch {
-    return ""; // wrong machine / tampered value
+  const res = decryptLegacyMachineSecret(stored, ENCRYPT_SALT);
+  if (!res.encrypted) return res.value;
+  return res.ok ? res.value : "";
+}
+
+/**
+ * Decode legacy AES-GCM hex secrets inside autoBackup.config when recoverable.
+ */
+export function normalizeAutoBackupConfig(cfg) {
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) {
+    return { config: cfg, changed: false, failedFields: [] };
   }
+  const next = { ...cfg };
+  let changed = false;
+  const failedFields = [];
+  for (const field of ["tgBotToken", "ghToken"]) {
+    const val = next[field];
+    if (typeof val !== "string" || !val) continue;
+    const res = decryptLegacyMachineSecret(val, ENCRYPT_SALT);
+    if (!res.encrypted) continue;
+    if (res.ok) {
+      next[field] = res.value;
+      changed = true;
+    } else {
+      failedFields.push(field);
+    }
+  }
+  return { config: next, changed, failedFields };
 }
 
 const DEFAULT_CONFIG = {
@@ -65,14 +60,15 @@ export async function getAutoBackupConfig() {
   };
 }
 
-// Patches may carry plaintext secrets; they are encrypted before storage.
+// Patches carry plaintext secrets; stored as plaintext without encryption.
 // An empty-string secret means "keep the stored one" and must be omitted.
 export async function setAutoBackupConfig(patch) {
   const current = { ...(await kv.get("config", {})) };
   const next = { ...current };
   for (const [key, value] of Object.entries(patch)) {
     if (key === "tgBotToken" || key === "ghToken") {
-      if (typeof value === "string" && value) next[key] = encryptSecret(value.trim());
+      if (typeof value === "string" && value) next[key] = value.trim();
+      else if (typeof next[key] === "string" && next[key]) next[key] = decryptSecret(next[key]);
       continue;
     }
     next[key] = value;

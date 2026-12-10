@@ -92,6 +92,9 @@ export const ERROR_RULES = [
   // (the owner is found by elimination) without cooling anything down.
   { provider: "freepi", text: "belongs to another free-pi account", cooldownMs: 0, lock: false, retryOther: true },
   { provider: "freepi", text: "model_requires_credits", cooldownMs: 0, lock: false },
+  { provider: "freepi", text: "daily_cap", cooldownMs: COOLDOWN.billing },
+  { provider: "freepi", text: "hourly_ceiling", backoff: true },
+  { provider: "freepi", text: "insufficient_credits", cooldownMs: COOLDOWN.billing },
   // This free-pi account has no vision. The 403 is about the shape of THIS request,
   // not the health of the token: locking the (single) account turned one image in a
   // prompt into a two-minute outage for the whole model. Fail the request, keep the
@@ -103,6 +106,10 @@ export const ERROR_RULES = [
   // another account (or fail as 429) and leave the account alone.
   { provider: "freepi", text: "queue_overflow", cooldownMs: 0, lock: false },
   { provider: "freepi", text: "queue_timeout", cooldownMs: 0, lock: false },
+  // Single-concurrency upstream overlap ("one request at a time") is transient contention,
+  // not quota exhaustion: rotate unpinned turns to another account without locking this one.
+  { provider: "freepi", text: "one request at a time", cooldownMs: 0, lock: false, retryOther: true },
+  { provider: "freepi", text: "\"code\":\"concurrent\"", cooldownMs: 0, lock: false, retryOther: true },
   { provider: "codex", text: "model is not supported when using codex with a chatgpt account", cooldownMs: MAX_RATE_LIMIT_COOLDOWN_MS },
   // Intl gateway blocks affect the account/IP, so let the connection back off.
   { provider: "codebuddy-intl", text: "request illegal", backoff: true },

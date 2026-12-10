@@ -3,6 +3,7 @@ import path from "node:path";
 import { LEGACY_FILES, DB_DIR } from "./paths.js";
 import { TABLES, buildCreateTableSql, SCHEMA_VERSION } from "./schema.js";
 import { MIGRATIONS, latestVersion } from "./migrations/index.js";
+import { decryptVaultSecretsToPlaintext } from "./migrations/004-decrypt-vault-plaintext.js";
 import { getMetaSync, setMetaSync } from "./helpers/metaStore.js";
 import { makeBackupDir, backupFile, backupDbLite, pruneOldBackups } from "./backup.js";
 import { getAppVersion } from "./version.js";
@@ -332,6 +333,7 @@ export async function runMigrationOnce(adapter) {
   const legacyDetails = readJsonSafe(LEGACY_FILES.details);
   const hasLegacy = !!(legacyMain || legacyUsage || legacyDisabled || legacyDetails);
 
+  let ranLegacyImport = false;
   if (fresh && hasLegacy && !alreadyImported) {
     const t0 = Date.now();
     const backupDir = makeBackupDir("migrate-from-json");
@@ -358,8 +360,32 @@ export async function runMigrationOnce(adapter) {
     try { fs.writeFileSync(MIGRATED_MARKER, new Date().toISOString()); } catch {}
     pruneOldBackups();
     console.log(`[DB][migrate] JSON → SQLite in ${Date.now() - t0}ms | legacy JSON kept at DATA_DIR | backup: ${backupDir}`);
-    return;
+    ranLegacyImport = true;
   }
+
+  // 4. Plaintext vault pass: runs AFTER any legacy JSON import so freshly
+  // imported encrypted rows from db.json decrypt on boot #1, and skips
+  // re-scanning once foreign unrecoverable rows are quarantined (needsReauth).
+  try {
+    const hasUnquarantinedEncConn = adapter.get(
+      `SELECT 1 FROM providerConnections
+       WHERE (data LIKE '%"apiKey":"enc:v1:%' OR data LIKE '%"accessToken":"enc:v1:%' OR data LIKE '%"refreshToken":"enc:v1:%')
+         AND data NOT LIKE '%"needsReauth":true%'
+       LIMIT 1`
+    );
+    const migState = getMetaSync(adapter, "vaultPlaintextMigrated", "0");
+    if (ranLegacyImport || hasUnquarantinedEncConn || migState === "0") {
+      adapter.transaction(() => {
+        const res = decryptVaultSecretsToPlaintext(adapter);
+        const status = res.failedConnections > 0 || res.failedKvConfigs > 0 ? "partial" : "1";
+        setMetaSync(adapter, "vaultPlaintextMigrated", status);
+      });
+    }
+  } catch (e) {
+    console.warn(`[DB][migrate] plaintext vault pass failed: ${e.message}`);
+  }
+
+  if (ranLegacyImport) return;
 
   // Track app version for informational purposes only. App version bumps no
   // longer trigger a DB backup — only real schema changes (SCHEMA_VERSION) do.

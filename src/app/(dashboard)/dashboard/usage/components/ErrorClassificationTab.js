@@ -7,11 +7,13 @@ export default function ErrorClassificationTab({ period }) {
  const [loading, setLoading] = useState(true);
 
  useEffect(() => {
- fetch(`/api/usage/errors?period=${period}`)
+ const controller = new AbortController();
+ fetch(`/api/usage/errors?period=${period}`, { signal: controller.signal })
  .then(r => r.json())
- .then(setData)
- .catch(() => setData(null))
- .finally(() => setLoading(false));
+ .then((d) => { if (!controller.signal.aborted) setData(d); })
+ .catch(() => { if (!controller.signal.aborted) setData(null); })
+ .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+ return () => controller.abort();
  }, [period]);
 
  if (loading) return <div className="text-muted text-sm">Loading error data...</div>;

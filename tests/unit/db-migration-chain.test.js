@@ -28,9 +28,14 @@ describe("Schema migrations", () => {
   it("fresh DB → applies migrations & stamps schemaVersion", async () => {
     const { getAdapter } = await import("@/lib/db/driver.js");
     const { latestVersion } = await import("@/lib/db/migrations/index.js");
+    const { SCHEMA_VERSION } = await import("@/lib/db/schema.js");
     const db = await getAdapter();
     const row = db.get(`SELECT value FROM _meta WHERE key='schemaVersion'`);
     expect(parseInt(row.value, 10)).toBe(latestVersion());
+    const bver = db.get(`SELECT value FROM _meta WHERE key='backupSchemaVersion'`);
+    expect(parseInt(bver.value, 10)).toBe(SCHEMA_VERSION);
+    const vaultMig = db.get(`SELECT value FROM _meta WHERE key='vaultPlaintextMigrated'`);
+    expect(vaultMig.value).toBe("1");
 
     const tables = db.all(`SELECT name FROM sqlite_master WHERE type='table'`).map(t => t.name);
     expect(tables).toEqual(expect.arrayContaining([

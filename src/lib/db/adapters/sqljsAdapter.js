@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import initSqlJs from "sql.js";
 import { PRAGMA_SQL } from "../schema.js";
+import { hardenFilePermissions } from "../paths.js";
 
 let SQL = null;
 
@@ -24,7 +25,8 @@ export async function createSqlJsAdapter(filePath) {
   function persist() {
     try {
       const data = db.export();
-      fs.writeFileSync(filePath, Buffer.from(data));
+      fs.writeFileSync(filePath, Buffer.from(data), { mode: 0o600 });
+      hardenFilePermissions(filePath);
       dirty = false;
     } catch (e) {
       console.error("[sqljs] persist error:", e);

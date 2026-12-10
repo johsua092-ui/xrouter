@@ -148,27 +148,40 @@ function getDb() {
   return new DatabaseSync(getDbPath());
 }
 
-function deriveKey() {
+function candidateKeys() {
+  const keys = [];
+  const seen = new Set();
+  const push = (buf) => {
+    const hex = buf.toString("hex");
+    if (!seen.has(hex)) {
+      seen.add(hex);
+      keys.push(buf);
+    }
+  };
   try {
-    return crypto.createHash("sha256").update(machineIdSync() + ENCRYPT_SALT).digest();
-  } catch {
-    return crypto.createHash("sha256").update(ENCRYPT_SALT).digest();
-  }
+    push(crypto.createHash("sha256").update(machineIdSync() + ENCRYPT_SALT).digest());
+  } catch {}
+  try {
+    const persisted = fs.readFileSync(path.join(getDataDir(), "machine-id"), "utf8").trim();
+    if (persisted) push(crypto.createHash("sha256").update(persisted + ENCRYPT_SALT).digest());
+  } catch {}
+  push(crypto.createHash("sha256").update(ENCRYPT_SALT).digest());
+  return keys;
 }
 
 function decryptSecret(stored) {
   if (typeof stored !== "string" || !stored) return "";
-  const parts = stored.split(":");
-  if (parts.length !== 3) return stored;
-  const [ivHex, tagHex, dataHex] = parts;
-  try {
-    const key = deriveKey();
-    const decipher = crypto.createDecipheriv(ENCRYPT_ALGO, key, Buffer.from(ivHex, "hex"));
-    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-    return decipher.update(Buffer.from(dataHex, "hex")) + decipher.final("utf8");
-  } catch {
-    return "";
+  if (!/^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/i.test(stored)) return stored;
+  const [ivHex, tagHex, dataHex] = stored.split(":");
+  for (const key of candidateKeys()) {
+    try {
+      const decipher = crypto.createDecipheriv(ENCRYPT_ALGO, key, Buffer.from(ivHex, "hex"));
+      decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+      return decipher.update(Buffer.from(dataHex, "hex")) + decipher.final("utf8");
+    } catch {}
   }
+  console.warn("[TelegramBot] Failed to decrypt legacy botToken; please re-save bot token.");
+  return "";
 }
 
 function getTelegramConfig() {

@@ -39,28 +39,34 @@ export default function UsageChart({ period = "7d", updateKey = 0 }) {
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState("tokens");
 
-  const fetchData = useCallback(async (silent = false) => {
+  const fetchData = useCallback(async (silent = false, signal = undefined) => {
     if (!silent) setLoading(true);
     try {
-      const res = await fetch(`/api/usage/chart?period=${period}`);
-      if (res.ok) {
+      const res = await fetch(`/api/usage/chart?period=${period}`, { signal });
+      if (res.ok && !signal?.aborted) {
         const json = await res.json();
-        setData(json);
+        if (!signal?.aborted) setData(json);
       }
     } catch (e) {
-      console.error("Failed to fetch chart data:", e);
+      if (e?.name !== "AbortError") {
+        console.error("Failed to fetch chart data:", e);
+      }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && !signal?.aborted) setLoading(false);
     }
   }, [period]);
 
   useEffect(() => {
-    fetchData();
+    const controller = new AbortController();
+    fetchData(false, controller.signal);
+    return () => controller.abort();
   }, [fetchData]);
 
   useEffect(() => {
     if (updateKey > 0) {
-      fetchData(true);
+      const controller = new AbortController();
+      fetchData(true, controller.signal);
+      return () => controller.abort();
     }
   }, [updateKey, fetchData]);
 
