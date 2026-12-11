@@ -43,3 +43,21 @@ export function normalizeProviderSpecificData(provider, body = {}, providerSpeci
 
   return Object.keys(next).length > 0 ? next : null;
 }
+
+/**
+ * Strip secret fields and private JWK material before sending a connection to API callers.
+ * @param {object} connection
+ * @param {object} [overrides]
+ */
+export function sanitizeConnectionResponse(connection, overrides = {}) {
+  const safe = { ...connection, ...overrides };
+  delete safe.apiKey;
+  delete safe.accessToken;
+  delete safe.refreshToken;
+  delete safe.idToken;
+  if (safe.providerSpecificData && typeof safe.providerSpecificData === "object" && "dpopJwk" in safe.providerSpecificData) {
+    const { dpopJwk: _omit, ...rest } = safe.providerSpecificData;
+    safe.providerSpecificData = rest;
+  }
+  return safe;
+}

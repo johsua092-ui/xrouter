@@ -147,4 +147,16 @@ export const TTS_PROVIDER_CONFIG = {
     modelKey: "xiaomi-mimo-tts-models",
     voicesPerModel: true,
   },
+  "xai": {
+    hasModelSelector: true,
+    hasBrowseButton: false,
+    hasVoiceIdInput: true,
+    voiceSource: "config",
+    defaultVoiceId: "eve",
+    formatOptions: [
+      { value: "mp3", label: "MP3 (Binary)" },
+      { value: "wav", label: "WAV (Binary)" },
+      { value: "pcm", label: "PCM (Raw)" },
+    ],
+  },
 };

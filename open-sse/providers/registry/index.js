@@ -144,11 +144,12 @@ import p149 from "./dothoosh.js";
 import p154 from "./zcode.js";
 import p155 from "./ovh.js";
 import p156 from "./freepi.js";
-import p157 from "./venice.js";
 import p158 from "./aws-quick.js";
 import p159 from "./jetbrains.js";
 import p160 from "./gptme.js";
 import p161 from "./kilo-free.js";
+import p162 from "./desearch.js";
+import p163 from "./google-ai-plan.js";
 
 export default [
   p0,
@@ -297,9 +298,10 @@ export default [
   p154,
   p155,
   p156,
-  p157,
   p158,
   p159,
   p160,
   p161,
+  p162,
+  p163,
 ];

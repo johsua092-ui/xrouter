@@ -29,6 +29,7 @@ import { getNousUsage } from "./usage/nous.js";
 import { getFreePiUsage } from "./usage/freepi.js";
 import { getAwsQuickUsage } from "./usage/aws-quick.js";
 import { getJetBrainsUsage } from "./usage/jetbrains.js";
+import { getChatGptWebUsage } from "./usage/chatgpt-web.js";
 import {
   getIflowUsage,
   getOllamaUsage,
@@ -80,8 +81,9 @@ const USAGE_HANDLERS = {
   "codebuddy-intl": (c) => getCodeBuddyIntlUsage(c.accessToken, c.apiKey, c.providerSpecificData, c.proxyOptions),
   "grok-cli": (c) => getGrokCliUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),
   kimi: (c) => getKimiUsage(c.accessToken, c.apiKey, c.proxyOptions, c.providerSpecificData),
-  "opencode-go": (c) => getOpenCodeGoUsage(c.apiKey, c.proxyOptions),
-  "opencode-zen": (c) => getOpenCodeZenUsage(c.apiKey, c.proxyOptions),
+  // OAuth (Console) connections carry the bearer on accessToken; API keys still win.
+  "opencode-go": (c) => getOpenCodeGoUsage(c.apiKey || c.accessToken, c.proxyOptions),
+  "opencode-zen": (c) => getOpenCodeZenUsage(c.apiKey || c.accessToken, c.proxyOptions),
   deepseek: (c) => getDeepseekUsage(c.apiKey, c.proxyOptions),
   groq: (c) => getGroqUsage(c.apiKey, c.proxyOptions),
   zed: (c) => getZedUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),
@@ -96,6 +98,9 @@ const USAGE_HANDLERS = {
   jb: (c) => getJetBrainsUsage(c, c.proxyOptions),
   grazie: (c) => getJetBrainsUsage(c, c.proxyOptions),
   junie: (c) => getJetBrainsUsage(c, c.proxyOptions),
+  "chatgpt-web": (c) => getChatGptWebUsage(c, c.proxyOptions),
+  cgw: (c) => getChatGptWebUsage(c, c.proxyOptions),
+  "chatgpt-cookie": (c) => getChatGptWebUsage(c, c.proxyOptions),
 };
 
 // Qoder intl/CN share one usage path: PATs must be exchanged to a job token

@@ -13,6 +13,7 @@ import {
 import { normalizeProviderId } from "@/lib/providerNormalization";
 import { proxyAwareFetch } from "open-sse/utils/proxyFetch.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
+import { probeDesearchApiKey } from "open-sse/services/desearch.js";
 
 // Probe a webSearch/webFetch provider using its searchConfig/fetchConfig.
 // Returns true if API key is accepted (status !== 401 && !== 403).
@@ -239,6 +240,10 @@ export async function POST(request) {
           valid: isValid,
           error: isValid ? null : "Invalid API key or Azure configuration",
         });
+      }
+
+      if (provider === "desearch") {
+        return NextResponse.json(await probeDesearchApiKey(apiKey));
       }
 
       // Generic probe for webSearch/webFetch providers (config-driven)
@@ -509,89 +514,33 @@ export async function POST(request) {
         }
 
         case "deepseek-web": {
-          let token = apiKey.trim();
-          if (token.startsWith("{")) {
-            try {
-              const parsed = JSON.parse(token);
-              if (parsed && typeof parsed.value === "string") token = parsed.value.trim();
-            } catch {}
-          }
-          if (token.includes("userToken=")) {
-            const m = token.match(/userToken=([^;]+)/);
-            if (m) token = m[1].trim();
-          }
-          if (token.startsWith("Bearer ")) token = token.slice(7).trim();
-          token = token.replace(/^["']|["']$/g, "").trim();
-
-          if (!token) {
-            isValid = false;
-            error = "Invalid token format";
-            break;
-          }
-
+          const { probeDeepSeekAccount } = await import("open-sse/executors/deepseek-web.js");
           let effectiveProxy = null;
           try {
             effectiveProxy = await resolveConnectionProxyConfig(providerSpecificData);
           } catch {}
 
-          const res = await proxyAwareFetch("https://chat.deepseek.com/api/v0/users/current", {
-            method: "GET",
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
-              Origin: "https://chat.deepseek.com",
-              Referer: "https://chat.deepseek.com/",
-              "x-app-version": "20241129.0",
-              "x-client-platform": "web",
-            },
+          const probe = await probeDeepSeekAccount(apiKey, {
+            fetchFn: (url, init) => proxyAwareFetch(url, init, effectiveProxy),
             signal: AbortSignal.timeout(12000),
-          }, effectiveProxy).catch(() => null);
-
-          if (!res || !res.ok) {
-            isValid = false;
-            error = "Invalid token - copy userToken from chat.deepseek.com DevTools -> Application -> Local Storage/Cookies";
-          } else {
-            const data = await res.json().catch(() => null);
-            if (!data || data.code !== 0 || (data.data && data.data.biz_code !== undefined && data.data.biz_code !== 0)) {
-              isValid = false;
-              error = data?.msg || data?.data?.biz_msg || "Invalid token - rejected by chat.deepseek.com";
-            } else {
-              isValid = true;
-            }
-          }
+          });
+          isValid = probe.valid;
+          error = probe.valid ? null : (probe.error || "Invalid token - rejected by chat.deepseek.com");
           break;
         }
 
         case "gemini-web": {
-          let cookie = apiKey.trim();
-          if (cookie.startsWith("{") || cookie.startsWith("[")) {
-            try {
-              const parsed = JSON.parse(cookie);
-              if (Array.isArray(parsed)) {
-                const pairs = parsed
-                  .filter((c) => c && c.name && c.value)
-                  .map((c) => `${c.name}=${String(c.value).trim()}`);
-                if (pairs.length > 0) cookie = pairs.join("; ");
-              } else {
-                const cookies =
-                  parsed.cookies && typeof parsed.cookies === "object" && !Array.isArray(parsed.cookies)
-                    ? parsed.cookies
-                    : parsed;
-                const pairs = Object.entries(cookies)
-                  .filter(([, v]) => typeof v === "string" && v.trim().length > 0)
-                  .map(([k, v]) => `${k}=${String(v).trim()}`);
-                if (pairs.length > 0) cookie = pairs.join("; ");
-              }
-            } catch {}
-          }
+          const {
+            normalizeGeminiCookieInput,
+            fetchSessionParams,
+          } = await import("open-sse/executors/gemini-web.js");
+          const cookie = normalizeGeminiCookieInput(apiKey);
           if (!cookie) {
             isValid = false;
             error = "Format cookie tidak valid.";
             break;
           }
-          if (!cookie.includes("=")) {
-            cookie = `__Secure-1PSID=${cookie}`;
-          } else if (cookie.startsWith("__Secure-1PSIDCC=") && !cookie.includes("__Secure-1PSID=")) {
+          if (cookie.startsWith("__Secure-1PSIDCC=") && !cookie.includes("__Secure-1PSID=")) {
             isValid = false;
             error = "Salah ambil cookie: Anda memasukkan __Secure-1PSIDCC. Yang wajib diambil adalah __Secure-1PSID (tanpa akhiran CC). Buka F12 -> Application -> Cookies -> cari __Secure-1PSID.";
             break;
@@ -603,39 +552,28 @@ export async function POST(request) {
             effectiveProxy = await resolveConnectionProxyConfig(providerSpecificData);
           } catch {}
 
-          const { proxyAwareFetch } = await import("open-sse/utils/proxyFetch.js");
-          const res = await proxyAwareFetch(
-            "https://gemini.google.com/app",
-            {
-              method: "GET",
-              headers: {
-                Cookie: cookie,
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
-                "sec-ch-ua": '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
-                "sec-ch-ua-mobile": "?0",
-                "sec-ch-ua-platform": '"Windows"',
-                "sec-fetch-dest": "document",
-                "sec-fetch-mode": "navigate",
-                "sec-fetch-site": "none",
-                "sec-fetch-user": "?1",
-                "upgrade-insecure-requests": "1",
-                Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-                "Accept-Language": "en-US,en;q=0.9",
-              },
+          let session = null;
+          let networkFailed = false;
+          try {
+            session = await fetchSessionParams(cookie, {
+              force: true,
+              proxyOptions: effectiveProxy,
               signal: AbortSignal.timeout(12000),
-            },
-            effectiveProxy
-          ).catch(() => null);
+            });
+          } catch {
+            networkFailed = true;
+          }
 
-          if (res && res.ok) {
-            const html = await res.text().catch(() => "");
-            if (html.includes("SNlM0e") || html.includes("BardChatUi")) {
-              isValid = true;
-              error = null;
-            } else {
-              isValid = false;
-              error = "Cookie tidak dikenali atau kedaluwarsa. Salin kedua cookie: __Secure-1PSID=...; __Secure-1PSIDTS=... dari gemini.google.com.";
-            }
+          if (session?.blocked) {
+            isValid = false;
+            error = "IP keluar diblokir sementara oleh Google (/sorry). Gunakan Proxy Pool lain.";
+          } else if (session?.at) {
+            isValid = true;
+            error = null;
+          } else if (!networkFailed) {
+            // HTTP reached Google, but session is expired / SNlM0e missing
+            isValid = false;
+            error = "Cookie tidak dikenali atau kedaluwarsa. Salin kedua cookie: __Secure-1PSID=...; __Secure-1PSIDTS=... dari gemini.google.com.";
           } else {
             // Google blocks server datacenter IPs directly. If cookie structure is valid, accept it with a notice.
             const hasPsid = cookie.includes("__Secure-1PSID=") && cookie.match(/__Secure-1PSID=([^;]+)/)?.[1]?.length > 20;
@@ -649,6 +587,32 @@ export async function POST(request) {
                 : "Cookie ditolak oleh Google. Pastikan menyalin cookie yang aktif dari browser Firefox.";
             }
           }
+          break;
+        }
+
+        case "chatgpt-web": {
+          const {
+            normalizeChatGptCredential,
+            probeChatGptAccount,
+          } = await import("open-sse/executors/chatgpt-web.js");
+          const normalized = normalizeChatGptCredential(apiKey);
+          if (!normalized.cookieString && !normalized.accessToken) {
+            isValid = false;
+            error = "Format cookie ChatGPT Web tidak valid. Paste __Secure-next-auth.session-token dari chatgpt.com.";
+            break;
+          }
+
+          let effectiveProxy = null;
+          try {
+            effectiveProxy = await resolveConnectionProxyConfig(providerSpecificData);
+          } catch {}
+
+          const probe = await probeChatGptAccount(apiKey, {
+            proxyOptions: effectiveProxy,
+            signal: AbortSignal.timeout(12000),
+          });
+          isValid = probe.valid;
+          error = probe.valid ? null : (probe.error || "Cookie ChatGPT Web tidak valid atau kedaluwarsa.");
           break;
         }
 

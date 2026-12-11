@@ -6,6 +6,7 @@ vi.mock("../../open-sse/utils/proxyFetch.js", () => ({
 
 import { proxyAwareFetch } from "../../open-sse/utils/proxyFetch.js";
 import { getUsageForProvider } from "../../open-sse/services/usage.js";
+import { PROVIDERS } from "../../open-sse/config/providers.js";
 import {
   USAGE_APIKEY_PROVIDERS,
   USAGE_SUPPORTED_PROVIDERS,
@@ -24,6 +25,11 @@ describe("OpenCode Go registry usage flags", () => {
   it("is listed for the API key quota dashboard", () => {
     expect(USAGE_SUPPORTED_PROVIDERS).toContain("opencode-go");
     expect(USAGE_APIKEY_PROVIDERS).toContain("opencode-go");
+  });
+
+  it("lifts the chat lane's OpenRouter-style reasoning alias", () => {
+    const openaiTransport = PROVIDERS["opencode-go"].transports.find((t) => t.format === "openai");
+    expect(openaiTransport?.quirks?.reasoningAliasFields).toBe(true);
   });
 });
 

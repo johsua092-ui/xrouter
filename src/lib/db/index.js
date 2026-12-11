@@ -192,6 +192,7 @@ export async function exportDb(options = null, exportOpts = null) {
       id: r.id,
       key: r.key,
       name: r.name,
+      note: r.note || null,
       machineId: r.machineId,
       isActive: r.isActive === 1,
       createdAt: r.createdAt,
@@ -398,13 +399,15 @@ export async function importDb(payload) {
         const systemPrompt = k.systemPrompt !== undefined ? k.systemPrompt : (prev.systemPrompt || "");
         const permissions = k.permissions !== undefined ? k.permissions : (prev.permissions || "");
         const createdBy = k.createdBy !== undefined ? k.createdBy : (prev.createdBy || "");
+        const note = k.note !== undefined ? (k.note || null) : (prev.note || null);
 
         db.run(
-          `INSERT OR REPLACE INTO apiKeys(id, key, name, machineId, isActive, createdAt, tokenLimit, usedTokens, resetInterval, lastResetAt, allowedModels, rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt, permissions, createdBy) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO apiKeys(id, key, name, note, machineId, isActive, createdAt, tokenLimit, usedTokens, resetInterval, lastResetAt, allowedModels, rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt, permissions, createdBy) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             k.id,
             k.key,
             k.name || null,
+            note,
             k.machineId || null,
             k.isActive === false ? 0 : 1,
             k.createdAt || new Date().toISOString(),
@@ -660,13 +663,15 @@ export async function importDbProgressive(payload, onProgress) {
         const systemPrompt = k.systemPrompt !== undefined ? k.systemPrompt : (prev.systemPrompt || "");
         const permissions = k.permissions !== undefined ? k.permissions : (prev.permissions || "");
         const createdBy = k.createdBy !== undefined ? k.createdBy : (prev.createdBy || "");
+        const note = k.note !== undefined ? (k.note || null) : (prev.note || null);
 
         db.run(
-          `INSERT OR REPLACE INTO apiKeys(id, key, name, machineId, isActive, createdAt, tokenLimit, usedTokens, resetInterval, lastResetAt, allowedModels, rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt, permissions, createdBy) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO apiKeys(id, key, name, note, machineId, isActive, createdAt, tokenLimit, usedTokens, resetInterval, lastResetAt, allowedModels, rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt, permissions, createdBy) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             k.id,
             k.key,
             k.name || null,
+            note,
             k.machineId || null,
             k.isActive === false ? 0 : 1,
             k.createdAt || new Date().toISOString(),

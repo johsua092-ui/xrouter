@@ -1,6 +1,6 @@
-import { getProviderConnections, validateApiKey, updateProviderConnection, getSettings, getProxyPools } from "@/lib/localDb";
+import { getProviderConnections, getProviderConnectionById, validateApiKey, updateProviderConnection, getSettings, getProxyPools } from "@/lib/localDb";
 import { resolveConnectionProxyConfig, pickProxyPoolId, quarantineProxy, isProxyQuarantined } from "@/lib/network/connectionProxy";
-import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getEarliestModelLockUntil, isFreePiCreditOrCapError, isFreePiFreeBypass } from "open-sse/services/accountFallback.js";
+import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getEarliestModelLockUntil, isFreePiCreditOrCapError, isFreePiFreeBypass, MODEL_LOCK_PREFIX, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
 import { getAzureDeploymentPool } from "open-sse/providers/azureDeployment.js";
 import { resolveProviderId, FREE_PROVIDERS, FREE_TIER_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers.js";
@@ -12,6 +12,13 @@ import { cooldownRegistry } from "./cooldownRegistry.js";
 import { createHash } from "node:crypto";
 import { callerFingerprint, rememberServed, servedForThread } from "./callerSticky.js";
 import { recoverCodexRateLimitLocks } from "./codexQuotaRecovery.js";
+import { recoverClaudeRateLimitLocks, isClaudeUsageAvailable } from "./claudeQuotaRecovery.js";
+
+// Providers whose usage endpoint can prove an upstream rate limit was reset early.
+const RATE_LIMIT_RECOVERY = {
+  codex: recoverCodexRateLimitLocks,
+  claude: recoverClaudeRateLimitLocks,
+};
 
 export { apiKeyGateFailure, shouldLogAuthFailure } from "./keyGate.js";
 import * as log from "../utils/logger.js";
@@ -64,13 +71,21 @@ function githubMonthlyResetMs(status, errorText, provider) {
 export async function getProviderCredentials(provider, excludeConnectionIds = null, model = null, options = {}) {
   const credentials = await selectProviderCredentials(provider, excludeConnectionIds, model, options);
   const providerId = resolveProviderId(provider);
-  if (!credentials?.allRateLimited || providerId !== "codex") return credentials;
+  const recoverRateLimitLocks = RATE_LIMIT_RECOVERY[providerId];
+  if (!recoverRateLimitLocks) return credentials;
 
-  // A Codex usage limit can be reset outside 9router (for example a reset
-  // credit consumed in the Codex app). The model lock only stores the old
-  // resets_at, so ask the live usage endpoint before reporting the account as
-  // still limited, then select again with the recovered connections.
-  if (!await recoverCodexRateLimitLocks(providerId, model)) return credentials;
+  // A Codex or Claude usage limit can be reset outside router (for example a
+  // reset credit/grant consumed in the vendor app). The model lock only stores
+  // the old reset deadline, so ask the live usage endpoint whether it still holds.
+  // While another account serves the request, probe the locked ones in the
+  // background (throttled per connection) so a reset is picked up without delay.
+  if (!credentials?.allRateLimited) {
+    recoverRateLimitLocks(providerId, model);
+    return credentials;
+  }
+
+  // Every account is locked: wait for the probe, then select again.
+  if (!await recoverRateLimitLocks(providerId, model)) return credentials;
   return selectProviderCredentials(provider, excludeConnectionIds, model, options);
 }
 
@@ -93,6 +108,7 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
   const preferredConnectionId = options?.preferredConnectionId || null;
   const conversationKey = options?.conversationKey || null;
   const requestedModel = options?.requestedModel || model;
+  const requiredAuthType = options?.authType;
   const body = options?.body || null;
   // Acquire shared mutex to prevent race conditions across ESM and Next.js realms
   const currentMutex = authSelectionState.selectionMutex;
@@ -215,7 +231,10 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
             };
     }
 
-    const connections = await getProviderConnections({ provider: providerId, isActive: true });
+    const activeConnections = await getProviderConnections({ provider: providerId, isActive: true });
+    const connections = requiredAuthType
+      ? activeConnections.filter((connection) => connection.authType === requiredAuthType)
+      : activeConnections;
     log.debug("AUTH", `${provider} | total connections: ${connections.length}, excludeIds: ${excludeSet.size > 0 ? [...excludeSet].join(",") : "none"}, model: ${model || "any"}`);
 
     if (connections.length === 0) {
@@ -758,6 +777,73 @@ export async function clearAccountError(connectionId, currentConnection, model =
   }
 
   await updateProviderConnection(connectionId, clearObj);
+}
+
+const RATE_LIMIT_STATUS = 429;
+
+function getWindowRemainingPercent(window) {
+  if (!window || typeof window !== "object" || window.unlimited) return null;
+  if (typeof window.remainingPercentage === "number") return window.remainingPercentage;
+  const total = Number(window.total);
+  const used = Number(window.used);
+  if (total > 0 && Number.isFinite(used)) return ((total - used) / total) * 100;
+  return null;
+}
+
+/** True only when the usage read measured at least one window and none is exhausted. */
+function hasQuotaCapacity(quotas) {
+  const measured = Object.values(quotas || {}).map(getWindowRemainingPercent).filter((v) => v !== null);
+  return measured.length > 0 && measured.every((v) => v > 0);
+}
+
+/** Whether a usage read proves the upstream limit behind this lock key is free again. */
+function isLockReleasedByUsage(provider, usage, lockKey) {
+  if (provider === "codex") return usage.limitReached === false;
+  if (provider === "claude") {
+    const model = lockKey === MODEL_LOCK_ALL ? null : lockKey.slice(MODEL_LOCK_PREFIX.length);
+    return isClaudeUsageAvailable(usage, model);
+  }
+  return hasQuotaCapacity(usage.quotas);
+}
+
+/**
+ * Unlock a 429-limited account when a usage read shows its quota is available again
+ * (reset or quota bought outside router). Other errors (401/403/5xx) are left alone.
+ * @param {string} connectionId
+ * @param {object} usage - result of getUsageForProvider
+ * @param {number} readStartedAt - ms timestamp taken before the usage read
+ * @returns {Promise<boolean>} true when the account was unlocked
+ */
+export async function releaseRateLimitFromUsage(connectionId, usage, readStartedAt) {
+  if (!usage?.quotas || usage.message) return false;
+  // Re-read: a fresh 429 may have landed while usage was in flight.
+  const conn = await getProviderConnectionById(connectionId);
+  if (!conn || Number(conn.errorCode) !== RATE_LIMIT_STATUS) return false;
+  if (new Date(conn.lastErrorAt).getTime() > readStartedAt) return false;
+
+  const now = Date.now();
+  const lockKeys = Object.keys(conn).filter((k) => k.startsWith(MODEL_LOCK_PREFIX) && conn[k]);
+  const activeLocks = lockKeys.filter((k) => new Date(conn[k]).getTime() > now);
+  let released;
+  if (activeLocks.length) {
+    released = activeLocks.filter((k) => isLockReleasedByUsage(conn.provider, usage, k));
+    if (released.length === 0) return false;
+  } else {
+    // Locks already expired but the 429 status stayed: clear it only when usage proves capacity.
+    if (!isLockReleasedByUsage(conn.provider, usage, MODEL_LOCK_ALL)) return false;
+    released = [];
+  }
+
+  // Clear the released locks plus any expired ones.
+  const update = Object.fromEntries(lockKeys
+    .filter((k) => released.includes(k) || !activeLocks.includes(k))
+    .map((k) => [k, null]));
+  if (released.length === activeLocks.length) {
+    Object.assign(update, { testStatus: "active", lastError: null, errorCode: null, lastErrorAt: null, backoffLevel: 0 });
+  }
+  await updateProviderConnection(conn.id, update);
+  log.info("AUTH", `${conn.provider} | usage shows quota available, released ${released.length || "stale"} 429 lock(s) for ${conn.id?.slice(0, 8)}`);
+  return true;
 }
 
 /**

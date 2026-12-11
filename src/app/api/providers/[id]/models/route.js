@@ -15,8 +15,11 @@ import { resolveCursorModels } from "open-sse/services/cursorModels.js";
 import { resolveZedModels } from "open-sse/shared/zedAuth.js";
 import { resolveClineModels, resolveClinepassModels } from "open-sse/services/clinepassModels.js";
 import { NOUS_MODELS_URL, normalizeNousModels } from "open-sse/services/nous.js";
+import { resolveMiniMaxModels } from "open-sse/services/minimaxModels.js";
 import codexProvider from "open-sse/providers/registry/codex.js";
 import { ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_IDE_VERSION } from "open-sse/providers/shared.js";
+import { fetchGeminiWebModels } from "open-sse/executors/gemini-web.js";
+import { fetchChatGptWebModels } from "open-sse/executors/chatgpt-web.js";
 
 const GEMINI_CLI_MODELS_URL = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
 
@@ -318,6 +321,12 @@ const PROVIDER_MODELS_CONFIG = {
   },
   "volcengine-ark": createOpenAIModelsConfig("https://ark.cn-beijing.volces.com/api/coding/v3/models"),
   byteplus: createOpenAIModelsConfig("https://ark.ap-southeast.bytepluses.com/api/coding/v3/models"),
+  minimax: {
+    customResolver: async (conn) => (await resolveMiniMaxModels(conn)) ?? {
+      models: getStaticProviderModels("minimax"),
+      warning: "MiniMax returned no live models; falling back to static catalog.",
+    },
+  },
 
   // OpenAI-compatible API key providers
   deepseek: createOpenAIModelsConfig("https://api.deepseek.com/models"),
@@ -568,6 +577,61 @@ const PROVIDER_MODELS_CONFIG = {
       }
       const data = await response.json();
       return { models: parseOpenAIStyleModels(data) };
+    }
+  },
+  "gemini-web": {
+    customResolver: async (connection) => {
+      const cookie = connection.apiKey || connection.accessToken || "";
+      if (!cookie) {
+        return { models: [], warning: "Missing Gemini Web cookie" };
+      }
+      let proxyOptions = null;
+      try {
+        proxyOptions = await resolveConnectionProxyConfig(connection.providerSpecificData || {});
+      } catch {}
+      const result = await fetchGeminiWebModels(cookie, {
+        proxyOptions,
+        connectionId: connection.id,
+      });
+      if (result?.models?.length) {
+        const withAuto = result.models.some((m) => m.id === "gemini-auto")
+          ? result.models
+          : [{ id: "gemini-auto", name: "Gemini Auto (Account Default)", contextLength: 1048576 }, ...result.models];
+        return {
+          models: withAuto.map((m) => ({
+            contextLength: 1048576,
+            ...m,
+          })),
+        };
+      }
+      return {
+        models: [],
+        warning: result?.warning || result?.error || "Gemini Web otAQ7b catalog unavailable; using static catalog.",
+      };
+    }
+  },
+  "chatgpt-web": {
+    customResolver: async (connection) => {
+      const credential = connection.apiKey || connection.accessToken || "";
+      if (!credential) {
+        return { error: "No valid ChatGPT Web session cookie found", status: 401 };
+      }
+      let proxyOptions = null;
+      try {
+        proxyOptions = await resolveConnectionProxyConfig(connection.providerSpecificData || {});
+      } catch {}
+      const result = await fetchChatGptWebModels(credential, {
+        proxyOptions,
+        connectionId: connection.id,
+        signal: AbortSignal.timeout(12000),
+      });
+      if (result?.models?.length) {
+        return { models: result.models };
+      }
+      return {
+        models: [],
+        warning: result?.error || "ChatGPT Web live model catalog unavailable; using static catalog.",
+      };
     }
   }
 };

@@ -59,7 +59,7 @@ function buildContent(prompt, refs, detail = CODEX_REF_DETAIL) {
   return content;
 }
 
-function normalizeResponsesUsage(raw) {
+function readImageUsage(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const input = raw.input_tokens ?? raw.prompt_tokens;
   const output = raw.output_tokens ?? raw.completion_tokens;
@@ -74,7 +74,11 @@ function normalizeResponsesUsage(raw) {
   const reasoning = raw.output_tokens_details?.reasoning_tokens ?? raw.completion_tokens_details?.reasoning_tokens;
   if (Number.isSafeInteger(cached) && cached >= 0) usage.cached_tokens = cached;
   if (Number.isSafeInteger(reasoning) && reasoning >= 0) usage.reasoning_tokens = reasoning;
-  return usage;
+  return { reported: raw, tokens: usage };
+}
+
+function imageResult(created, data, usage) {
+  return { created, data, ...(usage ? { usage: usage.reported } : {}) };
 }
 
 // Parse Codex SSE stream → final base64 image. Optional callbacks for client streaming.
@@ -140,7 +144,10 @@ async function parseStream(response, log, callbacks = {}) {
       if ((eventName === "response.completed" || eventName === "response.done") && dataStr) {
         try {
           const data = JSON.parse(dataStr);
-          usage = normalizeResponsesUsage(data?.response?.usage ?? data?.usage) || usage;
+          usage = readImageUsage(data?.response?.usage ?? data?.usage) || usage;
+          for (const item of data?.response?.output || data?.output || []) {
+            if (item?.type === "image_generation_call" && item.result) imageB64 = item.result;
+          }
         } catch {}
       }
     }
@@ -164,9 +171,9 @@ function buildSseResponse(providerResponse, log, onSuccess, onUsage) {
         if (!b64) {
           send("error", { message: "Codex did not return an image. Account may not be entitled (Plus/Pro required)." });
         } else {
-          if (usage && onUsage) await onUsage(usage);
+          if (usage && onUsage) await onUsage(usage.tokens);
           if (onSuccess) await onSuccess();
-          send("done", { created: nowSec(), data: [{ b64_json: b64 }] });
+          send("done", imageResult(nowSec(), [{ b64_json: b64 }], usage));
         }
       } catch (err) {
         send("error", { message: err?.message || "Stream failed" });
@@ -240,8 +247,20 @@ export default {
     if (!b64) {
       throw new Error("Codex did not return an image. Account may not be entitled (Plus/Pro required).");
     }
-    if (usage && onUsage) await onUsage(usage);
-    return { created: nowSec(), data: [{ b64_json: b64 }] };
+    if (usage && onUsage) await onUsage(usage.tokens);
+    return imageResult(nowSec(), [{ b64_json: b64 }], usage);
+  },
+  binaryResponseHeaders({ usage }) {
+    const metadata = readImageUsage(usage);
+    if (!metadata) return {};
+    const headers = {
+      "X-Usage-Prompt-Tokens": String(metadata.tokens.prompt_tokens),
+      "X-Usage-Completion-Tokens": String(metadata.tokens.completion_tokens),
+    };
+    if (Number.isSafeInteger(usage.total_tokens) && usage.total_tokens >= 0) {
+      headers["X-Usage-Total-Tokens"] = String(usage.total_tokens);
+    }
+    return { ...headers, "Access-Control-Expose-Headers": Object.keys(headers).join(", ") };
   },
   normalize: (responseBody) => responseBody,
 };

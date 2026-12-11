@@ -255,32 +255,41 @@ describe("HuggingFace image-to-image models", () => {
     }
   });
 
-  it("sends the source image as inputs and the prompt under parameters", async () => {
+  it("sends fal's prompt and image_urls for edit models", async () => {
     const body = await imageAdapter.buildBody("Qwen/Qwen-Image-Edit", {
       prompt: "make it snow",
       image: "data:image/png;base64,AAAA",
     });
 
-    expect(body.inputs).toBe("AAAA");
-    expect(body.parameters).toEqual({ prompt: "make it snow" });
+    expect(body).toEqual({ prompt: "make it snow", sync_mode: true, image_urls: ["data:image/png;base64,AAAA"] });
+    expect(body.inputs).toBeUndefined();
   });
 
-  it("accepts a source image given as a bare base64 payload", async () => {
+  it("sends a single image_url for FLUX.1 Kontext", async () => {
+    const body = await imageAdapter.buildBody("black-forest-labs/FLUX.1-Kontext-dev", {
+      prompt: "winter",
+      image: "https://example.com/source.png",
+    });
+
+    expect(body).toEqual({ prompt: "winter", sync_mode: true, image_url: "https://example.com/source.png" });
+  });
+
+  it("wraps a bare base64 source image as a data URI", async () => {
     const body = await imageAdapter.buildBody("black-forest-labs/FLUX.2-dev", {
       prompt: "winter",
       image: "AAAA",
     });
 
-    expect(body.inputs).toBe("AAAA");
+    expect(body.image_urls).toEqual(["data:image/png;base64,AAAA"]);
   });
 
-  it("accepts a source image given as an array", async () => {
+  it("passes every source image given as an array", async () => {
     const body = await imageAdapter.buildBody("Qwen/Qwen-Image-Edit-2509", {
       prompt: "winter",
-      images: ["data:image/png;base64,BBBB"],
+      images: ["data:image/png;base64,BBBB", "https://example.com/c.png"],
     });
 
-    expect(body.inputs).toBe("BBBB");
+    expect(body.image_urls).toEqual(["data:image/png;base64,BBBB", "https://example.com/c.png"]);
   });
 
   it("throws a descriptive error when an image-to-image model gets no source image", async () => {
@@ -289,13 +298,19 @@ describe("HuggingFace image-to-image models", () => {
     ).rejects.toThrow(/requires a source image/i);
   });
 
-  it("keeps the text-to-image shape prompt-only", async () => {
+  it("keeps the text-to-image shape prompt-only, with size and n mapped to fal", async () => {
     const body = await imageAdapter.buildBody("black-forest-labs/FLUX.1-schnell", {
       prompt: "a lighthouse",
       image: "data:image/png;base64,AAAA",
     });
+    expect(body).toEqual({ prompt: "a lighthouse", sync_mode: true });
 
-    expect(body).toEqual({ inputs: "a lighthouse" });
+    const sized = await imageAdapter.buildBody("black-forest-labs/FLUX.1-schnell", {
+      prompt: "a lighthouse",
+      size: "1024x768",
+      n: 2,
+    });
+    expect(sized).toEqual({ prompt: "a lighthouse", sync_mode: true, num_images: 2, image_size: { width: 1024, height: 768 } });
   });
 
   it("still throws for a model with no router mapping", () => {

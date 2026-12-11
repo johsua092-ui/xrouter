@@ -189,7 +189,7 @@ export default function ProviderDetailPage() {
   const supportsReconnect = isOAuth && !RECONNECT_UNSUPPORTED_PROVIDERS.has(providerId);
   const isFreeNoAuth = !!(FREE_PROVIDERS[providerId]?.noAuth || AI_PROVIDERS[providerId]?.noAuth);
   const staticModels = getModelsByProviderId(providerId);
-  const models = (providerId === "cursor" || providerId === "zed" || providerId === "antigravity") && liveModels.length > 0
+  const models = (providerId === "cursor" || providerId === "zed" || providerId === "antigravity" || providerId === "gemini-web" || providerId === "chatgpt-web") && liveModels.length > 0
     ? liveModels
     : staticModels;
   const providerAlias = getProviderAlias(providerId);
@@ -202,6 +202,7 @@ export default function ProviderDetailPage() {
     providerId === "xai" ? "Grok Build OAuth"
     : providerId === "grok-cli" ? "Grok CLI Device Login"
     : providerId === "kimi" ? "Kimi Coding OAuth"
+    : (providerId === "opencode-go" || providerId === "opencode-zen") ? "OpenCode Console Sign-in"
     : providerId === "xiaomi-mimo" ? "MiMo Account Login"
     : providerId === "adcode" ? "Connect ADCode Account"
     : "OAuth";
@@ -543,7 +544,7 @@ export default function ProviderDetailPage() {
   // connection list changes - no polling, no loop.
   // Cursor path is statement-identical to before; zed adds error surfacing.
   useEffect(() => {
-    const isLiveCatalog = providerId === "cursor" || providerId === "zed" || providerId === "antigravity";
+    const isLiveCatalog = providerId === "cursor" || providerId === "zed" || providerId === "antigravity" || providerId === "gemini-web" || providerId === "chatgpt-web";
     if (!isLiveCatalog) {
       setLiveModels([]);
       return;
