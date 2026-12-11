@@ -353,20 +353,53 @@ function resolveConnectionProxyUrl(targetUrl, proxyOptions) {
 /**
  * Create proxy dispatcher lazily (undici-compatible)
  */
-async function getDispatcher(proxyUrl) {
+async function getDispatcher(proxyUrl, forceFreshSocket = false, targetUrl = "") {
   const normalized = normalizeProxyUrl(proxyUrl);
   if (!normalized) return null;
 
-  if (!proxyDispatchers.has(normalized)) {
+  const { keepAliveTimeout, keepAliveMaxTimeout } = forceFreshSocket
+    ? { keepAliveTimeout: FRESH_RETRY_KEEPALIVE_TIMEOUT_MS, keepAliveMaxTimeout: FRESH_RETRY_KEEPALIVE_TIMEOUT_MS }
+    : resolveKeepAliveTimeouts(targetUrl);
+  const key = `${normalized}::${keepAliveTimeout}::${keepAliveMaxTimeout}`;
+
+  if (!proxyDispatchers.has(key)) {
     // Evict oldest entry if max size reached
     if (proxyDispatchers.size >= MEMORY_CONFIG.proxyDispatchersMaxSize) {
-      proxyDispatchers.delete(proxyDispatchers.keys().next().value);
+      const oldestKey = proxyDispatchers.keys().next().value;
+      const oldestDispatcher = proxyDispatchers.get(oldestKey);
+      proxyDispatchers.delete(oldestKey);
+      oldestDispatcher?.close?.().catch?.(() => {});
     }
-    const dispatcher = await createProxyDispatcher({ uri: normalized });
-    proxyDispatchers.set(normalized, dispatcher);
+    const dispatcher = await createProxyDispatcher({ uri: normalized, keepAliveTimeout, keepAliveMaxTimeout });
+    proxyDispatchers.set(key, dispatcher);
   }
 
-  return proxyDispatchers.get(normalized);
+  return proxyDispatchers.get(key);
+}
+
+function isBodyReplaySafe(body) {
+  return !(body && typeof body.getReader === "function" && body.locked);
+}
+
+async function fetchThroughProxyDispatcher(url, options, proxyUrl, forceFreshSocket = false, targetUrl = "") {
+  const dispatcher = await getDispatcher(proxyUrl, forceFreshSocket, targetUrl);
+  try {
+    return await originalFetch(url, { ...options, dispatcher });
+  } catch (err) {
+    if (
+      !forceFreshSocket
+      && !options.directFetch
+      && !options.signal?.aborted
+      && isBodyReplaySafe(options.body)
+      && isFreshSocketReplayEnabled()
+      && isStaleSocketError(err)
+    ) {
+      dbg("FETCH", `stale proxy tunnel socket (${err.cause?.code || err.code || err.message}), retrying on fresh proxy socket: ${url}`);
+      const freshDispatcher = await getDispatcher(proxyUrl, true, targetUrl);
+      return await originalFetch(url, { ...options, dispatcher: freshDispatcher });
+    }
+    throw err;
+  }
 }
 
 /**
@@ -552,12 +585,27 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
   const connectionProxyUrl = resolveConnectionProxyUrl(targetUrl, proxyOptions);
   const envProxyUrl = connectionProxyUrl ? null : normalizeProxyUrl(getEnvProxyUrl(targetUrl));
   const proxyUrl = connectionProxyUrl || envProxyUrl;
+  const forceFreshSocket = proxyOptions?.forceFreshSocket === true || options?.forceFreshSocket === true;
 
   // PR #5297: Route free-tier TLS fetch through connection proxies via directFetchProxy
   if (options.directFetch) {
-    if (!proxyUrl) return await options.directFetch(url, options);
+    const directOptions = forceFreshSocket ? { ...options, forceFreshSocket } : options;
+    if (!proxyUrl) return await options.directFetch(url, directOptions);
     if (options.directFetchProxy) {
-      return await options.directFetch(url, options, { proxyUrl });
+      return await options.directFetch(url, directOptions, { proxyUrl });
+    }
+    if (options.directFetch.proxyCapable === true) {
+      try {
+        const res = await options.directFetch(url, { ...directOptions, proxyUrl }, proxyUrl);
+        const via = res?.headers?.get?.("x-9r-proxy-via");
+        dbg("PROXY", `PROXY ROUTING VERIFIED | ${targetHost(targetUrl)} | transport=adapter | proxy=${via || targetHost(proxyUrl)} | status=${res?.status}`);
+        return res;
+      } catch (err) {
+        if (proxyOptions?.strictProxy === true) {
+          throw new Error(`[ProxyFetch] Proxy required but failed (strictProxy=true): ${err.message}`);
+        }
+        throw err;
+      }
     }
   }
 
@@ -566,8 +614,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
     if (proxyUrl) {
       // Proxy resolves DNS externally (not affected by /etc/hosts) — use proxy directly
       try {
-        const dispatcher = await getDispatcher(proxyUrl);
-        const res = await originalFetch(url, { ...options, dispatcher });
+        const res = await fetchThroughProxyDispatcher(url, options, proxyUrl, forceFreshSocket, targetUrl);
         if (res.status === 407) {
           throw new Error("HTTP 407 Proxy Authentication Required (credentials invalid or plan expired)");
         }
@@ -593,8 +640,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
     const poolId = proxyOptions?.connectionProxyPoolId || proxyOptions?.proxyPoolId;
     const isOpencode = targetUrl.includes("opencode.ai");
     try {
-      const dispatcher = await getDispatcher(proxyUrl);
-      const res = await originalFetch(url, { ...options, dispatcher });
+      const res = await fetchThroughProxyDispatcher(url, options, proxyUrl, forceFreshSocket, targetUrl);
       if (res.status === 407) {
         throw new Error("HTTP 407 Proxy Authentication Required (credentials invalid or plan expired)");
       }
@@ -630,7 +676,6 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
 
   // got-scraping disabled — use native fetch with enlarged maxHeaderSize (64KB)
   // to avoid UND_ERR_HEADERS_OVERFLOW from Google / Cloudflare responses with massive Set-Cookie headers.
-  const forceFreshSocket = proxyOptions?.forceFreshSocket === true || options?.forceFreshSocket === true;
   const dispatcher = options.dispatcher || (await (forceFreshSocket ? getFreshRetryDispatcher() : getDirectDispatcher(false, url)).catch(() => null));
   try {
     return await originalFetch(url, dispatcher ? { ...options, dispatcher } : options);
@@ -639,7 +684,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
       !proxyUrl
       && !forceFreshSocket
       && !options.signal?.aborted
-      && !(options?.body && typeof options.body.getReader === "function" && options.body.locked)
+      && isBodyReplaySafe(options.body)
       && isFreshSocketReplayEnabled()
       && isStaleSocketError(err)
     ) {

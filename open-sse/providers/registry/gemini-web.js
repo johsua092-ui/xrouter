@@ -27,6 +27,7 @@ export default {
     authType: "cookie",
   },
   models: [
+    { id: "gemini-auto", name: "Gemini Auto (Account Default)", contextLength: 1048576 },
     { id: "gemini-4-argon", name: "Gemini 4 Argon (1M ctx)", contextLength: 1048576 },
     { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro (1M ctx)", contextLength: 1048576 },
     { id: "gemini-3.1-pro-preview", name: "Gemini 3.1 Pro Preview (1M ctx)", contextLength: 1048576 },

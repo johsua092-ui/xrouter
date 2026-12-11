@@ -56,6 +56,9 @@ function envUrl(name, def) {
 // Configure this for a separate Docker service or remote SearXNG instance.
 export const SEARXNG_URL = envUrl("SEARXNG_URL", "http://localhost:8888/search");
 
+// Idle deadline for Responses SSE buffered into a non-streaming reply.
+export const RESPONSES_JSON_IDLE_TIMEOUT_MS = envMs("RESPONSES_JSON_IDLE_TIMEOUT_MS", 120 * 1000);
+
 // Stream watchdog budget: one timer covering BOTH phases — before the first upstream byte
 // (prefill, aborts as "stream first-chunk timeout") and between chunks once tokens flow
 // (aborts as "stream stall timeout"). Keep it generous (600s = 10m) so long reasoning /
@@ -90,6 +93,9 @@ export const DEFAULT_KEEPALIVE_TIMEOUT_MS = 4 * 1000;
 export const GOOGLE_KEEPALIVE_TIMEOUT_MS = 90 * 1000;
 export const FRESH_RETRY_KEEPALIVE_TIMEOUT_MS = 1;
 export const FETCH_KEEPALIVE_TIMEOUT_MS = envMs("FETCH_KEEPALIVE_TIMEOUT_MS", DEFAULT_KEEPALIVE_TIMEOUT_MS);
+
+// Idle TTL for the Claude Code TLS transport pool (api.anthropic.com). Env: CLAUDE_TLS_POOL_IDLE_TIMEOUT_MS.
+export const CLAUDE_TLS_POOL_IDLE_TIMEOUT_MS = envMs("CLAUDE_TLS_POOL_IDLE_TIMEOUT_MS", 90 * 1000);
 
 function isGoogleApisHost(targetUrl) {
   if (!targetUrl) return false;

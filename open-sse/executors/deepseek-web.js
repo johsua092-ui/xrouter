@@ -1,59 +1,61 @@
+import crypto from "node:crypto";
 import { BaseExecutor } from "./base.js";
-import { PROVIDERS } from "../config/providers.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { solveDeepSeekPowAsync } from "../lib/deepseek-pow-worker.js";
+import { hasTools, buildToolSystemPrompt } from "./deepseekWebToolBridge.js";
 import {
-  hasTools,
-  buildToolSystemPrompt,
-  renderSpecialMessages,
-  parseToolCallReply,
-  emitToolCallChunks,
-  buildToolCallResponse,
-} from "./deepseekWebToolBridge.js";
+  DEEPSEEK_WEB_BASE,
+  DEEPSEEK_API_BASE,
+  DEEPSEEK_COMPLETION_PATH,
+  DEEPSEEK_CONTINUE_PATH,
+  DEEPSEEK_RESUME_PATH,
+  MAX_DEEPSEEK_CONTINUES,
+  extractUserToken,
+  buildDeepSeekHeaders,
+  readDeepSeekJson,
+  probeDeepSeekAccount,
+  resolveModelOptions,
+  appendSearchCitations,
+  mapDeepSeekFinishReason,
+  messageSignature,
+  messagesToPrompt,
+  extractAttachments,
+  prepareDeepSeekFiles,
+  iterDeepSeekSse,
+  DeepSeekPatchReader,
+} from "./deepseekWebProtocol.js";
 
-const DEEPSEEK_WEB_BASE = "https://chat.deepseek.com";
-const DEEPSEEK_API_BASE = `${DEEPSEEK_WEB_BASE}/api`;
-const COMPLETION_URL = `${DEEPSEEK_API_BASE}/v0/chat/completion`;
-
-const FAKE_HEADERS = {
-  Accept: "*/*",
-  "Accept-Encoding": "gzip, deflate, br, zstd",
-  "Accept-Language": "en-US,en;q=0.9",
-  Origin: DEEPSEEK_WEB_BASE,
-  Referer: `${DEEPSEEK_WEB_BASE}/`,
-  "User-Agent":
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
-  "X-Client-Bundle-Id": "com.deepseek.chat",
-  "X-Client-Locale": "en-US",
-  "X-Client-Platform": "web",
-  "X-Client-Version": "2.0.0",
+export {
+  extractUserToken,
+  messagesToPrompt,
+  probeDeepSeekAccount,
+  DeepSeekPatchReader,
 };
+
+const COMPLETION_URL = `${DEEPSEEK_WEB_BASE}${DEEPSEEK_COMPLETION_PATH}`;
+const CONTINUE_URL = `${DEEPSEEK_WEB_BASE}${DEEPSEEK_CONTINUE_PATH}`;
+const RESUME_URL = `${DEEPSEEK_WEB_BASE}${DEEPSEEK_RESUME_PATH}`;
 
 const tokenCache = new Map();
 const sessionCache = new Map();
-const CACHE_MAX_SIZE = 100;
+const TOKEN_CACHE_MAX = 100;
+const SESSION_CACHE_MAX = 128;
+const TOKEN_TTL_SEC = 3600;
+const SESSION_TTL_MS = 6 * 3600 * 1000;
 
-function evictOldest(cache) {
-  if (cache.size >= CACHE_MAX_SIZE) {
-    const first = cache.keys().next().value;
-    if (first) cache.delete(first);
-  }
+function tokenFingerprint(token) {
+  return crypto.createHash("sha256").update(String(token || "")).digest("hex").slice(0, 16);
 }
 
-export function extractUserToken(raw) {
-  if (!raw) return null;
-  let str = String(raw).trim();
-  try {
-    const parsed = JSON.parse(str);
-    if (typeof parsed?.value === "string") return parsed.value.trim();
-  } catch {}
-  if (str.includes("userToken=")) {
-    const m = str.match(/userToken=([^;]+)/);
-    if (m) str = m[1].trim();
+function pruneCache(cache, maxSize, isExpired) {
+  for (const [k, v] of cache) {
+    if (isExpired(v)) cache.delete(k);
   }
-  if (str.startsWith("Bearer ")) str = str.slice(7).trim();
-  str = str.replace(/^["']|["']$/g, "").trim();
-  return str || null;
+  while (cache.size >= maxSize) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
 }
 
 function errorResponse(status, message, dsCode) {
@@ -65,125 +67,26 @@ function errorResponse(status, message, dsCode) {
   );
 }
 
-function isThinkingModel(model) {
-  const m = String(model || "").toLowerCase();
-  return m.includes("think") || m.includes("r1") || m.includes("reason");
-}
-
-function isSearchModel(model) {
-  const m = String(model || "").toLowerCase();
-  return m.includes("search") || m.includes("fold");
-}
-
-function cleanDeepSeekToken(text) {
-  let cleaned = String(text || "").replace(/FINISHED/g, "").replace(/^(SEARCH|WEB_SEARCH|SEARCHING)\s*/i, "");
-  const FW = "[｜|]+";
-  // 1. Nested calls block: <｜｜DSML｜｜ calls> ... </｜｜DSML｜｜ calls>
-  const callsRe = new RegExp(`<${FW}DSML${FW}\\s+calls>[\\s\\S]*?<\\/${FW}DSML${FW}\\s+calls>`, "gi");
-  // 2. Named tag block: <｜DSML｜:toolName> ... </｜DSML｜:toolName>
-  const namedRe = new RegExp(`<${FW}DSML${FW}:\\w+[^>]*>[\\s\\S]*?<\\/${FW}DSML${FW}:\\w+[^>]*>`, "gi");
-  // 3. Stray markup tags & tokens
-  const strayRe = new RegExp(`<\\/?${FW}DSML${FW}[^>]*>|<\\/?(?:invoke|parameter)(?:\\s+[^>]*)?>`, "gi");
-  const specialDelims = new RegExp(`<${FW}(?:begin of sentence|end of sentence|User|Assistant)${FW}>`, "gi");
-
-  cleaned = cleaned
-    .replace(callsRe, "")
-    .replace(namedRe, "")
-    .replace(strayRe, "")
-    .replace(specialDelims, "");
-  return cleaned;
-}
-
-function formatStreamContent(raw, model) {
-  let text = cleanDeepSeekToken(raw);
-  if (!isSearchModel(model)) return text;
-  if (String(model || "").toLowerCase().includes("search-silent")) {
-    return text.replace(/\[citation:(\d+)\]/g, "");
-  }
-  return text.replace(/\[citation:(\d+)\]/g, "[$1]");
-}
-
-function appendSearchCitations(searchResults, model) {
-  if (!searchResults || searchResults.length === 0 || String(model || "").toLowerCase().includes("search-silent")) {
-    return "";
-  }
-  return searchResults
-    .filter((r) => r.cite_index)
-    .sort((a, b) => (a.cite_index || 0) - (b.cite_index || 0))
-    .map((r) => `[${r.cite_index}]: [${r.title}](${r.url})`)
-    .join("\n");
-}
-
-function createFinishOnceGuard(finish) {
-  let streamFinished = false;
-  return {
-    finishOnce: () => {
-      if (streamFinished) return;
-      streamFinished = true;
-      try {
-        finish();
-      } catch {}
-    },
-    hasFinished: () => streamFinished,
-  };
-}
-
-function createFinishedDrainScheduler(finishStream, drainMs = 750) {
-  let finishedDrainTimer = null;
-  const clearFinishedDrain = () => {
-    if (finishedDrainTimer) {
-      clearTimeout(finishedDrainTimer);
-      finishedDrainTimer = null;
-    }
-  };
-  const scheduleFinishAfterDrain = () => {
-    clearFinishedDrain();
-    finishedDrainTimer = setTimeout(() => {
-      finishedDrainTimer = null;
-      finishStream();
-    }, drainMs);
-  };
-  return {
-    scheduleFinishAfterDrain,
-    clearFinishedDrain,
-    isDrainPending: () => finishedDrainTimer !== null,
-  };
-}
-
-function resolveModelOptions(model, bodyObj) {
-  const m = (model || "").toLowerCase();
-  const modelType = m.includes("pro") || m.includes("expert") ? "expert" : "default";
-  const thinkingEnabled =
-    m.includes("r1") ||
-    m.includes("think") ||
-    m.includes("reason") ||
-    bodyObj?.thinking_enabled === true ||
-    bodyObj?.thinking === true ||
-    !!bodyObj?.reasoning_effort;
-  const searchEnabled =
-    m.includes("search") ||
-    bodyObj?.search_enabled === true ||
-    bodyObj?.search === true ||
-    bodyObj?.web_search === true;
-  return { modelType, thinkingEnabled, searchEnabled };
-}
-
-function generateFakeCookie() {
-  const ts = Date.now();
-  const hex = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("");
-  const uid = () =>
-    "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0;
-      return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-    });
-  return `intercom-HWWAFSESTIME=${ts}; HWWAFSESID=${hex(18)}; Hm_lvt_${uid()}=${Math.floor(ts / 1000)}; _frid=${uid()}`;
-}
-
 async function solvePow(challenge, signal) {
-  const { algorithm, challenge: challengeStr, salt, difficulty, expire_at, signature, target_path } = challenge;
-  if (algorithm !== "DeepSeekHashV1") throw new Error(`Unsupported PoW algorithm: ${algorithm}`);
+  const {
+    algorithm,
+    challenge: challengeStr,
+    salt,
+    difficulty,
+    expire_at,
+    signature,
+    target_path,
+  } = challenge;
+  if (algorithm !== "DeepSeekHashV1") {
+    throw new Error(`Unsupported PoW algorithm: ${algorithm}`);
+  }
   const prefix = `${salt}_${expire_at}_`;
-  const answer = await solveDeepSeekPowAsync(prefix, challengeStr.toLowerCase(), difficulty, signal);
+  const answer = await solveDeepSeekPowAsync(
+    prefix,
+    challengeStr.toLowerCase(),
+    difficulty,
+    signal
+  );
   if (answer < 0) throw new Error("PoW solver failed");
   return Buffer.from(
     JSON.stringify({
@@ -197,544 +100,109 @@ async function solvePow(challenge, signal) {
   ).toString("base64");
 }
 
-function transformSSE(deepseekStream, model) {
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
-  const streamModel = model || "deepseek-web";
-  const id = `chatcmpl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const created = Math.floor(Date.now() / 1000);
-  let emittedRole = false;
-  let currentPath = "";
-  const thinkingModel = isThinkingModel(streamModel);
-  const searchResults = [];
-
-  return new ReadableStream(
-    {
-      async start(controller) {
-        const reader = deepseekStream.getReader();
-        let buffer = "";
-
-        const emit = (obj) => {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
-        };
-
-        const chunk = (delta, finish) => {
-          emit({
-            id,
-            object: "chat.completion.chunk",
-            created,
-            model: streamModel,
-            choices: [{ index: 0, delta, finish_reason: finish ?? null }],
-          });
-        };
-
-        const ensureRole = () => {
-          if (!emittedRole) {
-            emittedRole = true;
-            chunk({ role: "assistant", content: "" });
-          }
-        };
-
-        const { finishOnce: finishStream, hasFinished } = createFinishOnceGuard(() => {
-          const citations = appendSearchCitations(searchResults, streamModel);
-          if (citations) {
-            ensureRole();
-            chunk({ content: `\n\n${citations}` });
-          }
-          ensureRole();
-          chunk({}, "stop");
-          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-          controller.close();
-        });
-
-        const { scheduleFinishAfterDrain, clearFinishedDrain, isDrainPending } =
-          createFinishedDrainScheduler(finishStream);
-
-        let dsmlFilterState = { buffer: "", inDsml: false, dsmlClosePattern: null };
-        const filterDsmlStream = (str) => {
-          if (!str) return "";
-          dsmlFilterState.buffer += str;
-
-          // Check if we entered a DSML block
-          if (!dsmlFilterState.inDsml) {
-            const openMatch = dsmlFilterState.buffer.match(/<([｜|]+)DSML\1(?::(\w+)|\s+(\w+))?[^>]*>/i);
-            if (openMatch) {
-              dsmlFilterState.inDsml = true;
-              const openIdx = openMatch.index;
-              const subType = openMatch[2] || openMatch[3];
-              if (subType === "calls") {
-                dsmlFilterState.dsmlClosePattern = /<\/[｜|]+DSML[｜|]+\s+calls\s*>/i;
-              } else if (openMatch[2]) {
-                dsmlFilterState.dsmlClosePattern = new RegExp(`</[｜|]+DSML[｜|]+:${openMatch[2]}\\s*>`, "i");
-              } else {
-                dsmlFilterState.dsmlClosePattern = /<\/[｜|]+DSML[｜|]+[^>]*>/i;
-              }
-              const safePrefix = dsmlFilterState.buffer.slice(0, openIdx);
-              dsmlFilterState.buffer = dsmlFilterState.buffer.slice(openIdx);
-              return safePrefix;
-            }
-            // Check if trailing string might be a partial start of <｜DSML｜ or <｜｜DSML｜｜
-            const partialMatch = dsmlFilterState.buffer.match(/(<[｜|]{0,2}[D]?[S]?[M]?[L]?[｜|]{0,2}[^<]*)$/i);
-            if (partialMatch && partialMatch[1].length < 16) {
-              const emitPart = dsmlFilterState.buffer.slice(0, -partialMatch[1].length);
-              dsmlFilterState.buffer = partialMatch[1];
-              return emitPart;
-            }
-            const out = dsmlFilterState.buffer;
-            dsmlFilterState.buffer = "";
-            return out;
-          }
-
-          // We are inside DSML: search for closing tag
-          const closePattern = dsmlFilterState.dsmlClosePattern || /<\/[｜|]+DSML[｜|]+[^>]*>/i;
-          const closeMatch = dsmlFilterState.buffer.match(closePattern);
-          if (closeMatch) {
-            dsmlFilterState.inDsml = false;
-            dsmlFilterState.dsmlClosePattern = null;
-            dsmlFilterState.buffer = dsmlFilterState.buffer.slice(closeMatch.index + closeMatch[0].length);
-            return filterDsmlStream("");
-          }
-
-          // Still buffering inside DSML, suppress output
-          return "";
-        };
-
-        const sendByPath = (raw) => {
-          const filtered = filterDsmlStream(raw);
-          if (!filtered) return;
-          const text = formatStreamContent(filtered, streamModel);
-          if (!text) return;
-          ensureRole();
-          let path = currentPath;
-          if (!path && thinkingModel) path = "thinking";
-          else if (!path && isSearchModel(streamModel)) path = "content";
-          if (path === "thinking") {
-            chunk({ reasoning_content: text });
-          } else {
-            chunk({ content: text });
-          }
-        };
-
-        const applyFragmentType = (frag) => {
-          const type = String(frag?.type || "").toUpperCase();
-          if (type === "THINK") currentPath = "thinking";
-          else if (type === "ANSWER" || type === "RESPONSE") currentPath = "content";
-        };
-
-        const handleFragment = (frag, setPathFromType = false) => {
-          if (setPathFromType) applyFragmentType(frag);
-          if (typeof frag?.content !== "string" || frag.content.length === 0) return;
-          if (!setPathFromType) {
-            const type = String(frag?.type || "").toUpperCase();
-            if (type === "THINK") currentPath = "thinking";
-            else if (type === "ANSWER" || type === "RESPONSE") currentPath = "content";
-          }
-          sendByPath(frag.content);
-        };
-
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n");
-            buffer = lines.pop() || "";
-
-            for (const line of lines) {
-              if (!line.startsWith("data: ") && !line.startsWith("data:")) continue;
-              const payload = line.replace(/^data:\s*/, "").trim();
-
-              if (payload === "[DONE]") {
-                finishStream();
-                return;
-              }
-
-              let data;
-              try {
-                data = JSON.parse(payload);
-              } catch {
-                continue;
-              }
-
-              const p = data?.p;
-              const o = data?.o;
-              const v = data?.v;
-
-              if (v && typeof v === "object" && v.response) {
-                if (v.response.thinking_enabled === true) currentPath = "thinking";
-                else if (v.response.thinking_enabled === false) currentPath = "content";
-                const fragments = v.response.fragments;
-                if (Array.isArray(fragments)) {
-                  for (const frag of fragments) handleFragment(frag, false);
-                }
-              }
-
-              if (p === "response/fragments") {
-                if (Array.isArray(v)) {
-                  for (const frag of v) handleFragment(frag, true);
-                } else if (v && typeof v === "object") {
-                  handleFragment(v, true);
-                }
-              }
-
-              if (p === "response" && Array.isArray(v)) {
-                for (const entry of v) {
-                  if (entry?.p === "response" && entry?.v?.thinking_enabled === true) {
-                    currentPath = "thinking";
-                  }
-                }
-              }
-
-              if (p === "response/search_status") continue;
-
-              if (p === "response/search_results" && Array.isArray(v)) {
-                if (o !== "BATCH") {
-                  searchResults.length = 0;
-                  searchResults.push(...v);
-                } else {
-                  for (const op of v) {
-                    const match = String(op?.p || "").match(/^(\d+)\/cite_index$/);
-                    if (match) {
-                      const index = parseInt(match[1], 10);
-                      if (searchResults[index]) searchResults[index].cite_index = op.v;
-                    }
-                  }
-                }
-                continue;
-              }
-
-              if (typeof v === "string") {
-                sendByPath(v);
-              } else if (Array.isArray(v) && p === "response") {
-                for (const entry of v) {
-                  if (Array.isArray(entry?.v)) {
-                    const joined = entry.v.map((item) => item?.content || "").join("");
-                    if (joined) sendByPath(joined);
-                  }
-                }
-              }
-
-              if (p === "response/status" && v === "FINISHED") {
-                scheduleFinishAfterDrain();
-                continue;
-              }
-
-              if (isDrainPending()) {
-                scheduleFinishAfterDrain();
-              }
-            }
-          }
-        } catch (err) {
-          clearFinishedDrain();
-          if (!hasFinished()) {
-            controller.error(err);
-          }
-          return;
-        }
-
-        finishStream();
-      },
-      cancel() {},
-    },
-    { highWaterMark: 16384 }
-  );
-}
-
-async function collectSSEContent(deepseekStream, model) {
-  const decoder = new TextDecoder();
-  const reader = deepseekStream.getReader();
-  let buffer = "";
-  let content = "";
-  let reasoningContent = "";
-  let rawContent = "";
-  let currentPath = "";
-  const streamModel = model || "deepseek-web";
-  const thinkingModel = isThinkingModel(streamModel);
-  const searchResults = [];
-
-  const appendByPath = (raw) => {
-    rawContent += raw;
-    const text = formatStreamContent(raw, streamModel);
-    if (!text) return;
-    let path = currentPath;
-    if (!path && thinkingModel) path = "thinking";
-    else if (!path && isSearchModel(streamModel)) path = "content";
-    if (path === "thinking") reasoningContent += text;
-    else content += text;
-  };
-
-  const applyFragmentType = (frag) => {
-    const type = String(frag?.type || "").toUpperCase();
-    if (type === "THINK") currentPath = "thinking";
-    else if (type === "ANSWER" || type === "RESPONSE") currentPath = "content";
-  };
-
-  const handleFragment = (frag, setPathFromType = false) => {
-    if (setPathFromType) applyFragmentType(frag);
-    if (typeof frag?.content !== "string" || frag.content.length === 0) return;
-    if (!setPathFromType) {
-      const type = String(frag?.type || "").toUpperCase();
-      if (type === "THINK") currentPath = "thinking";
-      else if (type === "ANSWER" || type === "RESPONSE") currentPath = "content";
-    }
-    appendByPath(frag.content);
-  };
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
-
-    for (const line of lines) {
-      if (!line.startsWith("data: ") && !line.startsWith("data:")) continue;
-      const payload = line.replace(/^data:\s*/, "").trim();
-      try {
-        const data = JSON.parse(payload);
-        const p = data?.p;
-        const v = data?.v;
-
-        if (v && typeof v === "object" && v.response) {
-          if (v.response.thinking_enabled === true) currentPath = "thinking";
-          else if (v.response.thinking_enabled === false) currentPath = "content";
-          if (Array.isArray(v.response.fragments)) {
-            for (const frag of v.response.fragments) handleFragment(frag, false);
-          }
-        }
-
-        if (p === "response/fragments") {
-          if (Array.isArray(v)) {
-            for (const frag of v) handleFragment(frag, true);
-          } else if (v && typeof v === "object") {
-            handleFragment(v, true);
-          }
-        }
-
-        if (p === "response" && Array.isArray(v)) {
-          for (const entry of v) {
-            if (entry?.p === "response" && entry?.v?.thinking_enabled === true) {
-              currentPath = "thinking";
-            }
-          }
-        }
-
-        if (p === "response/search_status") continue;
-
-        if (p === "response/search_results" && Array.isArray(v)) {
-          if (data?.o !== "BATCH") {
-            searchResults.length = 0;
-            searchResults.push(...v);
-          } else {
-            for (const op of v) {
-              const match = String(op?.p || "").match(/^(\d+)\/cite_index$/);
-              if (match) {
-                const index = parseInt(match[1], 10);
-                if (searchResults[index]) searchResults[index].cite_index = op.v;
-              }
-            }
-          }
-          continue;
-        }
-
-        if (typeof v === "string") {
-          appendByPath(v);
-        } else if (Array.isArray(v) && p === "response") {
-          for (const entry of v) {
-            if (Array.isArray(entry?.v)) {
-              const joined = entry.v.map((item) => item?.content || "").join("");
-              if (joined) appendByPath(joined);
-            }
-          }
-        }
-      } catch {}
-    }
-  }
-
-  const citations = appendSearchCitations(searchResults, streamModel);
-  if (citations) content += `\n\n${citations}`;
-
-  return { content, reasoningContent, rawContent };
-}
-
-function extractMessageText(content) {
-  if (Array.isArray(content)) {
-    return content.filter((c) => c.type === "text").map((c) => String(c.text || "")).join("\n");
-  }
-  return String(content || "");
-}
-
-const DEFAULT_AUTO_HISTORY_WINDOW = 20;
-
-export function messagesToPrompt(messages, historyWindow = 0) {
-  if (!messages || messages.length === 0) return "";
-  const systemParts = [];
-  const conversation = [];
-  let lastUserContent = "";
-
-  for (const m of messages) {
-    const text = extractMessageText(m.content).trim();
-    if (m.role === "system" || m.role === "developer") {
-      if (text) systemParts.push(text);
-    } else if (m.role === "user" || m.role === "assistant") {
-      if (text) conversation.push({ role: m.role, text });
-      if (m.role === "user") lastUserContent = text;
-    } else if (m.role === "tool") {
-      if (text) conversation.push({ role: "tool", text: `(${m.name || "tool"}) ${text}` });
-    }
-  }
-
-  const parts = [];
-  if (systemParts.length > 0) parts.push(systemParts.join("\n\n"));
-
-  const effectiveWindow =
-    historyWindow > 0 ? historyWindow : conversation.length > 1 ? DEFAULT_AUTO_HISTORY_WINDOW : 0;
-
-  if (effectiveWindow > 0 && conversation.length > 1) {
-    const recent = conversation.slice(-effectiveWindow);
-    const transcript = recent
-      .map((turn) =>
-        turn.role === "assistant"
-          ? `Assistant: ${turn.text}`
-          : turn.role === "tool"
-            ? `Tool result ${turn.text}`
-            : `User: ${turn.text}`
-      )
-      .join("\n\n");
-    parts.push(transcript);
-  } else if (lastUserContent) {
-    parts.push(lastUserContent);
-  }
-
-  return parts.join("\n\n").replace(/!\[.*?\]\(.*?\)/g, "");
-}
-
-async function acquireAccessToken(userToken, signal, log, proxyOptions = null) {
-  const cached = tokenCache.get(userToken);
-  if (cached && cached.expiresAt > Math.floor(Date.now() / 1000)) {
+async function acquireAccessToken(userToken, fetchFn, signal, log) {
+  const fp = tokenFingerprint(userToken);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const cached = tokenCache.get(fp);
+  if (cached && cached.expiresAt > nowSec) {
     return cached.accessToken;
   }
+  tokenCache.delete(fp);
 
-  log?.info?.("DEEPSEEK-WEB", "Acquiring access token from /users/current...");
-  const resp = await proxyAwareFetch(`${DEEPSEEK_API_BASE}/v0/users/current`, {
-    headers: {
-      Authorization: `Bearer ${userToken}`,
-      ...FAKE_HEADERS,
-    },
-    signal: signal ?? undefined,
-  }, proxyOptions);
-
-  if (resp.status === 401 || resp.status === 403) {
-    throw new Error("Token invalid or expired. Get a new userToken from DeepSeek localStorage");
-  }
-  if (!resp.ok) throw new Error(`users/current HTTP ${resp.status}`);
-
-  const json = await resp.json();
-  if (json?.code && json.code !== 0) {
-    const errMsg = json.msg || json?.data?.biz_msg || `error code ${json.code}`;
-    tokenCache.delete(userToken);
-    throw new Error(`DeepSeek rejected token: ${errMsg}`);
-  }
-  const bizData = json?.data?.biz_data || json?.biz_data;
-  if (!bizData?.token) {
-    const errMsg = json?.msg || json?.data?.biz_msg || "Unknown error";
-    throw new Error(`Failed to acquire token: ${errMsg}`);
+  log?.info?.("DEEPSEEK-WEB", "Validating token via /users/current...");
+  const probe = await probeDeepSeekAccount(userToken, { fetchFn, signal });
+  if (!probe.valid) {
+    const err = new Error(probe.error || "DeepSeek token invalid or expired");
+    err.status = probe.status;
+    err.code = probe.code;
+    err.expired = probe.expired;
+    throw err;
   }
 
-  const accessToken = bizData.token;
-  evictOldest(tokenCache);
-  tokenCache.set(userToken, {
+  const accessToken = probe.accessToken || userToken;
+  pruneCache(tokenCache, TOKEN_CACHE_MAX, (v) => v.expiresAt <= nowSec);
+  tokenCache.set(fp, {
     accessToken,
-    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    expiresAt: nowSec + TOKEN_TTL_SEC,
   });
-
   log?.info?.("DEEPSEEK-WEB", `Access token acquired (${accessToken.length} chars)`);
   return accessToken;
 }
 
+async function getPowChallenge(accessToken, targetPath, fetchFn, signal) {
+  const resp = await fetchFn(`${DEEPSEEK_API_BASE}/v0/chat/create_pow_challenge`, {
+    method: "POST",
+    headers: buildDeepSeekHeaders(accessToken),
+    body: JSON.stringify({ target_path: targetPath }),
+    signal: signal ?? undefined,
+  });
+  const biz = await readDeepSeekJson(resp, "create_pow_challenge");
+  const challenge = biz?.challenge;
+  if (!challenge?.challenge) {
+    throw new Error("DeepSeek PoW challenge missing from response");
+  }
+  return {
+    ...challenge,
+    target_path: challenge.target_path ?? targetPath,
+  };
+}
+
+async function createSession(accessToken, fetchFn, signal) {
+  const resp = await fetchFn(`${DEEPSEEK_API_BASE}/v0/chat_session/create`, {
+    method: "POST",
+    headers: buildDeepSeekHeaders(accessToken),
+    body: JSON.stringify({}),
+    signal: signal ?? undefined,
+  });
+  const biz = await readDeepSeekJson(resp, "chat_session/create");
+  const id = biz?.chat_session?.id ?? biz?.id;
+  if (!id) throw new Error("No session id returned by chat_session/create");
+  return id;
+}
+
+async function deleteSessionOnDeepSeek(accessToken, sessionId, fetchFn) {
+  if (!sessionId) return;
+  try {
+    await fetchFn(`${DEEPSEEK_API_BASE}/v0/chat_session/delete`, {
+      method: "POST",
+      headers: buildDeepSeekHeaders(accessToken),
+      body: JSON.stringify({ chat_session_id: sessionId }),
+    });
+  } catch {}
+}
+
 function parseDeepSeekErrorPayload(payload) {
   if (!payload || typeof payload !== "object") return null;
-  const code = typeof payload.code === "number" ? payload.code : undefined;
-  const msg = payload.msg;
-  const bizMsg = payload.data?.biz_msg;
-  const messageRaw = typeof msg === "string" ? msg : typeof bizMsg === "string" ? bizMsg : "";
+  const code =
+    typeof payload.code === "number"
+      ? payload.code
+      : typeof payload.data?.biz_code === "number"
+        ? payload.data.biz_code
+        : undefined;
+  const messageRaw = payload.data?.biz_msg || payload.msg || "";
   if (code !== undefined && code !== 0) {
     return { code, message: messageRaw || `DeepSeek error ${code}` };
   }
   return null;
 }
 
-async function createSession(accessToken, signal, proxyOptions = null) {
-  const resp = await proxyAwareFetch(`${DEEPSEEK_API_BASE}/v0/chat_session/create`, {
-    method: "POST",
-    headers: {
-      ...FAKE_HEADERS,
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${accessToken}`,
-      Cookie: generateFakeCookie(),
-    },
-    body: JSON.stringify({}),
-    signal: signal ?? undefined,
-  }, proxyOptions);
-
-  if (!resp.ok) throw new Error(`chat_session/create HTTP ${resp.status}`);
-  const json = await resp.json();
-  const bizData = json?.data?.biz_data || json?.biz_data;
-  const id = bizData?.chat_session?.id;
-  if (!id) throw new Error(`No session id: code=${json?.code}`);
-  return id;
+async function handleNonStreamFollowupJson(resp, patchReader) {
+  const biz = await readDeepSeekJson(resp, "completion follow-up", { allow: [22] });
+  if (biz?.response) {
+    patchReader.apply({ v: { response: biz.response } });
+    return true;
+  }
+  throw new Error("DeepSeek completion follow-up returned non-stream payload without response");
 }
 
-async function deleteSessionOnDeepSeek(accessToken, sessionId, proxyOptions = null) {
-  try {
-    await proxyAwareFetch(`${DEEPSEEK_API_BASE}/v0/chat_session/delete`, {
-      method: "POST",
-      headers: {
-        ...FAKE_HEADERS,
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({ chat_session_id: sessionId }),
-    }, proxyOptions);
-  } catch {}
-}
-
-function wrapStreamWithCleanup(responseStream, cleanup) {
-  const reader = responseStream.getReader();
-  return new ReadableStream({
-    async pull(controller) {
-      const { done, value } = await reader.read();
-      if (done) {
-        controller.close();
-        cleanup().catch(() => {});
-        return;
-      }
-      controller.enqueue(value);
-    },
-    cancel() {
-      reader.cancel();
-      cleanup().catch(() => {});
-    },
-  });
-}
-
-async function getPowChallenge(accessToken, signal, proxyOptions = null) {
-  const resp = await proxyAwareFetch(`${DEEPSEEK_API_BASE}/v0/chat/create_pow_challenge`, {
-    method: "POST",
-    headers: {
-      ...FAKE_HEADERS,
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify({ target_path: "/api/v0/chat/completion" }),
-    signal: signal ?? undefined,
-  }, proxyOptions);
-  if (!resp.ok) throw new Error(`create_pow_challenge HTTP ${resp.status}`);
-  const json = await resp.json();
-  const bizData = json?.data?.biz_data || json?.biz_data;
-  if (!bizData?.challenge?.challenge) throw new Error(`No PoW challenge: code=${json?.code}`);
-  return bizData.challenge;
+function formatOpenAIChunk(id, created, model, delta, finishReason = null) {
+  return `data: ${JSON.stringify({
+    id,
+    object: "chat.completion.chunk",
+    created,
+    model,
+    choices: [{ index: 0, delta, finish_reason: finishReason }],
+  })}\n\n`;
 }
 
 export class DeepSeekWebExecutor extends BaseExecutor {
@@ -742,7 +210,17 @@ export class DeepSeekWebExecutor extends BaseExecutor {
     super("deepseek-web", { baseUrl: DEEPSEEK_WEB_BASE });
   }
 
-  async execute({ model, body, stream, credentials, signal, log, proxyOptions = null }) {
+  async execute({
+    model,
+    body,
+    stream,
+    credentials,
+    providerSessionId,
+    signal,
+    log,
+    proxyOptions = null,
+    fetchImpl = null,
+  }) {
     const bodyObj = body || {};
     const messages = Array.isArray(bodyObj.messages) ? bodyObj.messages : [];
     const rawCreds = credentials || {};
@@ -760,93 +238,261 @@ export class DeepSeekWebExecutor extends BaseExecutor {
       };
     }
 
-    const { modelType, thinkingEnabled, searchEnabled } = resolveModelOptions(model, bodyObj);
+    const fetchFn =
+      typeof fetchImpl === "function"
+        ? fetchImpl
+        : (url, init) => proxyAwareFetch(url, init, proxyOptions);
+
+    const fp = tokenFingerprint(userToken);
     const psd = rawCreds.providerSpecificData || {};
-    const persistSession = psd.persistSession === true;
-    const historyWindow = typeof psd.historyWindow === "number" && psd.historyWindow > 0 ? psd.historyWindow : 0;
+    const persistSession = psd.persistSession === true || bodyObj.persist_session === true;
+    const autoContinue = psd.autoContinue !== false && bodyObj.auto_continue !== false;
+    const uploadAttachmentsEnabled = psd.uploadAttachments !== false;
+    const historyWindow =
+      typeof psd.historyWindow === "number" && psd.historyWindow > 0 ? psd.historyWindow : 0;
+
+    const sessionScope =
+      providerSessionId || rawCreds.connectionId || "default";
+    const sessionCacheKey = `${fp}:${sessionScope}`;
+
+    let activeAccessToken = null;
+    let openedSessionId = null;
+    let shouldDeleteSession = false;
 
     try {
-      const accessToken = await acquireAccessToken(userToken, signal, log, proxyOptions);
+      activeAccessToken = await acquireAccessToken(userToken, fetchFn, signal, log);
       const toolMode = hasTools(bodyObj);
+      const requestedTools = toolMode ? bodyObj.tools : null;
       const toolPrompt = toolMode ? buildToolSystemPrompt(bodyObj.tools) : "";
 
-      // Special turns (assistant tool_calls, tool results) become transcript
-      // lines; the model reasons over them like a normal conversation.
-      const specialTurns = toolMode ? renderSpecialMessages(messages) : [];
+      const nowMs = Date.now();
+      let cachedSession = null;
+      if (persistSession) {
+        const entry = sessionCache.get(sessionCacheKey);
+        if (entry && nowMs - entry.at <= SESSION_TTL_MS) {
+          cachedSession = entry;
+        } else if (entry) {
+          sessionCache.delete(sessionCacheKey);
+        }
+      }
 
-      const prompt = messagesToPrompt(
-        toolMode
-          ? [
-              ...(toolPrompt ? [{ role: "system", content: toolPrompt }] : []),
-              ...messages.filter((m) => m.role !== "tool" && !(m.role === "assistant" && Array.isArray(m.tool_calls))),
-              ...specialTurns.map((t) => ({ role: t.role, content: t.text })),
-            ]
-          : messages,
-        historyWindow
+      let from = 0;
+      let parentMessageId = null;
+      let deepseekSessionId = null;
+      if (cachedSession?.sessionId) {
+        let foundIdx = -1;
+        for (let i = messages.length - 1; i >= 0; i--) {
+          if (messageSignature(messages[i]) === cachedSession.anchor) {
+            foundIdx = i;
+            break;
+          }
+        }
+        if (foundIdx !== -1 && foundIdx + 1 < messages.length) {
+          deepseekSessionId = cachedSession.sessionId;
+          parentMessageId = cachedSession.messageId ?? null;
+          from = foundIdx + 1;
+        }
+      }
+
+      const buildTurnInputs = async (fromIdx) => {
+        let promptText = messagesToPrompt(messages, {
+          from: fromIdx,
+          historyWindow,
+          toolMode,
+          toolPrompt,
+        });
+        if (!promptText && fromIdx > 0 && messages.length > 0) {
+          return null;
+        }
+
+        const existingIds = Array.isArray(bodyObj.ref_file_ids)
+          ? bodyObj.ref_file_ids.filter(Boolean)
+          : [];
+        let refFileIds = [...existingIds];
+
+        if (uploadAttachmentsEnabled) {
+          const attachments = await extractAttachments(messages, fromIdx, {
+            fetchFn,
+            signal,
+          });
+          if (attachments.length > 0) {
+            const prepared = await prepareDeepSeekFiles(
+              activeAccessToken,
+              attachments,
+              {
+                fetchFn,
+                solvePowForPath: async (targetPath) => {
+                  const ch = await getPowChallenge(
+                    activeAccessToken,
+                    targetPath,
+                    fetchFn,
+                    signal
+                  );
+                  return solvePow(ch, signal);
+                },
+                signal,
+              }
+            );
+            refFileIds = [...refFileIds, ...prepared.refFileIds];
+            if (prepared.notes.length > 0) {
+              promptText = [promptText, ...prepared.notes]
+                .filter(Boolean)
+                .join("\n\n");
+            }
+          }
+        }
+
+        return { promptText, refFileIds };
+      };
+
+      let turnInputs = await buildTurnInputs(from);
+      if (!turnInputs) {
+        from = 0;
+        deepseekSessionId = null;
+        parentMessageId = null;
+        sessionCache.delete(sessionCacheKey);
+        turnInputs = await buildTurnInputs(0);
+      }
+
+      let modelOptions = resolveModelOptions(
+        model,
+        bodyObj,
+        (turnInputs?.refFileIds?.length || 0) > 0
       );
-      const refFileIds = Array.isArray(bodyObj.ref_file_ids) ? bodyObj.ref_file_ids : [];
+      if (
+        !bodyObj.search_enabled &&
+        typeof bodyObj.search_enabled !== "boolean" &&
+        typeof psd.searchEnabled === "boolean"
+      ) {
+        modelOptions = { ...modelOptions, searchEnabled: psd.searchEnabled };
+      }
 
-      const performCompletion = async (sid) => {
-        const powChallenge = await getPowChallenge(accessToken, signal, proxyOptions);
+      const performInitialCompletion = async (sid, parentId, inputs, opts) => {
+        const powChallenge = await getPowChallenge(
+          activeAccessToken,
+          DEEPSEEK_COMPLETION_PATH,
+          fetchFn,
+          signal
+        );
         const powAnswer = await solvePow(powChallenge, signal);
-        const reqHeaders = {
-          ...FAKE_HEADERS,
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-          "X-Ds-Pow-Response": powAnswer,
-          "X-Client-Timezone-Offset": String(new Date().getTimezoneOffset() * -60),
-          Cookie: generateFakeCookie(),
-        };
+        const reqHeaders = buildDeepSeekHeaders(activeAccessToken, {
+          "x-ds-pow-response": powAnswer,
+        });
         const requestPayload = {
+          action: null,
           chat_session_id: sid,
-          parent_message_id: null,
-          model_type: modelType,
-          prompt,
-          ref_file_ids: refFileIds,
-          thinking_enabled: thinkingEnabled,
-          search_enabled: searchEnabled,
+          parent_message_id: parentId ?? null,
+          model_type: opts.modelType,
+          prompt: inputs.promptText,
+          ref_file_ids: inputs.refFileIds,
+          thinking_enabled: opts.thinkingEnabled,
+          search_enabled: opts.searchEnabled,
           preempt: false,
         };
-        const resp = await proxyAwareFetch(COMPLETION_URL, {
+        const resp = await fetchFn(COMPLETION_URL, {
           method: "POST",
           headers: reqHeaders,
           body: JSON.stringify(requestPayload),
           signal: signal ?? undefined,
-        }, proxyOptions);
+        });
         return { resp, reqHeaders, requestPayload };
       };
 
-      const acquireSession = async () => {
-        if (persistSession) {
-          const cached = sessionCache.get(userToken);
-          if (cached) return { sessionId: cached.sessionId, reused: true };
-          const created = await createSession(accessToken, signal, proxyOptions);
-          evictOldest(sessionCache);
-          sessionCache.set(userToken, { sessionId: created, createdAt: Date.now() });
-          return { sessionId: created, reused: false };
-        }
-        return { sessionId: await createSession(accessToken, signal, proxyOptions), reused: false };
-      };
+      const reusedExistingSession = Boolean(deepseekSessionId);
+      if (!deepseekSessionId) {
+        deepseekSessionId = await createSession(activeAccessToken, fetchFn, signal);
+      }
+      openedSessionId = deepseekSessionId;
+      shouldDeleteSession = !persistSession;
 
-      let { sessionId, reused: reusedSession } = await acquireSession();
       log?.info?.("DEEPSEEK-WEB", `POST ${COMPLETION_URL}`);
-      let { resp, reqHeaders, requestPayload } = await performCompletion(sessionId);
+      let { resp, reqHeaders, requestPayload } = await performInitialCompletion(
+        deepseekSessionId,
+        parentMessageId,
+        turnInputs,
+        modelOptions
+      );
 
-      if (!resp.ok && persistSession && reusedSession) {
-        log?.warn?.("DEEPSEEK-WEB", "Reused session failed, retrying with fresh session");
-        sessionCache.delete(userToken);
-        sessionId = await createSession(accessToken, signal, proxyOptions);
-        evictOldest(sessionCache);
-        sessionCache.set(userToken, { sessionId, createdAt: Date.now() });
-        reusedSession = false;
-        ({ resp, reqHeaders, requestPayload } = await performCompletion(sessionId));
+      // Check whether a persisted session died before returning an SSE stream.
+      const initialContentType = resp.headers.get("content-type") || "";
+      let preParsedJsonError = null;
+      if (resp.ok && initialContentType.includes("application/json")) {
+        try {
+          const json = await resp.json();
+          const parsed = parseDeepSeekErrorPayload(json);
+          if (parsed) {
+            preParsedJsonError = parsed;
+          } else {
+            if (shouldDeleteSession) {
+              deleteSessionOnDeepSeek(activeAccessToken, openedSessionId, fetchFn);
+            }
+            return {
+              response: new Response(JSON.stringify(json), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+              }),
+              url: COMPLETION_URL,
+              headers: reqHeaders,
+              transformedBody: requestPayload,
+            };
+          }
+        } catch {}
+      }
+
+      if (
+        reusedExistingSession &&
+        (!resp.ok || preParsedJsonError?.code === 40003)
+      ) {
+        log?.warn?.(
+          "DEEPSEEK-WEB",
+          "Persisted session failed or expired; retrying once with fresh session & full history"
+        );
+        sessionCache.delete(sessionCacheKey);
+        preParsedJsonError = null;
+        from = 0;
+        parentMessageId = null;
+        turnInputs = await buildTurnInputs(0);
+        modelOptions = resolveModelOptions(
+          model,
+          bodyObj,
+          (turnInputs?.refFileIds?.length || 0) > 0
+        );
+        deepseekSessionId = await createSession(activeAccessToken, fetchFn, signal);
+        openedSessionId = deepseekSessionId;
+        ({ resp, reqHeaders, requestPayload } = await performInitialCompletion(
+          deepseekSessionId,
+          null,
+          turnInputs,
+          modelOptions
+        ));
+      }
+
+      if (preParsedJsonError) {
+        const errMsg = `DeepSeek error ${preParsedJsonError.code}: ${preParsedJsonError.message}`;
+        const errStatus =
+          preParsedJsonError.code === 40003
+            ? 401
+            : preParsedJsonError.code === 40002
+              ? 429
+              : 502;
+        if (preParsedJsonError.code === 40003) tokenCache.delete(fp);
+        if (persistSession) sessionCache.delete(sessionCacheKey);
+        if (shouldDeleteSession) {
+          deleteSessionOnDeepSeek(activeAccessToken, openedSessionId, fetchFn);
+        }
+        return {
+          response: errorResponse(errStatus, errMsg, preParsedJsonError.code),
+          url: COMPLETION_URL,
+          headers: reqHeaders,
+          transformedBody: requestPayload,
+        };
       }
 
       if (!resp.ok) {
         const status = resp.status;
         let errMsg = `DeepSeek API error (${status})`;
         if (status === 401 || status === 403) {
-          tokenCache.delete(userToken);
+          tokenCache.delete(fp);
           errMsg = "DeepSeek token expired. Get a fresh userToken from localStorage.";
         } else if (status === 429) {
           errMsg = "DeepSeek rate limited. Wait and retry.";
@@ -854,12 +500,14 @@ export class DeepSeekWebExecutor extends BaseExecutor {
         try {
           const errBody = await resp.json();
           if (errBody?.code && errBody.code !== 0) {
-            errMsg = `DeepSeek error ${errBody.code}: ${errBody.msg}`;
+            errMsg = `DeepSeek error ${errBody.code}: ${errBody.msg || errBody?.data?.biz_msg || ""}`;
           }
         } catch {}
 
-        if (persistSession) sessionCache.delete(userToken);
-        deleteSessionOnDeepSeek(accessToken, sessionId).catch(() => {});
+        if (persistSession) sessionCache.delete(sessionCacheKey);
+        if (shouldDeleteSession) {
+          deleteSessionOnDeepSeek(activeAccessToken, openedSessionId, fetchFn);
+        }
         return {
           response: errorResponse(status, errMsg),
           url: COMPLETION_URL,
@@ -868,99 +516,283 @@ export class DeepSeekWebExecutor extends BaseExecutor {
         };
       }
 
-      const ct = resp.headers.get("content-type") || "";
-      if (ct.includes("application/json")) {
-        try {
-          const json = await resp.json();
-          const parsed = parseDeepSeekErrorPayload(json);
-          if (parsed) {
-            const errMsg = `DeepSeek error ${parsed.code}: ${parsed.message}`;
-            const status = parsed.code === 40003 ? 401 : parsed.code === 40002 ? 429 : 502;
-            if (parsed.code === 40003) tokenCache.delete(userToken);
-            if (persistSession) sessionCache.delete(userToken);
-            deleteSessionOnDeepSeek(accessToken, sessionId).catch(() => {});
-            return {
-              response: errorResponse(status, errMsg, parsed.code),
-              url: COMPLETION_URL,
-              headers: reqHeaders,
-              transformedBody: requestPayload,
-            };
+      const ctAfterRetry = resp.headers.get("content-type") || "";
+      if (ctAfterRetry.includes("application/json")) {
+        const json = await resp.json();
+        const parsed = parseDeepSeekErrorPayload(json);
+        if (parsed) {
+          const errMsg = `DeepSeek error ${parsed.code}: ${parsed.message}`;
+          const errStatus =
+            parsed.code === 40003 ? 401 : parsed.code === 40002 ? 429 : 502;
+          if (parsed.code === 40003) tokenCache.delete(fp);
+          if (persistSession) sessionCache.delete(sessionCacheKey);
+          if (shouldDeleteSession) {
+            deleteSessionOnDeepSeek(activeAccessToken, openedSessionId, fetchFn);
           }
-          if (!persistSession) deleteSessionOnDeepSeek(accessToken, sessionId).catch(() => {});
           return {
-            response: new Response(JSON.stringify(json), {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            }),
-            url: COMPLETION_URL,
-            headers: reqHeaders,
-            transformedBody: requestPayload,
-          };
-        } catch {}
-      }
-
-      const cleanupFn = persistSession
-        ? async () => {}
-        : () => deleteSessionOnDeepSeek(accessToken, sessionId);
-
-      const clientModel = typeof model === "string" && model.trim() ? model.trim() : "deepseek-web";
-
-      if (stream !== false) {
-        if (toolMode) {
-          // Buffer the model's full answer, then translate a detected tool
-          // call into OpenAI tool_calls deltas (RAG web backend only speaks
-          // text, so calls can only be classified once the answer completes).
-          const { content, reasoningContent, rawContent } = await collectSSEContent(resp.body, clientModel);
-          // parse from RAW so DSML tags survive cleanDeepSeekToken; fall back to cleaned
-          const parsed = parseToolCallReply(rawContent || content);
-          await cleanupFn();
-
-          const encoder = new TextEncoder();
-          const id = `chatcmpl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-          const created = Math.floor(Date.now() / 1000);
-          let roleEmitted = false;
-          const outStream = new ReadableStream({
-            start(controller) {
-              const emit = (obj) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
-              const chunk = (delta, finish) => emit({ id, object: "chat.completion.chunk", created, model: clientModel, choices: [{ index: 0, delta, finish_reason: finish ?? null }] });
-              const ensureRole = () => { if (!roleEmitted) { roleEmitted = true; chunk({ role: "assistant", content: "" }); } };
-
-              if (parsed.calls.length > 0) {
-                if (parsed.content) {
-                  ensureRole();
-                  chunk({ content: parsed.content });
-                }
-                if (reasoningContent) chunk({ reasoning_content: reasoningContent });
-                if (emitToolCallChunks(chunk, ensureRole, parsed.calls)) {
-                  controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-                  controller.close();
-                  return;
-                }
-              }
-
-              ensureRole();
-              if (parsed.content) chunk({ content: parsed.content });
-              if (reasoningContent) chunk({ reasoning_content: reasoningContent });
-              chunk({}, "stop");
-              controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-              controller.close();
-            },
-          });
-          return {
-            response: new Response(outStream, {
-              status: 200,
-              headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
-            }),
+            response: errorResponse(errStatus, errMsg, parsed.code),
             url: COMPLETION_URL,
             headers: reqHeaders,
             transformedBody: requestPayload,
           };
         }
-
-        const openaiStream = transformSSE(resp.body, clientModel);
-        const wrappedStream = wrapStreamWithCleanup(openaiStream, cleanupFn);
+        if (shouldDeleteSession) {
+          deleteSessionOnDeepSeek(activeAccessToken, openedSessionId, fetchFn);
+        }
         return {
-          response: new Response(wrappedStream, {
+          response: new Response(JSON.stringify(json), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+          url: COMPLETION_URL,
+          headers: reqHeaders,
+          transformedBody: requestPayload,
+        };
+      }
+
+      const clientModel =
+        typeof model === "string" && model.trim() ? model.trim() : "deepseek-web";
+
+      const savePersistedSession = (messageId) => {
+        if (!persistSession || !openedSessionId || messages.length === 0) return;
+        pruneCache(
+          sessionCache,
+          SESSION_CACHE_MAX,
+          (v) => Date.now() - v.at > SESSION_TTL_MS
+        );
+        sessionCache.set(sessionCacheKey, {
+          sessionId: openedSessionId,
+          messageId: messageId ?? null,
+          anchor: messageSignature(messages[messages.length - 1]),
+          at: Date.now(),
+        });
+      };
+
+      const cleanupSession = async () => {
+        if (shouldDeleteSession && openedSessionId) {
+          const sid = openedSessionId;
+          openedSessionId = null;
+          await deleteSessionOnDeepSeek(activeAccessToken, sid, fetchFn);
+        }
+      };
+
+      const pumpTurnWithFollowups = async (firstResponse, onDelta) => {
+        const patchReader = new DeepSeekPatchReader({
+          model: clientModel,
+          tools: toolMode,
+          requestedTools,
+        });
+
+        let currentResp = firstResponse;
+        let resumes = 0;
+        let continues = 0;
+
+        for (;;) {
+          const ct = currentResp.headers.get("content-type") || "";
+          if (!ct.includes("text/event-stream")) {
+            await handleNonStreamFollowupJson(currentResp, patchReader);
+            patchReader.flushHold();
+            const deltas = patchReader.consumeDeltas();
+            if (deltas.reasoningDelta || deltas.textDelta) {
+              onDelta(deltas);
+            }
+            break;
+          }
+
+          patchReader.status = null;
+          patchReader.closed = false;
+
+          for await (const frame of iterDeepSeekSse(currentResp.body)) {
+            if (signal?.aborted) break;
+            if (frame.event === "close") {
+              patchReader.closed = true;
+              break;
+            }
+            if (frame.event === "done") break;
+            if (frame.event !== "message" && frame.event !== "ready") continue;
+
+            patchReader.apply(frame.data);
+            const deltas = patchReader.consumeDeltas();
+            if (deltas.reasoningDelta || deltas.textDelta) {
+              onDelta(deltas);
+            }
+          }
+
+          patchReader.flushHold();
+          const tailDeltas = patchReader.consumeDeltas();
+          if (tailDeltas.reasoningDelta || tailDeltas.textDelta) {
+            onDelta(tailDeltas);
+          }
+
+          if (signal?.aborted) break;
+
+          if (
+            autoContinue &&
+            patchReader.status === "FINISHED" &&
+            !patchReader.text &&
+            !patchReader.reasoning &&
+            patchReader.toolCalls.length === 0 &&
+            patchReader.messageId !== null &&
+            resumes === 0
+          ) {
+            resumes += 1;
+            log?.debug?.("DEEPSEEK-WEB", "Empty FINISHED reply, calling /chat/resume_stream");
+            currentResp = await fetchFn(RESUME_URL, {
+              method: "POST",
+              headers: buildDeepSeekHeaders(activeAccessToken),
+              body: JSON.stringify({
+                chat_session_id: deepseekSessionId,
+                message_id: patchReader.messageId,
+              }),
+              signal: signal ?? undefined,
+            });
+            if (!currentResp.ok) {
+              throw new Error(`DeepSeek resume_stream HTTP ${currentResp.status}`);
+            }
+            continue;
+          }
+
+          if (
+            autoContinue &&
+            patchReader.status === "INCOMPLETE" &&
+            patchReader.messageId !== null &&
+            continues < MAX_DEEPSEEK_CONTINUES
+          ) {
+            continues += 1;
+            log?.debug?.(
+              "DEEPSEEK-WEB",
+              `Reply INCOMPLETE, continuing (${continues}/${MAX_DEEPSEEK_CONTINUES})`
+            );
+            currentResp = await fetchFn(CONTINUE_URL, {
+              method: "POST",
+              headers: buildDeepSeekHeaders(activeAccessToken),
+              body: JSON.stringify({
+                chat_session_id: deepseekSessionId,
+                message_id: patchReader.messageId,
+                fallback_to_resume: true,
+              }),
+              signal: signal ?? undefined,
+            });
+            if (!currentResp.ok) {
+              throw new Error(`DeepSeek continue HTTP ${currentResp.status}`);
+            }
+            continue;
+          }
+
+          break;
+        }
+
+        return patchReader;
+      };
+
+      if (stream !== false) {
+        const encoder = new TextEncoder();
+        const id = `chatcmpl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const created = Math.floor(Date.now() / 1000);
+        let roleEmitted = false;
+        let finished = false;
+
+        const outStream = new ReadableStream(
+          {
+            async start(controller) {
+              const enqueueStr = (str) => controller.enqueue(encoder.encode(str));
+              const emitDelta = (delta, finishReason = null) => {
+                enqueueStr(formatOpenAIChunk(id, created, clientModel, delta, finishReason));
+              };
+              const ensureRole = () => {
+                if (!roleEmitted) {
+                  roleEmitted = true;
+                  emitDelta({ role: "assistant", content: "" });
+                }
+              };
+
+              try {
+                const patchReader = await pumpTurnWithFollowups(
+                  resp,
+                  ({ textDelta, reasoningDelta }) => {
+                    ensureRole();
+                    if (reasoningDelta) emitDelta({ reasoning_content: reasoningDelta });
+                    if (textDelta) emitDelta({ content: textDelta });
+                  }
+                );
+
+                const citations = appendSearchCitations(patchReader.searchResults, clientModel);
+                if (citations) {
+                  ensureRole();
+                  emitDelta({ content: `\n\n${citations}` });
+                }
+
+                const calls = patchReader.toolCalls;
+                if (calls.length > 0) {
+                  ensureRole();
+                  calls.forEach((call, index) => {
+                    const callId =
+                      call.id ||
+                      `call_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+                    const argsStr =
+                      typeof call.arguments === "string"
+                        ? call.arguments
+                        : JSON.stringify(call.arguments ?? {});
+                    emitDelta({
+                      tool_calls: [
+                        {
+                          index,
+                          id: callId,
+                          type: "function",
+                          function: { name: call.name, arguments: argsStr },
+                        },
+                      ],
+                    });
+                  });
+                }
+
+                ensureRole();
+                const finishReason = mapDeepSeekFinishReason(
+                  patchReader.status,
+                  calls.length > 0
+                );
+                emitDelta({}, finishReason);
+
+                if (typeof patchReader.usage === "number" && patchReader.usage > 0) {
+                  enqueueStr(
+                    `data: ${JSON.stringify({
+                      id,
+                      object: "chat.completion.chunk",
+                      created,
+                      model: clientModel,
+                      choices: [],
+                      usage: {
+                        prompt_tokens: 0,
+                        completion_tokens: patchReader.usage,
+                        total_tokens: patchReader.usage,
+                      },
+                    })}\n\n`
+                  );
+                }
+
+                enqueueStr("data: [DONE]\n\n");
+                savePersistedSession(patchReader.messageId);
+                finished = true;
+                controller.close();
+              } catch (err) {
+                if (!finished) {
+                  try {
+                    controller.error(err);
+                  } catch {}
+                }
+              } finally {
+                cleanupSession().catch(() => {});
+              }
+            },
+            cancel() {
+              cleanupSession().catch(() => {});
+            },
+          },
+          { highWaterMark: 16384 }
+        );
+
+        return {
+          response: new Response(outStream, {
             status: 200,
             headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
           }),
@@ -970,45 +802,60 @@ export class DeepSeekWebExecutor extends BaseExecutor {
         };
       }
 
-      const { content, reasoningContent, rawContent } = await collectSSEContent(resp.body, clientModel);
-      await cleanupFn();
+      const patchReader = await pumpTurnWithFollowups(resp, () => {});
+      savePersistedSession(patchReader.messageId);
+      await cleanupSession();
 
-      if (toolMode) {
-        const parsed = parseToolCallReply(rawContent || content);
-        if (parsed.calls.length > 0) {
-          return {
-            response: new Response(JSON.stringify(buildToolCallResponse({
-              model: clientModel,
-              messageText: parsed.content || null,
-              calls: parsed.calls,
-              reasoningContent,
-            })), {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            }),
-            url: COMPLETION_URL,
-            headers: reqHeaders,
-            transformedBody: requestPayload,
-          };
-        }
+      let fullContent = patchReader.text;
+      const citations = appendSearchCitations(patchReader.searchResults, clientModel);
+      if (citations) {
+        fullContent = fullContent ? `${fullContent}\n\n${citations}` : citations;
       }
 
-      const message = { role: "assistant", content };
-      if (reasoningContent) message.reasoning_content = reasoningContent;
+      const calls = patchReader.toolCalls;
+      const message = {
+        role: "assistant",
+        content: calls.length > 0 ? fullContent || null : fullContent,
+      };
+      if (patchReader.reasoning) message.reasoning_content = patchReader.reasoning;
+      if (calls.length > 0) {
+        message.tool_calls = calls.map((call) => ({
+          id:
+            call.id ||
+            `call_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+          type: "function",
+          function: {
+            name: call.name,
+            arguments:
+              typeof call.arguments === "string"
+                ? call.arguments
+                : JSON.stringify(call.arguments ?? {}),
+          },
+        }));
+      }
+
+      const completionTokens =
+        typeof patchReader.usage === "number" && patchReader.usage > 0 ? patchReader.usage : 0;
+
       const openaiResponse = {
         id: `chatcmpl-${Date.now()}`,
         object: "chat.completion",
         created: Math.floor(Date.now() / 1000),
-        model: model || modelType,
+        model: clientModel,
         choices: [
           {
             index: 0,
             message,
-            finish_reason: "stop",
+            finish_reason: mapDeepSeekFinishReason(patchReader.status, calls.length > 0),
           },
         ],
-        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+        usage: {
+          prompt_tokens: 0,
+          completion_tokens: completionTokens,
+          total_tokens: completionTokens,
+        },
       };
+
       return {
         response: new Response(JSON.stringify(openaiResponse), {
           status: 200,
@@ -1019,6 +866,9 @@ export class DeepSeekWebExecutor extends BaseExecutor {
         transformedBody: requestPayload,
       };
     } catch (err) {
+      if (shouldDeleteSession && openedSessionId && activeAccessToken) {
+        deleteSessionOnDeepSeek(activeAccessToken, openedSessionId, fetchFn).catch(() => {});
+      }
       const msg = err instanceof Error ? err.message : String(err);
       log?.error?.("DEEPSEEK-WEB", `Execute failed: ${msg}`);
       if (err instanceof Error && err.name === "AbortError") {
@@ -1029,8 +879,15 @@ export class DeepSeekWebExecutor extends BaseExecutor {
           transformedBody: body,
         };
       }
+      const status =
+        typeof err?.status === "number" && err.status >= 400
+          ? err.status
+          : err?.expired || err?.code === 40003
+            ? 401
+            : 502;
+      if (status === 401 || status === 403) tokenCache.delete(fp);
       return {
-        response: errorResponse(502, `DeepSeek error: ${msg}`),
+        response: errorResponse(status, `DeepSeek error: ${msg}`, err?.code),
         url: COMPLETION_URL,
         headers: {},
         transformedBody: body,

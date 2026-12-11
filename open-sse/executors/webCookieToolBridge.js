@@ -9,7 +9,7 @@
 // and the model's reply is parsed back into standard `tool_calls`, so the client
 // sees ordinary OpenAI output and its own handlers run unchanged.
 //
-// The prompt shape follows zexadev/gemini-web2api-go (internal/app/messages.go):
+// The prompt uses a structured three-part layout:
 //   1. a leading "[System instruction]: You have access to tools" block that
 //      carries the schema and the tool_choice rule (none / auto / required /
 //      a forced function name), then
@@ -259,6 +259,89 @@ function tolerantJsonParse(text) {
   return { name: nameMatch[1], arguments: args };
 }
 
+const XML_OPEN = "<tool_call>";
+const XML_CLOSE = "</tool_call>";
+const TOOL_CALLS_JSON_KEY = '{"tool_calls"';
+const TOOL_CALLS_JSON_AT = /(^|\n)[ \t]*\{\s*"tool_calls"\s*:/g;
+
+const isInsideCodeFence = (text, at) => (text.slice(0, at).match(/```/g)?.length ?? 0) % 2 === 1;
+
+function jsonToolCallsStarts(text) {
+  const out = [];
+  for (const m of text.matchAll(TOOL_CALLS_JSON_AT)) {
+    const at = text.indexOf("{", m.index);
+    if (at >= 0 && !isInsideCodeFence(text, at)) out.push(at);
+  }
+  return out;
+}
+
+function findJsonObjectEnd(v) {
+  let depth = 0;
+  let inStr = false;
+  for (let k = 0; k < v.length; k++) {
+    const c = v[k];
+    if (inStr) {
+      if (c === "\\") k++;
+      else if (c === '"') inStr = false;
+    } else if (c === '"') {
+      inStr = true;
+    } else if (c === "{" || c === "[") {
+      depth++;
+    } else if (c === "}" || c === "]") {
+      if (--depth === 0) return k + 1;
+    }
+  }
+  return -1;
+}
+
+function parseJsonToolCallsArray(rawObj) {
+  let parsed;
+  try { parsed = JSON.parse(rawObj); } catch { return null; }
+  const list = parsed?.tool_calls;
+  if (!Array.isArray(list) || !list.length) return null;
+  const out = [];
+  for (const item of list) {
+    const call = parseCallObject(item?.function && typeof item.function === "object" ? { ...item.function, name: item.function.name ?? item.name } : item);
+    if (!call) return null;
+    out.push(call);
+  }
+  return out;
+}
+
+/**
+ * Return the safe character boundary up to which streamed text can be emitted
+ * without leaking the start of a tool-call fence, marker, XML block, or JSON line.
+ */
+export function heldFromToolBridge(text) {
+  const s = String(text ?? "");
+  let earliest = -1;
+  const consider = (idx) => {
+    if (idx >= 0 && (earliest < 0 || idx < earliest)) earliest = idx;
+  };
+
+  consider(s.indexOf(FENCE_OPEN));
+  consider(s.indexOf(MARKER));
+  consider(s.indexOf(XML_OPEN));
+  const jsonAt = jsonToolCallsStarts(s)[0];
+  if (jsonAt !== undefined) consider(s.lastIndexOf("\n", jsonAt) + 1);
+  if (earliest >= 0) return earliest;
+
+  // Hold trailing partial line if it looks like the prefix of `{"tool_calls"`
+  const nl = s.lastIndexOf("\n");
+  const tailLine = s.slice(nl + 1).replace(/\s+/g, "");
+  if (tailLine && TOOL_CALLS_JSON_KEY.startsWith(tailLine) && !isInsideCodeFence(s, nl + 1)) {
+    return nl + 1;
+  }
+
+  // Hold trailing partial token prefix (`<tool_call`, ````tool_ca`, `<<TOOL_CALL`)
+  for (const token of [FENCE_OPEN, MARKER, XML_OPEN]) {
+    for (let n = Math.min(token.length - 1, s.length); n > 0; n--) {
+      if (token.startsWith(s.slice(-n))) return s.length - n;
+    }
+  }
+  return s.length;
+}
+
 function markerCandidates(text) {
   const out = [];
   const parts = text.split(MARKER);
@@ -266,12 +349,30 @@ function markerCandidates(text) {
   return out;
 }
 
+function xmlCandidates(text) {
+  const out = [];
+  let i = 0;
+  while (i < text.length) {
+    const at = text.indexOf(XML_OPEN, i);
+    if (at < 0) break;
+    const end = text.indexOf(XML_CLOSE, at + XML_OPEN.length);
+    out.push(text.slice(at + XML_OPEN.length, end < 0 ? text.length : end));
+    i = end < 0 ? text.length : end + XML_CLOSE.length;
+  }
+  return out;
+}
+
 function fenceCandidates(text) {
   const out = [];
+  const matchedBlocks = new Set();
   const re = new RegExp(`${FENCE_OPEN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*([\\s\\S]*?)${FENCE_CLOSE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "g");
-  for (const m of text.matchAll(re)) out.push(m[1]);
+  for (const m of text.matchAll(re)) {
+    matchedBlocks.add(m[0]);
+    out.push(m[1]);
+  }
   const loose = text.match(/```(?:json)?\s*([\s\S]*?"name"[\s\S]*?)```/g) || [];
   for (const block of loose) {
+    if (matchedBlocks.has(block)) continue;
     const inner = block.replace(/```(?:json|tool_call)?/g, "").replace(/```/g, "").trim();
     if (inner) out.push(inner);
   }
@@ -283,9 +384,10 @@ function fenceCandidates(text) {
  * Returns { content, calls } where content is the visible text with the fence
  * lines removed, and calls is an array of { name, arguments }.
  */
-export function parseToolCallReply(text) {
+export function parseToolCallReply(text, options = {}) {
+  const allowMultiple = options?.multiple === true;
   const raw = String(text ?? "");
-  const candidates = [...fenceCandidates(raw), ...markerCandidates(raw)];
+  const candidates = [...fenceCandidates(raw), ...markerCandidates(raw), ...xmlCandidates(raw)];
   if (!candidates.length) {
     const brace = raw.match(/\{\s*"name"\s*:[\s\S]*\}/);
     if (brace) candidates.push(brace[0]);
@@ -298,15 +400,29 @@ export function parseToolCallReply(text) {
     if (!obj) obj = parseCallObject(tolerantJsonParse(cand));
     if (obj) {
       calls.push(obj);
-      break;
+      if (!allowMultiple) break;
     }
   }
 
   let content = raw;
+  if (allowMultiple) {
+    const lifted = [];
+    for (const at of jsonToolCallsStarts(content).reverse()) {
+      const end = findJsonObjectEnd(content.slice(at));
+      const got = end < 0 ? null : parseJsonToolCallsArray(content.slice(at, at + end));
+      if (!got) continue;
+      lifted.unshift(...got);
+      content = content.slice(0, at) + content.slice(at + end);
+    }
+    calls.push(...lifted);
+  }
+
   if (calls.length) {
     content = content
       .split(MARKER).join("\n")
       .replace(/```tool_call\s*[\s\S]*?```/g, "")
+      .replace(/```json\s*[\s\S]*?"name"[\s\S]*?```/g, "")
+      .replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/g, "")
       .replace(/\{\s*"name"\s*:\s*"[^"]*"[\s\S]*?\}\s*$/g, "")
       .trim();
   }

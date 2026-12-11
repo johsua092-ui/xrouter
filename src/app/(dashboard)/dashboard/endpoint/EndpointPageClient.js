@@ -28,6 +28,7 @@ import KeyShareModal from "./components/KeyShareModal";
 import StatusAlert from "./components/StatusAlert";
 import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
+import { API_KEY_NAME_MAX_LENGTH, API_KEY_NOTE_MAX_LENGTH } from "@/shared/constants/apiKeys.js";
 
 function formatTokensNumber(num) {
   if (!num || num <= 0) return "0";
@@ -170,6 +171,7 @@ export default function APIPageClient({ machineId }) {
   const [newKeyExpiresAt, setNewKeyExpiresAt] = useState("");
   const [editingKey, setEditingKey] = useState(null);
   const [editName, setEditName] = useState("");
+  const [editNote, setEditNote] = useState("");
   const [editLimit, setEditLimit] = useState("");
   const [editReset, setEditReset] = useState("never");
   const [editCustomReset, setEditCustomReset] = useState("");
@@ -1754,6 +1756,7 @@ console.log(res.choices[0].message.content);`;
                         onClick={() => {
                           setEditingKey(key);
                           setEditName(key.name || "");
+                          setEditNote(key.note || "");
                           const lim = key.tokenLimit ? String(key.tokenLimit) : "";
                           setEditLimit(lim);
                           const resVal = key.resetInterval || "never";
@@ -1818,6 +1821,9 @@ console.log(res.choices[0].message.content);`;
                       </button>
                     </div>
                   </div>
+                  {key.note && (
+                    <p className="mt-1 truncate text-xs text-text-muted" title={key.note}>{key.note}</p>
+                  )}
 
                   {/* Middle row: Monospace key credential bar */}
                   <div className="my-2 flex items-center justify-between gap-2 p-1.5 rounded-md border border-border-subtle bg-surface-2 font-mono text-[11px]">
@@ -2153,7 +2159,21 @@ console.log(res.choices[0].message.content);`;
             value={editName}
             onChange={(e) => setEditName(e.target.value)}
             placeholder="Production Key"
+            maxLength={API_KEY_NAME_MAX_LENGTH}
           />
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="key-note" className="text-xs font-medium text-text-muted">Note</label>
+            <textarea
+              id="key-note"
+              rows={3}
+              value={editNote}
+              onChange={(e) => setEditNote(e.target.value)}
+              placeholder="What is this key used for?"
+              maxLength={API_KEY_NOTE_MAX_LENGTH}
+              className="field-control w-full resize-y px-3 py-2 text-[13px]"
+            />
+            <p className="text-xs text-text-subtle">{editNote.length}/{API_KEY_NOTE_MAX_LENGTH}</p>
+          </div>
           <Input
             label="Token Limit (0 for unlimited)"
             type="number"
@@ -2271,6 +2291,7 @@ console.log(res.choices[0].message.content);`;
                 }
                 handleUpdateKeyQuota(editingKey.id, {
                   name: editName.trim() || editingKey.name,
+                  note: editNote.trim(),
                   tokenLimit: limitNum,
                   resetInterval: finalReset,
                   allowedModels: editAllowedModels.trim() || "*",

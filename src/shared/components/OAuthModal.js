@@ -427,6 +427,8 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         "minimax-code-global",
         "nous",
         "freepi",
+        "opencode-go",
+        "opencode-zen",
       ];
       if (deviceCodeProviders.includes(provider)) {
         setIsDeviceCode(true);

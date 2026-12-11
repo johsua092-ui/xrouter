@@ -4,6 +4,8 @@ import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { testProxyUrl } from "@/lib/network/proxyTest";
 import { isOpenAICompatibleProvider, isAnthropicCompatibleProvider } from "@/shared/constants/providers";
 import { getDefaultModel } from "open-sse/config/providerModels.js";
+import { probeDesearchApiKey } from "open-sse/services/desearch.js";
+import { GOOGLE_AI_PLAN_USER_AGENT } from "open-sse/providers/registry/google-ai-plan.js";
 import { resolveOllamaLocalHost, PROVIDERS } from "open-sse/config/providers.js";
 import {
   NOUS_VALIDATION_MODEL,
@@ -27,6 +29,7 @@ import {
   CLINE_CONFIG,
   KILOCODE_CONFIG,
   KIMCHI_CONFIG,
+  OPENCODE_CONSOLE_CONFIG,
 } from "@/lib/oauth/constants/oauth";
 import { buildClineHeaders } from "@/shared/utils/clineAuth";
 
@@ -79,6 +82,15 @@ async function probeFreePi(connection, effectiveProxy = null) {
 
 // OAuth provider test endpoints
 const OAUTH_TEST_CONFIG = {
+  "google-ai-plan": {
+    // Plan quota lookup: proves the per-user quota grant without spending the allowance
+    url: "https://generativelanguage.googleapis.com/v1alpha/models/gemini-4-hydrogen:getUsagePerUserQuota",
+    method: "GET",
+    authHeader: "Authorization",
+    authPrefix: "Bearer ",
+    extraHeaders: { Accept: "application/json", "User-Agent": GOOGLE_AI_PLAN_USER_AGENT },
+    refreshable: true,
+  },
   adcode: {
     checkExpiry: false,
     refreshable: false,
@@ -219,6 +231,24 @@ const OAUTH_TEST_CONFIG = {
     authPrefix: "Bearer ",
   },
   "codebuddy-cn": { tokenExists: true },
+  // OpenCode Go / Zen — Console member endpoint proves the device-grant token is live
+  // without spending inference quota.
+  "opencode-go": {
+    url: `${OPENCODE_CONSOLE_CONFIG.server}/api/user`,
+    method: "GET",
+    authHeader: "Authorization",
+    authPrefix: "Bearer ",
+    extraHeaders: { Accept: "application/json", "User-Agent": OPENCODE_CONSOLE_CONFIG.userAgent },
+    refreshable: true,
+  },
+  "opencode-zen": {
+    url: `${OPENCODE_CONSOLE_CONFIG.server}/api/user`,
+    method: "GET",
+    authHeader: "Authorization",
+    authPrefix: "Bearer ",
+    extraHeaders: { Accept: "application/json", "User-Agent": OPENCODE_CONSOLE_CONFIG.userAgent },
+    refreshable: true,
+  },
   kimchi: {
     url: KIMCHI_CONFIG.validationUrl || "https://api.cast.ai/v1/llm/openai/supported-providers",
     method: "GET",
@@ -589,7 +619,14 @@ async function refreshOAuthToken(connection) {
       return { accessToken: data.access_token, expiresIn: data.expires_in, refreshToken: data.refresh_token || refreshToken };
     }
 
-    if (provider === "codex" || provider === "grok-cli" || provider === "xai") {
+    if (
+      provider === "codex" ||
+      provider === "google-ai-plan" ||
+      provider === "grok-cli" ||
+      provider === "xai" ||
+      provider === "opencode-go" ||
+      provider === "opencode-zen"
+    ) {
       return await refreshProviderCredentials(provider, connection, console);
     }
 
@@ -844,6 +881,12 @@ async function fetchWithConnectionProxy(url, options = {}, effectiveProxy = null
 }
 
 async function testApiKeyConnection(connection, effectiveProxy = null) {
+  if (connection.provider === "desearch") {
+    return probeDesearchApiKey(connection.apiKey, (url, options) =>
+      fetchWithConnectionProxy(url, options, effectiveProxy)
+    );
+  }
+
   if (isOpenAICompatibleProvider(connection.provider)) {
     let modelsBase = connection.providerSpecificData?.baseUrl;
     if (!modelsBase) {
@@ -1131,40 +1174,15 @@ async function testApiKeyConnection(connection, effectiveProxy = null) {
         return { valid: res.ok, error: res.ok ? null : "Invalid API key" };
       }
       case "deepseek-web": {
-        let token = connection.apiKey.trim();
-        if (token.startsWith("{")) {
-          try {
-            const parsed = JSON.parse(token);
-            if (parsed && typeof parsed.value === "string") token = parsed.value.trim();
-          } catch {}
-        }
-        if (token.includes("userToken=")) {
-          const m = token.match(/userToken=([^;]+)/);
-          if (m) token = m[1].trim();
-        }
-        if (token.startsWith("Bearer ")) token = token.slice(7).trim();
-        token = token.replace(/^["']|["']$/g, "").trim();
-
-        if (!token) return { valid: false, error: "Invalid token format" };
-
-        const res = await fetchWithConnectionProxy("https://chat.deepseek.com/api/v0/users/current", {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            Origin: "https://chat.deepseek.com",
-            Referer: "https://chat.deepseek.com/",
-            "x-app-version": "20241129.0",
-            "x-client-platform": "web",
-          },
-        }, effectiveProxy).catch(() => null);
-
-        if (!res || !res.ok) return { valid: false, error: "Invalid token or connection failed" };
-        const data = await res.json().catch(() => null);
-        if (!data || data.code !== 0 || (data.data && data.data.biz_code !== undefined && data.data.biz_code !== 0)) {
-          return { valid: false, error: data?.msg || data?.data?.biz_msg || "Invalid token - rejected by chat.deepseek.com" };
-        }
-        return { valid: true, error: null };
+        const { probeDeepSeekAccount } = await import("open-sse/executors/deepseek-web.js");
+        const probe = await probeDeepSeekAccount(connection.apiKey, {
+          fetchFn: (url, init) => fetchWithConnectionProxy(url, init, effectiveProxy),
+          signal: AbortSignal.timeout(12000),
+        });
+        return {
+          valid: probe.valid,
+          error: probe.valid ? null : (probe.error || "Invalid token - rejected by chat.deepseek.com"),
+        };
       }
       case "opencode": {
         const res = await fetchWithConnectionProxy("https://opencode.ai/inference/v1/models", {
@@ -1248,56 +1266,33 @@ case "llm7": {
         return { valid: res.ok, error: res.ok ? null : "Invalid API key", refreshed: false };
       }
       case "gemini-web": {
-        let cookie = connection.apiKey.trim();
-        if (cookie.startsWith("{")) {
-          try {
-            const parsed = JSON.parse(cookie);
-            const cookies =
-              parsed.cookies && typeof parsed.cookies === "object" && !Array.isArray(parsed.cookies)
-                ? parsed.cookies
-                : parsed;
-            const pairs = Object.entries(cookies)
-              .filter(([, v]) => typeof v === "string" && v.trim().length > 0)
-              .map(([k, v]) => `${k}=${String(v).trim()}`);
-            if (pairs.length > 0) cookie = pairs.join("; ");
-          } catch {}
-        }
+        const {
+          normalizeGeminiCookieInput,
+          fetchSessionParams,
+        } = await import("open-sse/executors/gemini-web.js");
+        const cookie = normalizeGeminiCookieInput(connection.apiKey);
         if (!cookie) return { valid: false, error: "Invalid cookie format" };
-        if (!cookie.includes("=")) {
-          cookie = `__Secure-1PSID=${cookie}`;
+
+        let session = null;
+        let networkFailed = false;
+        try {
+          session = await fetchSessionParams(cookie, {
+            force: true,
+            proxyOptions: effectiveProxy,
+            connectionId: connection.id,
+            signal: AbortSignal.timeout(10000),
+          });
+        } catch {
+          networkFailed = true;
         }
 
-        let dispatcher = undefined;
-        try {
-          const { Agent } = await import("undici");
-          dispatcher = new Agent({ maxHeaderSize: 64 * 1024 });
-        } catch {}
-
-        const res = await fetchWithConnectionProxy("https://gemini.google.com/app", {
-          method: "GET",
-          dispatcher,
-          headers: {
-            Cookie: cookie,
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
-            "sec-ch-ua": '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
-            "sec-ch-ua-mobile": "?0",
-            "sec-ch-ua-platform": '"Windows"',
-            "sec-fetch-dest": "document",
-            "sec-fetch-mode": "navigate",
-            "sec-fetch-site": "none",
-            "sec-fetch-user": "?1",
-            "upgrade-insecure-requests": "1",
-            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9",
-          },
-          signal: AbortSignal.timeout(10000),
-        }, effectiveProxy).catch(() => null);
-
-        if (res && res.ok) {
-          const html = await res.text().catch(() => "");
-          if (html.includes("SNlM0e") || html.includes("BardChatUi")) {
-            return { valid: true, error: null };
-          }
+        if (session?.blocked) {
+          return { valid: false, error: "IP keluar diblokir sementara oleh Google (/sorry). Pastikan mengikat Proxy Pool." };
+        }
+        if (session?.at) {
+          return { valid: true, error: null };
+        }
+        if (!networkFailed) {
           return { valid: false, error: "Cookie kedaluwarsa atau parameter sesi SNlM0e tidak ditemukan." };
         }
 
@@ -1312,6 +1307,27 @@ case "llm7": {
           error: !cookie.includes("__Secure-1PSIDTS")
             ? "Cookie ditolak oleh Google. Google Gemini mewajibkan kedua cookie: __Secure-1PSID dan __Secure-1PSIDTS."
             : "Cookie ditolak oleh Google (IP diblokir atau sesi kedaluwarsa). Pastikan mengikat Proxy Pool.",
+        };
+      }
+      case "chatgpt-web": {
+        const { probeChatGptAccount } = await import("open-sse/executors/chatgpt-web.js");
+        const probe = await probeChatGptAccount(connection.apiKey, {
+          proxyOptions: effectiveProxy,
+          connectionId: connection.id,
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!probe.valid) {
+          return {
+            valid: false,
+            error: probe.error || "Cookie ChatGPT Web kedaluwarsa atau ditolak chatgpt.com",
+          };
+        }
+        return {
+          valid: true,
+          error: null,
+          ...(probe.changed && probe.cookieString
+            ? { refreshed: true, newTokens: { apiKey: probe.cookieString } }
+            : {}),
         };
       }
       case "grok-web": {

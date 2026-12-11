@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Card, Button, Input, Modal, Toggle, ConfirmModal } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
-import { getCurrentLocale, onLocaleChange } from "@/i18n/runtime";
+import { getCurrentLocale, onLocaleChange, translate } from "@/i18n/runtime";
 import {
   WENYAN_LOCALES,
   PRUNING_PRESETS,
@@ -366,7 +366,7 @@ export default function TokenSaverClient() {
     // Warn about the heavy ~1GB torch download before installing [ml].
     if (pendingExtras.includes("ml")) {
       setExtrasConfirm({
-        title: "Install [ml]",
+        title: `${translate("Install")} [ml]`,
         message: "[ml] downloads ~1 GB (torch + huggingface-hub). Continue?",
         confirmText: "Install",
         variant: "primary",
@@ -379,8 +379,8 @@ export default function TokenSaverClient() {
 
   const handleRemoveExtra = useCallback((extra) => {
     setExtrasConfirm({
-      title: `Remove [${extra}]`,
-      message: `Remove [${extra}] and its packages?`,
+      title: `${translate("Remove")} [${extra}]`,
+      message: `${translate("Remove")} [${extra}] ${translate("and its packages?")}`,
       confirmText: "Remove",
       variant: "danger",
       onConfirm: () => removeExtraConfirmed(extra),
@@ -657,7 +657,7 @@ export default function TokenSaverClient() {
                         onClick={() => handleRemoveExtra(extra)}
                         disabled={removingExtra === extra}
                         className="ml-1 text-error underline hover:opacity-80 disabled:opacity-50"
-                        title={`Uninstall [${extra}]`}
+                        title={`${translate("Uninstall")} [${extra}]`}
                       >
                         {removingExtra === extra ? "Uninstalling…" : "Uninstall"}
                       </button>
@@ -694,7 +694,7 @@ export default function TokenSaverClient() {
                 >
                   {extrasActionLoading
                     ? "Installing…"
-                    : `Install [proxy,${pendingExtras.join(",")}]`}
+                    : `${translate("Install")} [proxy,${pendingExtras.join(",")}]`}
                 </button>
               )}
             </div>
@@ -1080,6 +1080,10 @@ export default function TokenSaverClient() {
                   {copied ? "Copied" : "Copy"}
                 </Button>
               </div>
+              <p className="text-sm text-text-muted">
+                If pip reports an externally managed Python environment, install with{" "}
+                <code>{`pipx install "headroom-ai[proxy]"`}</code>.
+              </p>
             </div>
           )}
           {headroomActionError && (

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { cn } from "@/shared/utils/cn";
 
 /* One field treatment for every form control (see .field-control in globals.css).
@@ -20,6 +21,15 @@ export default function Input({
   inputClassName,
   ...props
 }) {
+  const inputRef = useRef(null);
+  const canClear =
+    !disabled &&
+    !props.readOnly &&
+    typeof onChange === "function" &&
+    value !== undefined &&
+    value !== null &&
+    String(value).length > 0;
+
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       {label && (
@@ -35,6 +45,7 @@ export default function Input({
           </div>
         )}
         <input
+          ref={inputRef}
           type={type}
           placeholder={placeholder}
           value={value}
@@ -45,11 +56,26 @@ export default function Input({
             // iOS zoom fix — must stay >=16px on touch
             "text-[16px] sm:text-[13px]",
             icon && "pl-9",
+            canClear && "pr-9",
             error && "!border-danger-border !shadow-none",
             inputClassName
           )}
           {...props}
         />
+        {canClear && (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Clear"
+            onClick={() => {
+              onChange({ target: { value: "" } });
+              inputRef.current?.focus();
+            }}
+            className="absolute inset-y-0 right-0 flex items-center pr-3 text-text-muted transition-colors hover:text-text-main"
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        )}
       </div>
       {error ? (
         <p className="text-xs text-danger-fg flex items-center gap-1">
