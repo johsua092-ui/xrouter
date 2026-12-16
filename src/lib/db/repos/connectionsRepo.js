@@ -332,6 +332,33 @@ function reorderInTx(db, providerId) {
   });
 }
 
+function findDuplicateApiKeyInTx(db, provider, authType, trimmedKey, excludeId = null) {
+  if (!trimmedKey) return null;
+  const params = excludeId
+    ? [provider, authType, trimmedKey, excludeId]
+    : [provider, authType, trimmedKey];
+  const direct = db.get(
+    `SELECT id, name FROM providerConnections WHERE provider = ? AND authType = ? AND json_extract(data, '$.apiKey') = ?${excludeId ? " AND id != ?" : ""} LIMIT 1`,
+    params
+  );
+  if (direct) return direct;
+
+  // Fallback for legacy encrypted rows (`enc:v1:...`) that have not been migrated to plaintext.
+  const sealedRows = db.all(
+    `SELECT id, name, data FROM providerConnections WHERE provider = ? AND authType = ? AND data LIKE '%"enc:v1:%'`,
+    [provider, authType]
+  );
+  for (const row of sealedRows) {
+    if (excludeId && row.id === excludeId) continue;
+    const extra = parseJson(row.data, {});
+    const plain = typeof extra.apiKey === "string" ? toPlaintextCredential(extra.apiKey) : null;
+    if (typeof plain === "string" && plain.trim() === trimmedKey) {
+      return { id: row.id, name: row.name };
+    }
+  }
+  return null;
+}
+
 export async function createProviderConnection(data) {
   invalidateConnectionSnapshot();
   const db = await getAdapter();
@@ -393,6 +420,26 @@ export async function createProviderConnection(data) {
       existing = all.find(c => c.authType === "apikey" && c.name === data.name);
     }
     // access_token: never dedup — user manages duplicates manually
+
+    if (data.rejectDuplicateKey === true && typeof data.apiKey === "string" && data.apiKey.trim()) {
+      const targetAuthType = data.authType || "oauth";
+      const dup = findDuplicateApiKeyInTx(
+        db,
+        data.provider,
+        targetAuthType,
+        data.apiKey.trim(),
+        existing?.id || data.id || null
+      );
+      if (dup) {
+        const err = new Error(
+          `This API key is already saved as "${dup.name || dup.id}" for provider "${data.provider}".`
+        );
+        err.code = "PROVIDER_KEY_DUPLICATE";
+        err.existingId = dup.id;
+        err.existingName = dup.name;
+        throw err;
+      }
+    }
 
     if (existing) {
       // Name collision on an apikey connection used to silently replace the
@@ -477,10 +524,12 @@ export function resolveNodeBaseUrl(db, provider) {
 }
 
 export async function bulkCreateProviderConnections(provider, keys = []) {
+  invalidateConnectionSnapshot();
   const db = await getAdapter();
   const now = new Date().toISOString();
   const created = [];
   const failed = [];
+  const duplicates = [];
 
   // Dynamic openai-compatible/anthropic-compatible nodes keep their endpoint on
   // the parent providerNodes row, not on each connection. Bulk add used to store
@@ -501,6 +550,11 @@ export async function bulkCreateProviderConnections(provider, keys = []) {
       [provider]
     ).map(rowToConn);
     const existingByName = new Map(existingRows.map(r => [r.name, r]));
+    const existingApiKeys = new Set();
+    for (const r of existingRows) {
+      const k = String(r.apiKey || "").trim();
+      if (k) existingApiKeys.add(k);
+    }
 
     const maxRow = db.get(`SELECT MAX(priority) AS m FROM providerConnections WHERE provider = ?`, [provider]);
     let nextPriority = (maxRow?.m || 0) + 1;
@@ -513,10 +567,15 @@ export async function bulkCreateProviderConnections(provider, keys = []) {
         failed.push({ index: i, error: "Empty API key" });
         continue;
       }
+      if (existingApiKeys.has(apiKey)) {
+        duplicates.push({ index: i, name, error: "Duplicate API key" });
+        continue;
+      }
 
       try {
         const existing = existingByName.get(name);
         if (existing) {
+          const prevKey = String(existing.apiKey || "").trim();
           const normalized = resetHealthStateOnActivation(existing, {
             apiKey,
             providerSpecificData: withBaseUrl(entry.providerSpecificData || existing.providerSpecificData),
@@ -528,6 +587,8 @@ export async function bulkCreateProviderConnections(provider, keys = []) {
           );
           upsert(db, merged);
           existingByName.set(name, merged);
+          if (prevKey) existingApiKeys.delete(prevKey);
+          existingApiKeys.add(apiKey);
           created.push(merged.id);
         } else {
           const conn = {
@@ -545,6 +606,7 @@ export async function bulkCreateProviderConnections(provider, keys = []) {
           };
           upsert(db, conn);
           existingByName.set(name, conn);
+          existingApiKeys.add(apiKey);
           created.push(conn.id);
         }
       } catch (err) {
@@ -553,7 +615,7 @@ export async function bulkCreateProviderConnections(provider, keys = []) {
     }
   });
 
-  return { created, failed };
+  return { created, failed, duplicates };
 }
 
 // Critical: OAuth refresh token race — atomic merge inside transaction

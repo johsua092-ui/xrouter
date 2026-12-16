@@ -24,13 +24,14 @@ export async function POST(request) {
       return NextResponse.json({ error: "No keys provided" }, { status: 400 });
     }
 
-    const { created, failed } = await bulkCreateProviderConnections(provider, keys);
+    const { created, failed, duplicates = [] } = await bulkCreateProviderConnections(provider, keys);
 
     return NextResponse.json({
       success: true,
       count: created.length,
+      duplicates: duplicates.length,
       failed: failed.length,
-      errors: failed.slice(0, 5),
+      errors: [...duplicates, ...failed].slice(0, 5),
     });
   } catch (error) {
     console.error("Error bulk creating provider keys:", error);

@@ -1,5 +1,9 @@
 # v0.2.2 (2026-12-16)
 
+### Bug Fix — Provider API Key & Bulk Add
+
+- **Provider API key creation, bulk naming & duplicate key blocker** (`src/shared/utils/bulkAdd.js`, `src/lib/db/repos/connectionsRepo.js`, `src/app/api/providers/{route,bulk/route}.js`, `src/app/(dashboard)/dashboard/providers/[id]/{AddApiKeyModal,page}.js`, `tests/unit/provider-duplicate-apikey.test.js`) — updated `planBulkAdd()` to use an amortized O(1) per-base cursor (`nextFreeName()`) so auto-named `Key N` entries gap-fill around existing connection names instead of overwriting prior rows, invalidated the connection snapshot in `bulkCreateProviderConnections()`, added duplicate `apiKey` blocking across single (`rejectDuplicateKey` returning `409 PROVIDER_KEY_DUPLICATE`) and bulk imports (returning skipped `duplicates` counts and fixing zero-count UI display), normalized provider alias matching on save/list, and reset `AddApiKeyModal` state with visible inline save error alerts.
+
 ### Feature — Providers & OAuth: ChatGPT (Plan), Google AI Plan Usage/Reconsent, Kimi Platform & Model Catalog Updates
 
 - **ChatGPT (plan) OAuth provider & Responses API integration** (`open-sse/config/chatgpt.js`, `open-sse/executors/{chatgpt,index}.js`, `open-sse/providers/registry/{chatgpt,index}.js`, `open-sse/services/{tokenRefresh,tokenRefresh/providers,usage}.js`, `src/lib/oauth/providers/{chatgpt,index}.js`, `src/lib/oauth/utils/server.js`, `src/app/api/oauth/[provider]/[action]/route.js`, `src/shared/components/OAuthModal.js`, `tests/unit/chatgpt-plan.test.js`) — added the `chatgpt` (`cgt`, aliases `chatgpt-plan`, `siwc`) OAuth provider backed by the official Responses API, including dynamic client registration reuse, PKCE with nonce-bound ID-token verification, loopback callback proxy and manual callback fallback, token refresh throttling (`refreshChatgptToken`), tool-call validation, and updated `tests/__baseline__/providers-baseline.json`.
