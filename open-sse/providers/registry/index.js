@@ -150,6 +150,7 @@ import p160 from "./gptme.js";
 import p161 from "./kilo-free.js";
 import p162 from "./desearch.js";
 import p163 from "./google-ai-plan.js";
+import p164 from "./chatgpt.js";
 
 export default [
   p0,
@@ -304,4 +305,5 @@ export default [
   p161,
   p162,
   p163,
+  p164,
 ];

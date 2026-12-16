@@ -6,6 +6,7 @@ import { extractCodexAccountInfo, fetchKiroProfileArn } from "../providerHelpers
 
 import claude from "./claude.js";
 import codex from "./codex.js";
+import chatgpt from "./chatgpt.js";
 import xai from "./xai.js";
 import grokCli from "./grok-cli.js";
 import muse from "./muse.js";
@@ -42,6 +43,7 @@ import opencodeConsole from "./opencode-console.js";
 const PROVIDERS = {
   claude,
   codex,
+  chatgpt,
   xai,
   "grok-cli": grokCli,
   muse,
@@ -143,6 +145,8 @@ export async function generateAuthData(providerName, redirectUri, meta) {
     // (exchangeTokens re-runs prepareConfig, which would otherwise mint a
     // different one). Absent for every other provider - purely additive.
     ...(config.systemId ? { systemId: config.systemId } : {}),
+    // ChatGPT: the nonce binds the ID token to this attempt.
+    ...(config.nonce ? { nonce: config.nonce } : {}),
   };
 }
 

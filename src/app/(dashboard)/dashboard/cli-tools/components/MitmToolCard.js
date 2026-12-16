@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Card, Button, Badge, Input, ModelSelectModal } from "@/shared/components";
+import { Card, Button, Badge, Input, ModelSelectModal, Modal } from "@/shared/components";
 import { TOOL_HOSTS } from "@/shared/constants/mitmToolHosts";
 import Image from "next/image";
 
@@ -271,39 +271,44 @@ export default function MitmToolCard({
         )}
       </Card>
 
-      {/* Password Modal */}
-      {showPasswordModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70">
-          <div className="mx-4 flex w-full max-w-sm flex-col gap-4 rounded-md border border-border bg-surface p-5 shadow-[var(--shadow-elev)] sm:p-6">
-            <h3 className="font-semibold text-text-main">Sudo Password Required</h3>
-            <div className="flex items-start gap-3 p-3 bg-warning-bg border border-warning-border rounded-lg">
-              <span className="material-symbols-outlined text-warning text-[20px]">warning</span>
-              <p className="text-xs text-text-muted">Required to modify /etc/hosts and flush DNS cache</p>
-            </div>
-            <Input
-              type="password"
-              placeholder="Enter sudo password"
-              value={sudoPassword}
-              onChange={(e) => setSudoPassword(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !loading) handleConfirmPassword(); }}
-            />
-            {modalError && (
-              <div className="flex items-center gap-2 px-2 py-1.5 rounded text-xs bg-danger-bg text-danger">
-                <span className="material-symbols-outlined text-[14px]">error</span>
-                <span>{modalError}</span>
-              </div>
-            )}
-            <div className="flex items-center justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => { setShowPasswordModal(false); setSudoPassword(""); setModalError(null); }} disabled={loading}>
-                Cancel
-              </Button>
-              <Button variant="primary" size="sm" onClick={handleConfirmPassword} loading={loading}>
-                Confirm
-              </Button>
-            </div>
+      <Modal
+        isOpen={showPasswordModal}
+        onClose={() => { setShowPasswordModal(false); setSudoPassword(""); setModalError(null); }}
+        title="Sudo Password Required"
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => { setShowPasswordModal(false); setSudoPassword(""); setModalError(null); }} disabled={loading}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" onClick={handleConfirmPassword} loading={loading}>
+              Confirm
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex items-start gap-3 p-3 bg-warning-bg border border-warning-border rounded-lg">
+            <span aria-hidden="true" className="material-symbols-outlined text-warning text-[20px]">warning</span>
+            <p className="text-xs text-text-muted">Required to modify /etc/hosts and flush DNS cache</p>
           </div>
+          <Input
+            label="Sudo password"
+            type="password"
+            autoComplete="current-password"
+            placeholder="Enter sudo password"
+            value={sudoPassword}
+            onChange={(e) => setSudoPassword(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !loading) handleConfirmPassword(); }}
+          />
+          {modalError && (
+            <div role="alert" className="flex items-center gap-2 px-2 py-1.5 rounded text-xs bg-danger-bg text-danger">
+              <span aria-hidden="true" className="material-symbols-outlined text-[14px]">error</span>
+              <span>{modalError}</span>
+            </div>
+          )}
         </div>
-      )}
+      </Modal>
 
       {/* Model Select Modal */}
       {modalOpen && (

@@ -4,6 +4,7 @@
 
 import { getGitHubUsage } from "./usage/github.js";
 import { getGeminiUsage, getAntigravityUsage } from "./usage/google.js";
+import { getGoogleAiPlanUsage } from "./usage/google-ai-plan.js";
 import { getClaudeUsage, consumeClaudeResetGrant } from "./usage/claude.js";
 import { getCodexUsage, consumeCodexRateLimitResetCredit, getCodexRateLimitResetCredits } from "./usage/codex.js";
 
@@ -46,6 +47,7 @@ import {
 const USAGE_HANDLERS = {
   github: (c) => getGitHubUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),
   "gemini-cli": (c) => getGeminiUsage(c.accessToken, c.providerDataWithProjectId, c.proxyOptions),
+  "google-ai-plan": (c) => getGoogleAiPlanUsage(c.accessToken, c.proxyOptions),
   antigravity: (c) => getAntigravityUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),
   claude: (c) => getClaudeUsage(c.accessToken, c.proxyOptions, { force: c.force }),
   codex: (c) => getCodexUsage(c.accessToken, c.proxyOptions),
@@ -101,6 +103,10 @@ const USAGE_HANDLERS = {
   "chatgpt-web": (c) => getChatGptWebUsage(c, c.proxyOptions),
   cgw: (c) => getChatGptWebUsage(c, c.proxyOptions),
   "chatgpt-cookie": (c) => getChatGptWebUsage(c, c.proxyOptions),
+  // OpenAI publishes no quota endpoint for Sign in with ChatGPT third-party clients.
+  chatgpt: () => ({
+    message: "OpenAI exposes no quota API for Sign in with ChatGPT. Check plan usage at https://chatgpt.com/settings/usage.",
+  }),
 };
 
 // Qoder intl/CN share one usage path: PATs must be exchanged to a job token

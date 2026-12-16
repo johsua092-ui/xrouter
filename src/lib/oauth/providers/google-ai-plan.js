@@ -1,4 +1,4 @@
-import { createHash } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import { GOOGLE_AI_PLAN_CONFIG } from "../constants/oauth.js";
 import { generateCodeChallenge } from "../utils/pkce.js";
 import { generateDpopKey } from "open-sse/utils/dpop.js";
@@ -11,6 +11,38 @@ const ID_TOKEN_SKEW_S = 60;
 function nonceFromChallenge(codeChallenge) {
   return createHash("sha256").update(`nonce:${codeChallenge}`).digest("base64url");
 }
+
+// Random OIDC nonce per attempt, keyed by state so the exchange can verify it.
+const NONCE_TTL_MS = 10 * 60 * 1000;
+const MAX_PENDING_NONCES = 256;
+const pendingNonces = new Map();
+
+function rememberNonce(state, nonce) {
+  const now = Date.now();
+  for (const [key, entry] of pendingNonces) {
+    if (now - entry.createdAt > NONCE_TTL_MS) pendingNonces.delete(key);
+  }
+  if (pendingNonces.size >= MAX_PENDING_NONCES) {
+    const excess = pendingNonces.size - MAX_PENDING_NONCES + 1;
+    let removed = 0;
+    for (const key of pendingNonces.keys()) {
+      pendingNonces.delete(key);
+      if (++removed >= excess) break;
+    }
+  }
+  pendingNonces.set(state, { nonce, createdAt: now });
+}
+
+function takeNonce(state) {
+  const entry = state ? pendingNonces.get(state) : null;
+  if (entry) pendingNonces.delete(state);
+  return entry?.nonce || null;
+}
+
+// Google re-issues a refresh token (and re-grants the plan scope) only with
+// fresh consent. Ask for it after a short grant; omit it otherwise so a browser
+// that is already signed in goes straight back to the app.
+let reconsent = { required: false, email: null };
 
 function verifyIdToken(idToken, clientId, nonce) {
   let claims;
@@ -32,31 +64,48 @@ function verifyIdToken(idToken, clientId, nonce) {
 const googleAiPlan = {
   config: GOOGLE_AI_PLAN_CONFIG,
   flowType: "authorization_code_pkce",
-  buildAuthUrl: (config, redirectUri, state, codeChallenge) => {
+  buildAuthUrl: (config, redirectUri, state, codeChallenge, meta = {}) => {
+    const nonce = randomBytes(32).toString("base64url");
+    rememberNonce(state, nonce);
+    // Re-login replacing an existing grant must always come back with a fresh
+    // refresh token, so it asks consent up front instead of failing once.
+    const forceConsent = reconsent.required || meta.forceConsent === "1" || meta.forceConsent === true || meta.force_consent === "1";
     const params = new URLSearchParams({
       client_id: config.clientId,
       redirect_uri: redirectUri,
       response_type: "code",
       scope: config.scopes.join(" "),
       access_type: "offline",
-      prompt: "consent",
       code_challenge: codeChallenge,
       code_challenge_method: "S256",
       state,
-      nonce: nonceFromChallenge(codeChallenge),
+      nonce,
     });
+    if (forceConsent) {
+      params.set("prompt", "consent");
+      if (reconsent.email) params.set("login_hint", reconsent.email);
+    }
     return `${config.authorizeUrl}?${params.toString()}`;
   },
-  exchangeToken: async (config, code, redirectUri, codeVerifier) => {
+  exchangeToken: async (config, code, redirectUri, codeVerifier, state) => {
     const key = await generateDpopKey();
     const tokens = await exchangeGoogleAiPlanCode({ code, codeVerifier, redirectUri, key });
 
-    if (!tokens.refresh_token) throw new Error("Google didn't return a refresh token. Sign in again and approve access.");
     if (!tokens.id_token) throw new Error("Google didn't return the expected tokens. Sign in again.");
+    // Legacy attempts (process restarted between authorize and exchange) fall back
+    // to the challenge-derived nonce that older builds sent.
+    const nonce = takeNonce(state) || nonceFromChallenge(generateCodeChallenge(codeVerifier));
+    const identity = verifyIdToken(tokens.id_token, config.clientId, nonce);
+
+    if (!tokens.refresh_token) {
+      reconsent = { required: true, email: identity.email };
+      throw new Error("Google didn't return a refresh token. Sign in again and approve access.");
+    }
     if (!String(tokens.scope || "").split(" ").includes(GOOGLE_AI_PLAN_QUOTA_SCOPE)) {
+      reconsent = { required: true, email: identity.email };
       throw new Error("Google didn't grant access to your Google AI plan. Sign in again and approve access.");
     }
-    const identity = verifyIdToken(tokens.id_token, config.clientId, nonceFromChallenge(generateCodeChallenge(codeVerifier)));
+    reconsent = { required: false, email: null };
 
     const refreshed = await refreshGoogleAiPlanToken({
       refreshToken: tokens.refresh_token,
