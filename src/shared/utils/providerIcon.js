@@ -12,6 +12,7 @@ const ICON_ALIASES = {
   "gemini-web": "gemini",
   "kimi-web": "kimi",
   "chatgpt-web": "chatgpt-web",
+  chatgpt: "openai",
   "claude-web": "claude-web",
   "grok-web": "grok-web",
   "copilot-web": "copilot-web",

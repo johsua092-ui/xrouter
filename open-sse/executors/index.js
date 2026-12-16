@@ -27,7 +27,9 @@ const loadLazy = (file, exportName, cacheKey, args = []) => ({
       case "./minimax-code.js": return import("./minimax-code.js");
       case "./kiro.js": return import("./kiro.js");
       case "./kimchi.js": return import("./kimchi.js");
+      case "./kimi.js": return import("./kimi.js");
       case "./codex.js": return import("./codex.js");
+      case "./chatgpt.js": return import("./chatgpt.js");
       case "./cursor.js": return import("./cursor.js");
       case "./vertex.js": return import("./vertex.js");
       case "./opencode.js": return import("./opencode.js");
@@ -71,6 +73,7 @@ const freepiEntry = {
   syncCreate: () => new FreePiExecutor(),
 };
 
+const chatgptEntry = loadLazy("./chatgpt.js", "ChatGptExecutor", "chatgpt");
 const cursorEntry = loadLazy("./cursor.js", "CursorExecutor", "cursor");
 const grokCliEntry = loadLazy("./grok-cli.js", "GrokCliExecutor", "grok-cli");
 const deepseekWebEntry = loadLazy("./deepseek-web.js", "DeepSeekWebExecutor", "deepseek-web");
@@ -100,7 +103,12 @@ const executorFactories = {
   "minimax-code-global": loadLazy("./minimax-code.js", "MinimaxCodeExecutor", "minimax-code-global", ["minimax-code-global"]),
   kiro: loadLazy("./kiro.js", "KiroExecutor", "kiro"),
   kimchi: loadLazy("./kimchi.js", "KimchiExecutor", "kimchi"),
+  kimi: loadLazy("./kimi.js", "KimiExecutor", "kimi"),
   codex: loadLazy("./codex.js", "CodexExecutor", "codex"),
+  chatgpt: chatgptEntry,
+  cgt: chatgptEntry,
+  "chatgpt-plan": chatgptEntry,
+  siwc: chatgptEntry,
   cursor: cursorEntry,
   cu: cursorEntry, // Alias for cursor
   vertex: loadLazy("./vertex.js", "VertexExecutor", "vertex", ["vertex"]),

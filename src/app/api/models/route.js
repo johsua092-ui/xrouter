@@ -3,8 +3,9 @@ import { getModelAliases, setModelAlias, getCustomModels } from "@/models";
 import { getDisabledModels } from "@/lib/disabledModelsDb";
 import { getSettings } from "@/lib/localDb";
 import { AI_MODELS } from "@/shared/constants/config";
-import { getProviderAlias } from "@/shared/constants/providers";
+import { getProviderAlias, ALIAS_TO_ID } from "@/shared/constants/providers";
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
+import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { fetchSuggestedModelsServer } from "@/app/api/providers/suggested-models/filters.js";
 import { FREE_PROVIDERS as FREE_PROVIDER_REGISTRY } from "@/shared/constants/providers.js";
 
@@ -45,6 +46,7 @@ export async function GET() {
         const providerAlias = getProviderAlias(m.provider) || m.provider;
         const routedModel = `${providerAlias}/${m.model}`;
         const c = getCapabilitiesForModel(m.provider, m.model);
+        const thinkingLevels = getThinkingLevels(m.provider, m.model);
         const caps = {
           vision: c.vision,
           search: c.search,
@@ -79,6 +81,7 @@ export async function GET() {
           fullModel,
           routedModel,
           alias: modelAliases[fullModel] || m.model,
+          ...(Array.isArray(thinkingLevels) && thinkingLevels.length > 0 ? { thinking_levels: thinkingLevels } : {}),
           caps,
         };
       });
@@ -102,6 +105,7 @@ export async function GET() {
         if (seenFull.has(fullModel)) continue;
         seenFull.add(fullModel);
         const c = getCapabilitiesForModel(alias, live.id);
+        const thinkingLevels = getThinkingLevels(ALIAS_TO_ID[alias] || alias, live.id);
         const caps = {
           vision: c.vision,
           search: c.search,
@@ -132,6 +136,7 @@ export async function GET() {
           fullModel,
           routedModel: fullModel,
           alias: modelAliases[fullModel] || live.id,
+          ...(Array.isArray(thinkingLevels) && thinkingLevels.length > 0 ? { thinking_levels: thinkingLevels } : {}),
           caps,
           liveSuggested: true,
         };
@@ -147,7 +152,9 @@ export async function GET() {
     });
     for (const m of customModels) {
       const fullModel = `${m.providerAlias}/${m.id}`;
-      const c = getCapabilitiesForModel(m.providerAlias, m.id);
+      const providerId = ALIAS_TO_ID[m.providerAlias] || m.providerAlias;
+      const c = getCapabilitiesForModel(providerId, m.id);
+      const thinkingLevels = getThinkingLevels(providerId, m.id);
       const caps = {
         vision: c.vision,
         search: c.search,
@@ -179,6 +186,7 @@ export async function GET() {
         fullModel,
         routedModel: fullModel,
         alias: modelAliases[fullModel] || m.id,
+        ...(Array.isArray(thinkingLevels) && thinkingLevels.length > 0 ? { thinking_levels: thinkingLevels } : {}),
         caps,
       });
     }
