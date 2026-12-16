@@ -4,6 +4,7 @@ import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { getSessionContext, DEFAULT_PERMISSIONS } from "@/lib/auth/dashboardPermissions";
 import { creatorNameFor, DASHBOARD_CREATOR, visibleApiKeys } from "@/lib/auth/keyCreator";
 import { parseAllowedModels, matchesAllowedModels } from "@/lib/db/repos/apiKeysRepo";
+import { validateKeyNote } from "@/shared/utils/keyName.js";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ export async function POST(request) {
 
     const body = await request.json();
     let {
-      name, customKey, appendSecret, tokenLimit, resetInterval, allowedModels,
+      name, note, customKey, appendSecret, tokenLimit, resetInterval, allowedModels,
       rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt,
       permissions: requestedPermissions,
     } = body;
@@ -48,6 +49,15 @@ export async function POST(request) {
     const trimmedName = typeof name === "string" ? name.trim() : "";
     if (!trimmedName) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });
+    }
+
+    let validatedNote = null;
+    if (note !== undefined) {
+      const checkedNote = validateKeyNote(note);
+      if (!checkedNote.ok) {
+        return NextResponse.json({ error: checkedNote.error }, { status: 400 });
+      }
+      validatedNote = checkedNote.value;
     }
 
     // Enforce unique key names
@@ -97,6 +107,7 @@ export async function POST(request) {
     const machineId = await getConsistentMachineId();
     const createdBy = ctx.session?.role === "apikey" ? ctx.session.apiKey : "";
     const apiKey = await createApiKey(trimmedName, machineId, {
+      note: validatedNote,
       customKey: customKey || null,
       appendSecret: appendSecret !== undefined ? Boolean(appendSecret) : true,
       tokenLimit: tokenLimit !== undefined ? Number(tokenLimit) : 0,
@@ -114,6 +125,7 @@ export async function POST(request) {
     return NextResponse.json({
       key: apiKey.key,
       name: apiKey.name,
+      note: apiKey.note,
       id: apiKey.id,
       machineId: apiKey.machineId,
       isActive: apiKey.isActive,
