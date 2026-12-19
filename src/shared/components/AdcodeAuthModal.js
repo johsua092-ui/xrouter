@@ -2,40 +2,23 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import PropTypes from "prop-types";
-import { Modal, Button, Input } from "@/shared/components";
+import { Modal, Button } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 
-const AUTH_METHODS = [
-  {
-    id: "google",
-    badge: "G",
-    title: "Google (PKCE)",
-    subtitle: "Sign in via browser (adcode.bluethenics.com/desktop-sign-in)",
-  },
-  {
-    id: "github",
-    badge: "GH",
-    title: "GitHub (Device)",
-    subtitle: "Authorize via GitHub Device Flow (github.com/login/device)",
-  },
-];
-
 /**
- * ADCode Authentication Modal.
- * Uses the same visual layout and tokens as OAuthModal.js (Login URL box,
- * green Your Code card for GitHub Device Flow, and waiting/error steps)
- * while offering a clean method picker and auto-closing on success.
+ * ADCode Authentication Modal (GitHub Device Flow only).
+ * Auto-starts GitHub Device Flow on open, matches OAuthModal.js 1:1 visually,
+ * opens GitHub verification URL automatically, and auto-closes on success.
  */
 export default function AdcodeAuthModal({ isOpen, providerInfo, onSuccess, onClose }) {
-  const [phase, setPhase] = useState("choose"); // choose | waiting | error
-  const [method, setMethod] = useState("google"); // google | github
-  const [authUrl, setAuthUrl] = useState("");
+  const [phase, setPhase] = useState("waiting"); // waiting | error
   const [githubData, setGithubData] = useState(null); // { userCode, verificationUri, verificationUriComplete, intervalSec }
   const [sessionState, setSessionState] = useState("");
   const [error, setError] = useState(null);
   const { copied, copy } = useCopyToClipboard();
 
   const stateRef = useRef("");
+  const openedRef = useRef(false);
   const onSuccessRef = useRef(onSuccess);
   const onCloseRef = useRef(onClose);
 
@@ -54,61 +37,18 @@ export default function AdcodeAuthModal({ isOpen, providerInfo, onSuccess, onClo
     }).catch(() => {});
   }, []);
 
-  const resetToChooser = useCallback(() => {
-    cancelActiveSession(false);
-    setPhase("choose");
-    setAuthUrl("");
-    setGithubData(null);
-    setSessionState("");
-    setError(null);
-  }, [cancelActiveSession]);
-
   const handleClose = useCallback(() => {
     cancelActiveSession(false);
-    setPhase("choose");
-    setAuthUrl("");
+    setPhase("waiting");
     setGithubData(null);
     setSessionState("");
     setError(null);
     onCloseRef.current?.();
   }, [cancelActiveSession]);
 
-  const startGoogleFlow = useCallback(async () => {
-    cancelActiveSession(false);
-    setMethod("google");
-    setPhase("waiting");
-    setAuthUrl("");
-    setGithubData(null);
-    setSessionState("");
-    setError(null);
-
-    try {
-      const res = await fetch("/api/oauth/adcode", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "start" }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success || !data.state || !data.authUrl) {
-        throw new Error(data.error || "Failed to start ADCode PKCE listener");
-      }
-      stateRef.current = data.state;
-      setSessionState(data.state);
-      setAuthUrl(data.authUrl);
-      if (typeof window !== "undefined") {
-        window.open(data.authUrl, "_blank", "noopener,noreferrer");
-      }
-    } catch (err) {
-      setError(err?.message || "Failed to start Google PKCE authentication");
-      setPhase("error");
-    }
-  }, [cancelActiveSession]);
-
   const startGithubFlow = useCallback(async () => {
     cancelActiveSession(false);
-    setMethod("github");
     setPhase("waiting");
-    setAuthUrl("");
     setGithubData(null);
     setSessionState("");
     setError(null);
@@ -143,62 +83,29 @@ export default function AdcodeAuthModal({ isOpen, providerInfo, onSuccess, onClo
     }
   }, [cancelActiveSession]);
 
-  // Reset to chooser cleanly whenever the modal closes externally.
+  // Auto-start GitHub Device Flow when opened; clean up session when closed.
   useEffect(() => {
-    if (isOpen) return;
+    if (isOpen) {
+      if (!openedRef.current) {
+        openedRef.current = true;
+        startGithubFlow();
+      }
+      return;
+    }
+
+    openedRef.current = false;
     if (stateRef.current) {
       cancelActiveSession(true);
     }
-    setPhase("choose");
-    setAuthUrl("");
+    setPhase("waiting");
     setGithubData(null);
     setSessionState("");
     setError(null);
-  }, [isOpen, cancelActiveSession]);
-
-  // Poll Google PKCE listener status cleanly with AbortController & teardown.
-  useEffect(() => {
-    if (!isOpen || method !== "google" || phase !== "waiting" || !sessionState) return;
-
-    let cancelled = false;
-    const controller = new AbortController();
-
-    const poll = async () => {
-      if (cancelled) return;
-      try {
-        const res = await fetch(`/api/oauth/adcode?state=${encodeURIComponent(sessionState)}`, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        const data = await res.json().catch(() => ({}));
-        if (cancelled) return;
-
-        if (data.status === "done") {
-          stateRef.current = "";
-          onSuccessRef.current?.();
-        } else if (data.status === "error") {
-          stateRef.current = "";
-          setError(data.error || "Google PKCE authentication failed");
-          setPhase("error");
-        }
-      } catch (err) {
-        if (err?.name !== "AbortError" && !cancelled) {
-          // Transient poll error; next tick retries until server timeout.
-        }
-      }
-    };
-
-    const intervalId = setInterval(poll, 1500);
-    return () => {
-      cancelled = true;
-      clearInterval(intervalId);
-      controller.abort();
-    };
-  }, [isOpen, method, phase, sessionState]);
+  }, [isOpen, startGithubFlow, cancelActiveSession]);
 
   // Poll GitHub Device Flow honoring server interval/slow_down with clean teardown.
   useEffect(() => {
-    if (!isOpen || method !== "github" || phase !== "waiting" || !sessionState || !githubData) return;
+    if (!isOpen || phase !== "waiting" || !sessionState || !githubData) return;
 
     let cancelled = false;
     let timerId = null;
@@ -248,7 +155,7 @@ export default function AdcodeAuthModal({ isOpen, providerInfo, onSuccess, onClo
       if (timerId) clearTimeout(timerId);
       controller.abort();
     };
-  }, [isOpen, method, phase, sessionState, githubData]);
+  }, [isOpen, phase, sessionState, githubData]);
 
   // Ensure any active session is cancelled on unmount.
   useEffect(() => {
@@ -263,86 +170,8 @@ export default function AdcodeAuthModal({ isOpen, providerInfo, onSuccess, onClo
   return (
     <Modal isOpen={isOpen} title={modalTitle} onClose={handleClose} size="lg">
       <div className="flex flex-col gap-4">
-        {phase === "choose" && (
-          <>
-            <p className="text-sm text-text-muted">Choose an authentication method:</p>
-            <div className="flex flex-col gap-2">
-              {AUTH_METHODS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={opt.id === "github" ? startGithubFlow : startGoogleFlow}
-                  className="p-3 rounded-lg border border-border hover:border-primary hover:bg-primary/5 transition-all text-left flex items-start gap-3 group cursor-pointer"
-                >
-                  <span className="w-9 h-9 rounded-lg bg-sidebar border border-border flex items-center justify-center text-xs font-bold text-text-main shrink-0 group-hover:border-primary/40 group-hover:text-primary transition-colors">
-                    {opt.badge}
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-semibold text-text-main group-hover:text-primary transition-colors">
-                      {opt.title}
-                    </div>
-                    <div className="text-xs text-text-muted mt-0.5">{opt.subtitle}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-            <Button type="button" variant="ghost" fullWidth onClick={handleClose}>
-              Cancel
-            </Button>
-          </>
-        )}
-
-        {/* Google PKCE Loopback — matches OAuthModal browser layout */}
-        {phase === "waiting" && method === "google" && (
-          <>
-            <div className="flex items-center gap-2 px-3 py-2 border border-border rounded-lg bg-sidebar/50">
-              <span className="material-symbols-outlined text-base text-primary animate-spin">
-                progress_activity
-              </span>
-              <span className="text-sm">Waiting for browser authorization…</span>
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Sign-in URL</p>
-              <div className="flex gap-2">
-                <Input
-                  value={authUrl}
-                  readOnly
-                  placeholder="Starting local PKCE listener..."
-                  className="flex-1 font-mono text-xs"
-                />
-                <Button
-                  variant="secondary"
-                  icon={copied === "auth_url" ? "check" : "content_copy"}
-                  onClick={() => copy(authUrl, "auth_url")}
-                  disabled={!authUrl}
-                >
-                  Copy
-                </Button>
-                <Button
-                  variant="secondary"
-                  icon="open_in_new"
-                  onClick={() => window.open(authUrl, "_blank", "noopener,noreferrer")}
-                  disabled={!authUrl}
-                >
-                  Open
-                </Button>
-              </div>
-            </div>
-
-            <div className="flex gap-2">
-              <Button onClick={resetToChooser} variant="ghost" fullWidth>
-                Switch Method
-              </Button>
-              <Button onClick={handleClose} variant="ghost" fullWidth>
-                Cancel
-              </Button>
-            </div>
-          </>
-        )}
-
         {/* GitHub Device Code Flow — 1:1 visual parity with OAuthModal.js */}
-        {phase === "waiting" && method === "github" && (
+        {phase === "waiting" && (
           <>
             <div className="text-center py-4">
               <p className="text-sm text-text-muted mb-4">
@@ -398,15 +227,6 @@ export default function AdcodeAuthModal({ isOpen, providerInfo, onSuccess, onClo
               <span className="material-symbols-outlined animate-spin">progress_activity</span>
               Waiting for authorization...
             </div>
-
-            <div className="flex gap-2">
-              <Button onClick={resetToChooser} variant="ghost" fullWidth>
-                Switch Method
-              </Button>
-              <Button onClick={handleClose} variant="ghost" fullWidth>
-                Cancel
-              </Button>
-            </div>
           </>
         )}
 
@@ -419,15 +239,8 @@ export default function AdcodeAuthModal({ isOpen, providerInfo, onSuccess, onClo
             <h3 className="text-lg font-semibold mb-2">Connection Failed</h3>
             <p className="text-sm text-danger mb-4">{error}</p>
             <div className="flex gap-2">
-              <Button
-                onClick={method === "github" ? startGithubFlow : startGoogleFlow}
-                variant="secondary"
-                fullWidth
-              >
+              <Button onClick={startGithubFlow} variant="secondary" fullWidth>
                 Try Again
-              </Button>
-              <Button onClick={resetToChooser} variant="ghost" fullWidth>
-                Switch Method
               </Button>
               <Button onClick={handleClose} variant="ghost" fullWidth>
                 Cancel

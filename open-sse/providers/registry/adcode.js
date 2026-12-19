@@ -18,7 +18,7 @@ export default {
   authType: "oauth",
   hasOAuth: true,
   authModes: ["oauth"],
-  authHint: "Sign in with ADCode via browser PKCE loopback OAuth.",
+  authHint: "Sign in with ADCode via GitHub Device Flow OAuth.",
   features: {
     usage: true,
   },
