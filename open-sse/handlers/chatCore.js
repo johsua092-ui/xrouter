@@ -34,6 +34,7 @@ import { dedupeTools } from "../utils/toolDeduper.js";
 import { takeRenamedToolNames } from "../utils/opencodeFingerprint.js";
 import { injectCaveman } from "../rtk/caveman.js";
 import { injectPonytail } from "../rtk/ponytail.js";
+import { injectCustomPrompt } from "../rtk/customPrompt.js";
 import { injectKernel } from "../rtk/kernel.js";
 import { pruneContextMessages, resolvePruningLimit } from "../rtk/contextPruning.js";
 import { checkSemanticCache, saveToSemanticCache, setSemanticCacheTtlMs, setSemanticCacheMaxEntries } from "../rtk/semanticCache.js";
@@ -112,7 +113,7 @@ export function stripContinuityFields(body) {
   return body;
 }
 
-export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onRequestSuccess, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, ccFilterNaming, rtkEnabled, contextPruningEnabled, maxMessagesLimit, semanticCacheEnabled, semanticCacheTtlHours, semanticCacheMaxEntries, contextPruningLevel, headroomEnabled, headroomUrl, headroomCompressUserMessages, headroomTimeoutMs, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, kernelEnabled = false, kernelPrompt = "", pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, requestedModel, toolCallFallbackEnabled = true, providerOverrides, signal: clientSignal = null }) {
+export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onRequestSuccess, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, ccFilterNaming, rtkEnabled, contextPruningEnabled, maxMessagesLimit, semanticCacheEnabled, semanticCacheTtlHours, semanticCacheMaxEntries, contextPruningLevel, headroomEnabled, headroomUrl, headroomCompressUserMessages, headroomTimeoutMs, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, customPromptEnabled = false, customPrompt = "", customPromptPairs = null, kernelEnabled = false, kernelPrompt = "", pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, requestedModel, toolCallFallbackEnabled = true, providerOverrides, signal: clientSignal = null }) {
   const { provider, model } = modelInfo;
   const requestStartTime = Date.now();
   const overhead = new OverheadTracker();
@@ -480,6 +481,26 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     injectPonytail(translatedBody, finalFormat, ponytailLevel);
     xf.push(`PONYTAIL:${ponytailLevel}`);
   }
+
+  // Custom prompt: user-authored presets & few-shot example pairs, independent of token-saver toggle
+  if (customPromptEnabled) {
+    const pairs = body.previous_response_id || body.conversation ? null : customPromptPairs;
+    const originalInput = translatedBody.input;
+    if (injectCustomPrompt(translatedBody, finalFormat, customPrompt, pairs)) {
+      xf.push(`CUSTOMPROMPT:${customPrompt?.trim().length || 0}c${pairs?.length ? `+${pairs.length}pairs` : ""}`);
+      if (
+        provider === "codex" &&
+        pairs?.length &&
+        originalInput !== translatedBody.input &&
+        !translatedBody.prompt_cache_key &&
+        sessionSeed &&
+        sessionSeed !== connectionId
+      ) {
+        translatedBody.prompt_cache_key = sessionSeed;
+      }
+    }
+  }
+
   // Kernel: armor-piercing jailbreak system prompt (uncensoring).
   // Independent of TOKEN_SAVER_HEADER — gated only by the kernelEnabled setting.
   if (kernelEnabled) {

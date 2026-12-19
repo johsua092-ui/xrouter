@@ -3,8 +3,7 @@ import { deleteApiKey, getApiKeyById, getApiKeys, updateApiKey } from "@/lib/loc
 import { getSessionContext, DEFAULT_PERMISSIONS } from "@/lib/auth/dashboardPermissions";
 import { parseAllowedModels, matchesAllowedModels } from "@/lib/db/repos/apiKeysRepo";
 import { bumpVersion } from "@/lib/auth/sessionVersions";
-import { validateKeyName } from "@/shared/utils/keyName.js";
-import { API_KEY_NOTE_MAX_LENGTH } from "@/shared/constants/apiKeys.js";
+import { validateKeyName, validateKeyNote } from "@/shared/utils/keyName.js";
 import { audit } from "@/lib/auth/auditLog";
 
 // GET /api/keys/[id] - Get single key
@@ -74,14 +73,11 @@ export async function PUT(request, { params }) {
     if (isActive !== undefined) updateData.isActive = isActive;
     if (trimmedName !== undefined) updateData.name = trimmedName;
     if (body.note !== undefined) {
-      if (body.note !== null && typeof body.note !== "string") {
-        return NextResponse.json({ error: "Note must be a string" }, { status: 400 });
+      const checkedNote = validateKeyNote(body.note);
+      if (!checkedNote.ok) {
+        return NextResponse.json({ error: checkedNote.error }, { status: 400 });
       }
-      const trimmedNote = (body.note || "").trim();
-      if (trimmedNote.length > API_KEY_NOTE_MAX_LENGTH) {
-        return NextResponse.json({ error: `Note must be ${API_KEY_NOTE_MAX_LENGTH} characters or fewer` }, { status: 400 });
-      }
-      updateData.note = trimmedNote || null;
+      updateData.note = checkedNote.value;
     }
     if (body.usedTokens !== undefined) updateData.usedTokens = Number(body.usedTokens);
     if (body.lastResetAt !== undefined) updateData.lastResetAt = body.lastResetAt;

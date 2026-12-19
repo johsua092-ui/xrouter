@@ -1,4 +1,6 @@
-import { getApiKeys } from "@/lib/localDb";
+import * as localDb from "@/lib/localDb";
+import { parseAllowedModels, matchesAllowedModels } from "@/lib/db/repos/allowedModels.js";
+import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { resolveProviderId } from "@/shared/constants/providers.js";
 import { unwrapClineEnvelope } from "open-sse/shared/clineEnvelope.js";
 import { UPDATER_CONFIG } from "@/shared/constants/config";
@@ -39,11 +41,44 @@ function createSilentWavFile() {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
+async function buildModelAccessCandidates(model) {
+  const raw = typeof model === "string" ? model.trim() : "";
+  if (!raw) return [];
+  const candidates = [raw];
+  const slash = raw.indexOf("/");
+  if (slash > 0 && typeof localDb.getProviderNodes === "function") {
+    const providerId = raw.slice(0, slash);
+    const modelName = raw.slice(slash + 1);
+    try {
+      const [openaiNodes, anthropicNodes] = await Promise.all([
+        localDb.getProviderNodes({ type: "openai-compatible" }),
+        localDb.getProviderNodes({ type: "anthropic-compatible" }),
+      ]);
+      const nodes = [...(openaiNodes || []), ...(anthropicNodes || [])];
+      const match = nodes.find((n) => n?.id === providerId && n?.prefix);
+      if (match) candidates.push(`${match.prefix}/${modelName}`);
+    } catch {}
+  }
+  return candidates;
+}
+
 async function getInternalHeaders(model = "") {
   let apiKey = null;
   try {
-    const keys = await getApiKeys();
-    apiKey = keys.find((k) => k.isActive !== false)?.key || null;
+    const keys = await localDb.getApiKeys();
+    const activeKeys = (keys || []).filter((k) => k.isActive !== false && k.key);
+    const unrestricted = activeKeys.find((k) => !parseAllowedModels(k.allowedModels));
+    apiKey = (unrestricted || activeKeys[0])?.key || null;
+    if (!unrestricted && model) {
+      const candidates = await buildModelAccessCandidates(model);
+      for (const key of activeKeys) {
+        const patterns = parseAllowedModels(key.allowedModels);
+        if (patterns && candidates.some((candidate) => matchesAllowedModels(patterns, candidate))) {
+          apiKey = key.key;
+          break;
+        }
+      }
+    }
   } catch {}
 
   const headers = { "Content-Type": "application/json" };
@@ -62,7 +97,9 @@ async function getInternalHeaders(model = "") {
 }
 
 export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:${process.env.PORT || UPDATER_CONFIG.appPort}`) {
-  const headers = await getInternalHeaders(model);
+  // Chat strips the context marker before enforcing key access.
+  const accessModel = kind === "llm" ? stripModelContextMarker(model).model : model;
+  const headers = await getInternalHeaders(accessModel);
   const start = Date.now();
 
   if (kind === "embedding") {

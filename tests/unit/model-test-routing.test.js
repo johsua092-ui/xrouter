@@ -7,6 +7,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/localDb", () => ({
   getApiKeys: mocks.getApiKeys,
+  getProviderNodes: async ({ type } = {}) => type === "openai-compatible"
+    ? [{ id: "openai-compatible-chat-test", prefix: "custom" }]
+    : [],
 }));
 
 vi.mock("@/shared/utils/machineId", () => ({
@@ -190,5 +193,50 @@ describe("model test route kind routing", () => {
     expect(body.ok).toBe(false);
     expect(body.status).toBe(502);
     expect(body.error).toBe("HTTP 502: bad upstream");
+  });
+
+  it("prefers an unrestricted key over restricted active keys", async () => {
+    mocks.getApiKeys.mockResolvedValue([
+      { key: "sk-restricted", isActive: true, allowedModels: "openai/other" },
+      { key: "sk-unrestricted", isActive: true, allowedModels: "*" },
+    ]);
+    global.fetch = vi.fn().mockResolvedValue(Response.json({
+      choices: [{ message: { content: "OK" } }],
+    }));
+
+    const { POST } = await import("../../src/app/api/models/test/route.js");
+    const res = await POST(new Request("http://localhost/api/models/test", {
+      method: "POST",
+      body: JSON.stringify({ model: "openai/gpt-4o" }),
+    }));
+
+    expect((await res.json()).ok).toBe(true);
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/chat/completions"),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer sk-unrestricted" }) }),
+    );
+  });
+
+  it("selects an active key matching a compatible provider prefix or stripped context marker", async () => {
+    mocks.getApiKeys.mockResolvedValue([
+      { key: "sk-unrelated", isActive: true, allowedModels: "openai/other" },
+      { key: "sk-inactive", isActive: false, allowedModels: "custom/model" },
+      { key: "sk-compatible", isActive: true, allowedModels: "custom/model" },
+    ]);
+    global.fetch = vi.fn().mockResolvedValue(Response.json({
+      choices: [{ message: { content: "OK" } }],
+    }));
+
+    const { POST } = await import("../../src/app/api/models/test/route.js");
+    const res = await POST(new Request("http://localhost/api/models/test", {
+      method: "POST",
+      body: JSON.stringify({ model: "openai-compatible-chat-test/model[1m]" }),
+    }));
+
+    expect((await res.json()).ok).toBe(true);
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/chat/completions"),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer sk-compatible" }) }),
+    );
   });
 });

@@ -4,7 +4,8 @@ import { useState } from "react";
 import PropTypes from "prop-types";
 import { Button, ProgressCard } from "@/shared/components";
 import { getProviderCustomModelRows } from "@/shared/utils/providerCustomModels";
-function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias, onTest, testStatus, isTesting }) {
+function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias, onTest, testResult, isTesting }) {
+  const testStatus = testResult ? (testResult.ok ? "ok" : "error") : null;
   const borderColor = testStatus === "ok"
     ? "border-success-border"
     : testStatus === "error"
@@ -59,6 +60,9 @@ function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias,
             </div>
           )}
         </div>
+        {testStatus === "error" && !isTesting && testResult?.error && (
+          <p role="status" className="mt-1 break-words text-xs text-danger">{testResult.error}</p>
+        )}
       </div>
       <button
         onClick={onDeleteAlias}
@@ -89,9 +93,12 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
         body: JSON.stringify({ model: `${providerStorageAlias}/${modelId}` }),
       });
       const data = await res.json();
-      setModelTestResults((prev) => ({ ...prev, [modelId]: data.ok ? "ok" : "error" }));
+      setModelTestResults((prev) => ({
+        ...prev,
+        [modelId]: data.ok ? { ok: true } : { ok: false, error: data.error || "Model test failed" },
+      }));
     } catch {
-      setModelTestResults((prev) => ({ ...prev, [modelId]: "error" }));
+      setModelTestResults((prev) => ({ ...prev, [modelId]: { ok: false, error: "Model test failed" } }));
     } finally {
       setTestingModelId(null);
     }
@@ -241,7 +248,7 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
               onCopy={onCopy}
               onDeleteAlias={() => source === "custom" ? onDeleteCustomModel(id) : onDeleteAlias(alias)}
               onTest={connections.length > 0 ? () => handleTestModel(id) : undefined}
-              testStatus={modelTestResults[id]}
+              testResult={modelTestResults[id]}
               isTesting={testingModelId === id}
             />
           ))}

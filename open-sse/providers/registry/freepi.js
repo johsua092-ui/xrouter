@@ -12,6 +12,7 @@ export default {
     website: "https://freepi.ai",
     notice: {
       signupUrl: "https://freepi.ai",
+      apiKeyUrl: "https://freepi.ai/dashboard/api",
     },
   },
   category: "oauth",

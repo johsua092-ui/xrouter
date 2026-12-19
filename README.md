@@ -3,11 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-26-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js" /></a>
-  <a href="https://nextjs.org"><img src="https://img.shields.io/badge/Next.js-14.2-000000?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js" /></a>
-  <a href="https://sqlite.org"><img src="https://img.shields.io/badge/SQLite-WAL%20Zero--CGO-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" /></a>
-  <a href="https://github.com/johsua092-ui/xrouter"><img src="https://img.shields.io/badge/Release-v0.1.0-E56A4A?style=for-the-badge" alt="Release" /></a>
-  <a href="https://go.dev"><img src="https://img.shields.io/badge/Go%20Core-v0.0.1-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go Core" /></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js" /></a>
+  <a href="https://nextjs.org"><img src="https://img.shields.io/badge/Next.js-16.4-000000?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js" /></a>
+  <a href="https://sqlite.org"><img src="https://img.shields.io/badge/SQLite-WAL%20Schema%20v19-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" /></a>
+  <a href="https://github.com/johsua092-ui/xrouter"><img src="https://img.shields.io/badge/Release-v0.2.3-E56A4A?style=for-the-badge" alt="Release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" alt="License" /></a>
 </p>
 
@@ -15,9 +14,9 @@
 
 ## ⚡ Overview
 
-**X Router** is an ultra-lightweight, high-performance AI routing gateway running on **Node.js 26 (ESM)** with an embedded Next.js 14.2 dashboard, currently in transition toward a planned **Hybrid Go Core** architecture (see [Migration Plan](./docs/ROADMAP_GO_MIGRATION.md)).
+**X Router** is an ultra-lightweight, high-performance AI routing gateway running purely on the **Node.js (22+ / 24)** runtime with an embedded **Next.js 16.4 (React 19)** standalone dashboard.
 
-It consolidates 40+ upstream AI providers (Claude, OpenAI, Antigravity, DeepSeek, River AI, OpenCode, Kilo, Grok, Gemini, and custom nodes) behind unified OpenAI and Anthropic-compatible wire surfaces with high-efficiency Node.js concurrency, zero-CGO SQLite WAL persistence, automated dead-account pruning, and integrated Telegram Bot Remote Control.
+It consolidates 150+ upstream AI providers (Claude, OpenAI / ChatGPT Plan, Antigravity, Google AI Plan, ADCode Tagflow, DeepSeek, Kimi, MiniMax, FreePI, OpenCode, Grok, Gemini, Desearch, and custom nodes) behind unified OpenAI, Anthropic Messages, Responses, Embeddings, Audio (TTS/STT), Image, and Search surfaces with SQLite WAL persistence (Schema v19), automated dead-account pruning, public read-only key sharing, and integrated Telegram Bot Remote Control.
 
 ---
 
@@ -74,8 +73,8 @@ Unlike traditional generic reverse proxies (such as One-API, New-API, or raw Lit
 | **Token Economy & Prompt Caching** | ⚠️ Destroys cache via naive round-robin | ✅ **Cache-Aware Smart Affinity** (up to 90% cost cut) + **RAM Exact Prompt Cache** (~10ms at 0 token) |
 | **Multi-Cookie Provider Support** | ❌ Complex single-line manual concatenation | ✅ **Structured 2-Column Inputs** with real-time smart auto-split (Gemini `1PSID/1PSIDTS`, Grok `sso/sso-rw`) |
 | **Dead Account / Key Handling** | ⚠️ Blacklists keys with manual reset required | ✅ **Zero-Maintenance Auto-Prune** (Instantly evicts expired/401/403/banned keys with zero cluster downtime) |
-| **Provider Modularity** | ⚠️ Generic OpenAI endpoints only | ✅ **40+ Native Adapters** including OpenCode Free, Antigravity v2, Nous, Minimax Code, Kiro, & Claude Responses |
-| **CLI & Desktop Integration** | ❌ Web-only / Server Docker only | ✅ **Native Go Core & System Service** with built-in MITM proxy & Terminal UI |
+| **Provider Modularity** | ⚠️ Generic OpenAI endpoints only | ✅ **150+ Native Adapters** including ChatGPT Plan, Google AI Plan, OpenCode Free/Go/Zen, Antigravity, Kimi, MiniMax, FreePI, Cursor, & Desearch |
+| **CLI, Media & Monitoring** | ❌ Generic proxy only | ✅ **Pure Node.js Custom Server** with built-in MITM proxy, CLI tool configs, TTS/STT/Image/Search endpoints, & public `/share/[token]` monitors |
 
 ---
 
@@ -101,13 +100,13 @@ Say goodbye to messy manual cookie formatting:
 - **Smart Auto-Split Parser**: Simply paste the raw browser cookie header into the first box, and X Router automatically splits, extracts, and populates both fields correctly in real-time.
 - **Proxy-Aware Credential Validation**: Validates session cookies through your configured residential proxy pools to bypass cloud hosting IP blocks.
 
-### 4. 🔌 Dual Wire Surfaces & Native Translators
-- **OpenAI Compatible**: `https://<your-domain>/v1` (`/v1/chat/completions`, `/v1/models`, `/v1/embeddings`).
-- **Anthropic Claude Compatible**: Native `/v1/messages` format translation with full support for Claude thinking blocks and tool calling.
-- **Codex Responses Wire**: Seamless translation between Chat Completions and Responses API.
+### 4. 🔌 Multi-Wire Surfaces, Media & Search
+- **OpenAI & Responses Compatible**: `/v1/chat/completions`, `/v1/responses`, `/v1/models`, and `/v1/embeddings`.
+- **Anthropic Claude Compatible**: Native `/v1/messages` format translation with full support for Claude thinking blocks, signature persistence, and tool calling.
+- **Media & Search Endpoints**: Integrated Text-to-Speech, Speech-to-Text, Image Generation, and Web Search routing across supported adapters.
 
-### 5. 🗑️ Auto-Prune Dead Keys & Connection Health
-Zero-maintenance cluster reliability. When a provider connection encounters a permanent error (`401 Invalid Key`, `403 Banned`, `402 Quota Exhausted`, or `"insufficient_quota"`), X Router immediately purges the dead connection from the active pool to preserve cluster health.
+### 5. 🗑️ Auto-Prune Dead Keys, Quota Recovery & Public Share Links
+Zero-maintenance cluster reliability. When a provider connection encounters a permanent error (`401 Invalid Key`, `403 Banned`, `402 Quota Exhausted`, or `"insufficient_quota"`), X Router immediately purges or marks the connection and supports background quota recovery probes. Client API keys also support optional metadata `note` fields, bidirectional `9router` DB export/import compatibility, and public read-only `/share/[token]` status links.
 
 ### 6. 📊 Real-Time Visual Quota Progress Bars
 Every client API key features a live animated quota progress bar in the dashboard. Displays token consumption with dynamic state colors:
@@ -149,11 +148,12 @@ cd xrouter
 # Copy environment template (optional, customize your port & secrets)
 cp .env.example .env
 
-# Install dependencies & build
+# Install dependencies & build (Next.js Turbopack + standalone assets)
 npm install
-npm run build
+npx next build
+node scripts/copy-standalone-assets.mjs
 
-# Start server
+# Start server (Node.js custom server with GC tuning)
 npm start
 ```
 
@@ -247,15 +247,14 @@ curl -N https://your-domain.com/v1/chat/completions \
 
 ---
 
-## 🛠️ Tech Stack & Future Roadmap
+## 🛠️ Tech Stack & Runtime Architecture
 
-- **Current Runtime**: Node.js 26 (ESM) + Next.js 14.2 (App Router + Standalone)
-- **Database**: SQLite WAL via `node:sqlite` / `better-sqlite3` (Schema v14)
-- **Planned Architecture**: Single-repo Hybrid Golang Core with embedded Next.js static dashboard ([Read the Migration Plan](./docs/ROADMAP_GO_MIGRATION.md)).
-- **Low-Spec Optimization (1GB RAM / 1 Core / 1GB Disk)**:
-  - **Go Core (`Dockerfile.go`)**: Ultra-lightweight container with pure Zero-CGO, runtime memory footprint ~15-30 MB, image size ~25 MB, ideal for minimal cloud tiers (e.g. Koyeb 512MB RAM, 1GB VPS).
-  - **Node Gateway**: Configured with `--expose-gc --max-old-space-size=512` and automatic heap reclamation to prevent OOM on budget VPS nodes.
-- **Styling**: Tailwind CSS + Material Symbols + Semantic Color Tokens
+- **Current Runtime**: Node.js (22+ / 24) + Next.js 16.4 (React 19, App Router + Standalone, Turbopack build)
+- **Database**: SQLite WAL via `better-sqlite3` / `sql.js` (Schema v19)
+- **Low-Spec Optimization**:
+  - **Node Gateway (`custom-server.js`)**: Runs with `--expose-gc --max-old-space-size=512` (or `352` in [Dockerfile](./Dockerfile)) and proactive heap reclamation to prevent OOM on low-RAM VPS nodes and containers.
+  - **Transport & Proxy Layer**: `undici` and `wreq-js` TLS/HTTP2 tunneling with proxy pool health ranking.
+- **Styling**: Tailwind CSS v4 + Material Symbols + Semantic Color Tokens
 - **State Management**: Zustand stores (Session, Tasks, Notifications)
 
 ---
@@ -272,5 +271,5 @@ Deep gratitude and respect to the builders and minds behind the foundations of X
 
 ## 📄 License
 
-MIT © [X Router Contributors](https://github.com/johsua092-ui/x-router).
+MIT © [X Router Contributors](https://github.com/johsua092-ui/xrouter).
 Built with craft and conviction.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
 import { Modal, Button } from "@/shared/components";
 import { translate } from "@/i18n/runtime";
@@ -342,51 +343,54 @@ export default function XiaomiMimoAuthModal({ isOpen, onSuccess, onClose }) {
           </div>
         )}
 
-        {/* Cluster selection sub-modal */}
-        {showClusterModal && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/70 animate-in fade-in duration-150">
-            <div className="relative w-full max-w-sm bg-surface border border-border-subtle rounded-xl shadow-[var(--shadow-elev)] p-5 flex flex-col gap-3.5 animate-in zoom-in-95 duration-150">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-primary text-lg">public</span>
-                  <h3 className="text-sm font-semibold">Select account cluster</h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowClusterModal(false)}
-                  className="text-text-muted hover:text-text-main p-1 rounded-md transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-lg">close</span>
-                </button>
-              </div>
-
-              <p className="text-xs text-text-muted">Choose the region cluster of your Xiaomi account:</p>
-
-              <div className="flex flex-col gap-2">
-                {CLUSTERS.map((c) => (
+        {/* Cluster selection sub-modal — portalled out of outer Modal transform/overflow */}
+        {showClusterModal &&
+          typeof document !== "undefined" &&
+          createPortal(
+            <div className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto overscroll-contain p-4 bg-black/70 animate-in fade-in duration-150">
+              <div className="relative w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto my-auto bg-surface border border-border-subtle rounded-xl shadow-[var(--shadow-elev)] p-5 flex flex-col gap-3.5 animate-in zoom-in-95 duration-150">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-primary text-lg">public</span>
+                    <h3 className="text-sm font-semibold">Select account cluster</h3>
+                  </div>
                   <button
-                    key={c.id}
                     type="button"
-                    onClick={() => startSessionLogin(c.id)}
-                    className="p-3 rounded-lg border border-border hover:border-primary hover:bg-primary/5 transition-all text-left flex items-start gap-3 group cursor-pointer"
+                    onClick={() => setShowClusterModal(false)}
+                    className="text-text-muted hover:text-text-main p-1 rounded-md transition-colors cursor-pointer"
                   >
-                    <span className="text-2xl mt-0.5">{c.flag}</span>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold group-hover:text-primary transition-colors">
-                        {c.name}
-                      </div>
-                      <div className="text-xs text-text-muted mt-0.5">{c.host}</div>
-                    </div>
+                    <span className="material-symbols-outlined text-lg">close</span>
                   </button>
-                ))}
-              </div>
+                </div>
 
-              <Button onClick={() => setShowClusterModal(false)} variant="ghost" size="sm" fullWidth>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )}
+                <p className="text-xs text-text-muted">Choose the region cluster of your Xiaomi account:</p>
+
+                <div className="flex flex-col gap-2">
+                  {CLUSTERS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => startSessionLogin(c.id)}
+                      className="p-3 rounded-lg border border-border hover:border-primary hover:bg-primary/5 transition-all text-left flex items-start gap-3 group cursor-pointer"
+                    >
+                      <span className="text-2xl mt-0.5">{c.flag}</span>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-semibold group-hover:text-primary transition-colors">
+                          {c.name}
+                        </div>
+                        <div className="text-xs text-text-muted mt-0.5">{c.host}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                <Button onClick={() => setShowClusterModal(false)} variant="ghost" size="sm" fullWidth>
+                  Cancel
+                </Button>
+              </div>
+            </div>,
+            document.body,
+          )}
       </div>
     </Modal>
   );

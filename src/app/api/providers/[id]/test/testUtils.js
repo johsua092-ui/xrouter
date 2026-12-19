@@ -15,7 +15,11 @@ import {
   isNousApiKeyAccepted,
 } from "open-sse/services/nous.js";
 import { refreshNousToken } from "open-sse/services/tokenRefresh.js";
-import { acquireFreePiQueueLock } from "open-sse/executors/freepi.js";
+import {
+  acquireFreePiQueueLock,
+  isFreePiApiKeyConnection,
+  probeFreePiInferenceApiKey,
+} from "open-sse/executors/freepi.js";
 import { CODEX_CLI_VERSION } from "open-sse/config/appConstants.js";
 import { buildKiroIdentityHeaders } from "open-sse/shared/kiroIdentity.js";
 import {
@@ -41,6 +45,14 @@ import { buildClineHeaders } from "@/shared/utils/clineAuth";
  * healthy account as dead. The only honest signal is one token of real output.
  */
 async function probeFreePi(connection, effectiveProxy = null) {
+  if (isFreePiApiKeyConnection(connection)) {
+    const probe = await probeFreePiInferenceApiKey(connection?.apiKey, {
+      fetchFn: (url, init) => fetchWithConnectionProxy(url, init, effectiveProxy),
+      signal: AbortSignal.timeout(10000),
+    });
+    return { valid: probe.valid, error: probe.error, refreshed: false };
+  }
+
   const token = connection?.accessToken || connection?.apiKey;
   if (!token) return { valid: false, error: "Missing FreePI token", refreshed: false };
   let releaseLock = () => Promise.resolve();
@@ -100,10 +112,16 @@ const OAUTH_TEST_CONFIG = {
   adcode: {
     checkExpiry: false,
     refreshable: false,
-    customTest: async (connection) => {
-      const token = connection.apiKey || connection.accessToken || connection.token;
-      if (!token) return { valid: false, error: "No token or credentials found" };
-      return { valid: true };
+    customTest: async (connection, effectiveProxy) => {
+      const { getAdcodeUsage } = await import("open-sse/services/usage/adcode.js");
+      const usage = await getAdcodeUsage(connection, effectiveProxy);
+      if (usage?.message && (!usage.quotas || Object.keys(usage.quotas).length === 0)) {
+        return { valid: false, error: usage.message };
+      }
+      if (usage?.message) {
+        return { valid: false, error: usage.message };
+      }
+      return { valid: true, message: usage?.plan || "ADCode connection verified" };
     },
   },
   claude: { checkExpiry: true, refreshable: true },

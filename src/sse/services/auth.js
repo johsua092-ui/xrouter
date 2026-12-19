@@ -6,6 +6,7 @@ import { getAzureDeploymentPool } from "open-sse/providers/azureDeployment.js";
 import { resolveProviderId, FREE_PROVIDERS, FREE_TIER_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers.js";
 import { getAntigravityQuotaCache, getAntigravityModelQuota } from "./antigravityQuota.js";
 import { resolveAgyTransport } from "open-sse/executors/agyCliExecutor.js";
+import { isFreePiApiKeyConnection, isFreePiApiKeySupportedModel } from "open-sse/executors/freepi.js";
 import { getAffinityConnectionId, setAffinityConnection, touchAffinity, clearAffinity, hydrateAffinity } from "./conversationAffinity.js";
 import { tripCircuitBreaker, isCircuitBreakerOpen, recordCircuitSuccess } from "./circuitBreaker.js";
 import { cooldownRegistry } from "./cooldownRegistry.js";
@@ -281,6 +282,9 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
       }
       const enabled = c.providerSpecificData?.enabledModels;
       if (providerId === "codex" && Array.isArray(enabled) && enabled.length && requestedModel && !enabled.includes(requestedModel)) return false;
+      if (resolveProviderId(providerId) === "freepi" && model && isFreePiApiKeyConnection(c) && !isFreePiApiKeySupportedModel(model)) {
+        return false;
+      }
       // Antigravity: skip if live quota exhausted for this model
       if (isAntigravity && model && antigravityQuotaCache) {
         const cachedQuotas = antigravityQuotaCache.get(c.id);
@@ -353,7 +357,7 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
         const affinityConn = availableConnections.find((c) => c.id === affinityId);
         if (affinityConn) {
           let useAffinity = true;
-          if (resolveProviderId(providerId) === "freepi") {
+          if (resolveProviderId(providerId) === "freepi" && affinityConn.authType !== "apikey") {
             const isMultiTurn = Array.isArray(body?.messages) && body.messages.some((m) => m?.role === "assistant");
             const hasExplicitSession = Boolean(body?.session_id || body?.conversation_id);
             const mustStaySticky = isMultiTurn || hasExplicitSession;
@@ -378,7 +382,7 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
             // The affinity path bypasses the round-robin branch, so its sticky counter is
             // not read from here; lastUsedAt is what keeps recency ordering sane.
             touchConnection(connection);
-            if (resolveProviderId(providerId) === "freepi") {
+            if (resolveProviderId(providerId) === "freepi" && connection.authType !== "apikey") {
               try {
                 const { reserveFreePiSlot } = await import("open-sse/executors/freepi.js");
                 reserveFreePiSlot(connection.accessToken || connection.apiKey || "");
@@ -393,7 +397,7 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
 
     if (!connection && callerKey && isContinuation && resolveProviderId(providerId) === "freepi") {
       const prevId = servedForThread(callerKey, body);
-      const prev = prevId ? availableConnections.find((c) => c.id === prevId) : null;
+      const prev = prevId ? availableConnections.find((c) => c.id === prevId && c.authType !== "apikey") : null;
       if (prev) {
         connection = prev;
         log.info("AUTH", `${provider} | continuation with no pin → keeping ${connection.id?.slice(0, 8)} (history rewritten?)`);
@@ -411,9 +415,12 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
       }
     }
 
+    const hasFreePiCliConnections =
+      resolveProviderId(providerId) === "freepi" && availableConnections.some((c) => c.authType !== "apikey");
+
     if (connection) {
       // skip strategy
-    } else if (resolveProviderId(providerId) === "freepi" && (strategy === "least-loaded" || strategy === "round-robin" || availableConnections.length > 1)) {
+    } else if (hasFreePiCliConnections && (strategy === "least-loaded" || strategy === "round-robin" || availableConnections.length > 1)) {
       // A stored round-robin setting is never honoured for FreePI: the upstream pins a
       // conversation to the account that started it, so rotating accounts makes the next
       // turn fail with "belongs to another free-pi account" (403). Say so once per process
@@ -430,7 +437,9 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
       let best = null;
       let bestLoad = Infinity;
       for (const candidate of availableConnections) {
-        const pressure = getFreePiQueuePressure(candidate.accessToken || candidate.apiKey || "");
+        const pressure = candidate.authType === "apikey"
+          ? { total: 0 }
+          : getFreePiQueuePressure(candidate.accessToken || candidate.apiKey || "");
         if (pressure.total < bestLoad) {
           best = candidate;
           bestLoad = pressure.total;
@@ -439,7 +448,9 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
       connection = best || availableConnections[0];
       // Claim it immediately: two requests selecting in the same tick would
       // otherwise both see "idle" and pile onto one account.
-      reserveFreePiSlot(connection.accessToken || connection.apiKey || "");
+      if (connection.authType !== "apikey") {
+        reserveFreePiSlot(connection.accessToken || connection.apiKey || "");
+      }
       if (bestLoad > 0) {
         log.info("AUTH", `${provider} | all accounts busy (shortest queue ${bestLoad}) → least-loaded ${connection.id?.slice(0, 8)}`);
       }
@@ -518,7 +529,7 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
       }
     }
 
-    if (connection && callerKey && resolveProviderId(providerId) === "freepi") {
+    if (connection && callerKey && resolveProviderId(providerId) === "freepi" && !isFreePiApiKeyConnection(connection)) {
       rememberServed(callerKey, connection.id, body);
     }
 

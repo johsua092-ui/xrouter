@@ -36,6 +36,87 @@ import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { isValidModel } from "open-sse/config/providerModels.js";
 import { resolveTokenmaxxingOrder } from "../services/tokenmaxxing.js";
+import { detectClientTool } from "open-sse/utils/clientDetector.js";
+import {
+  CLAUDE_COMPACT_HEADER,
+  CLAUDE_COMPACT_LEGACY_HEADER,
+  CLAUDE_COMPACT_TRIGGERS,
+  isValidClaudeCompactModel,
+} from "@/shared/constants/cliTools.js";
+
+export function resolveRoutableModel(rawModel) {
+  const { model: stripped, contextMarker } = stripModelContextMarker(rawModel);
+  if (contextMarker) {
+    const parsed = parseModel(rawModel);
+    if (Boolean(parsed.provider) && isValidModel(parsed.providerAlias, parsed.model)) {
+      return { model: rawModel.trim(), contextMarker, markerRoutable: true };
+    }
+  }
+  return { model: stripped, contextMarker: contextMarker || null, markerRoutable: false };
+}
+
+function getClaudeCompactModel(clientRawRequest, body) {
+  const headers = clientRawRequest?.headers;
+  const endpoint = clientRawRequest?.endpoint;
+  const model = headers?.[CLAUDE_COMPACT_HEADER] ?? headers?.[CLAUDE_COMPACT_LEGACY_HEADER];
+  if (!model || !isValidClaudeCompactModel(model)) return null;
+  if (!/^\/(?:api\/)?v1\/(?:v1\/)?messages\/?$/.test(endpoint || "")) return null;
+  if (detectClientTool(headers, body) !== "claude") return null;
+  if (!CLAUDE_COMPACT_TRIGGERS.includes(headers["x-claude-code-compaction"])) return null;
+  const requestClass = headers["x-claude-code-request-class"];
+  if (requestClass && requestClass !== "compaction") return null;
+  return model.trim();
+}
+
+function mapApiKeyValidationError(valid, targetModel, clientIp, apiKey, settings) {
+  if (valid === "KEY_DISABLED") {
+    log.warn("AUTH", "API key is disabled");
+    return errorResponse(HTTP_STATUS.FORBIDDEN, "API key is disabled");
+  }
+  if (valid === "QUOTA_EXCEEDED") {
+    log.warn("AUTH", "API key quota exceeded");
+    return errorResponse(HTTP_STATUS.TOO_MANY_REQUESTS, "API key token limit exceeded");
+  }
+  if (valid === "RPM_EXCEEDED") {
+    log.warn("AUTH", "API key RPM limit exceeded");
+    return errorResponse(HTTP_STATUS.TOO_MANY_REQUESTS, "API key rate limit exceeded (RPM limit reached)");
+  }
+  if (valid === "TPM_EXCEEDED") {
+    log.warn("AUTH", "API key TPM limit exceeded");
+    return errorResponse(HTTP_STATUS.TOO_MANY_REQUESTS, "API key rate limit exceeded (TPM limit reached)");
+  }
+  if (valid === "IP_NOT_ALLOWED") {
+    log.warn("AUTH", `IP "${clientIp}" not in whitelist for this API key`);
+    return errorResponse(HTTP_STATUS.FORBIDDEN, `Client IP (${clientIp}) is not authorized to use this API key`);
+  }
+  if (valid === "MODEL_NOT_ALLOWED") {
+    log.warn("AUTH", `Model "${targetModel}" not allowed for this API key`);
+    return errorResponse(HTTP_STATUS.FORBIDDEN, `Model "${targetModel}" is not allowed for this API key`);
+  }
+  if (valid === "IP_BANNED") {
+    log.warn("AUTH", `Banned client IP ${clientIp} refused`);
+    return errorResponse(HTTP_STATUS.FORBIDDEN, "This client IP is banned");
+  }
+  if (valid === "MODEL_DENIED") {
+    log.warn("AUTH", `Model "${targetModel}" is denied for this API key`);
+    return errorResponse(HTTP_STATUS.FORBIDDEN, `Model "${targetModel}" is denied for this API key`);
+  }
+  if (valid === "PROVIDER_NOT_ALLOWED") {
+    log.warn("AUTH", `Provider behind "${targetModel}" is not allowed for this API key`);
+    return errorResponse(HTTP_STATUS.FORBIDDEN, `Provider behind "${targetModel}" is not allowed for this API key`);
+  }
+  if (valid === "KEY_EXPIRED") {
+    log.warn("AUTH", "API key expired");
+    return errorResponse(HTTP_STATUS.FORBIDDEN, "API key has expired");
+  }
+  if (!valid && settings.requireApiKey) {
+    if (shouldLogAuthFailure("chat", clientIp, apiKey.slice(0, 8))) {
+      log.warn("AUTH", "Invalid API key (requireApiKey=true)");
+    }
+    return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Invalid API key");
+  }
+  return null;
+}
 
 
 /**
@@ -70,15 +151,22 @@ export async function handleChat(request, clientRawRequest = null, options = {})
   // routing key rather than a client annotation. Stripping it routed the
   // request to the base model, so an extended-context request silently ran on
   // the base window. Only keep the marker when the registry resolves it.
-  const { model: modelStripped, contextMarker } = stripModelContextMarker(body.model);
-  const markerRoutable = contextMarker
-    ? (() => {
-        const parsed = parseModel(body.model);
-        return Boolean(parsed.provider) && isValidModel(parsed.providerAlias, parsed.model);
-      })()
-    : false;
-  const modelStr = markerRoutable ? body.model.trim() : modelStripped;
-  if (contextMarker && !markerRoutable) body.model = modelStripped;
+  const initialResolution = resolveRoutableModel(body.model);
+  const originalModel = initialResolution.model;
+  if (originalModel && body.model !== originalModel) body.model = originalModel;
+
+  const compactModel = getClaudeCompactModel(clientRawRequest, body);
+  // Strip private per-client compact headers so they never reach upstream logs or payloads.
+  if (
+    clientRawRequest?.headers &&
+    (clientRawRequest.headers[CLAUDE_COMPACT_HEADER] !== undefined ||
+      clientRawRequest.headers[CLAUDE_COMPACT_LEGACY_HEADER] !== undefined)
+  ) {
+    const headers = { ...clientRawRequest.headers };
+    delete headers[CLAUDE_COMPACT_HEADER];
+    delete headers[CLAUDE_COMPACT_LEGACY_HEADER];
+    clientRawRequest = { ...clientRawRequest, headers };
+  }
 
 
   // Request summary is emitted as the unified "▶" line in chatCore (has fmt/thinking/account)
@@ -93,14 +181,12 @@ export async function handleChat(request, clientRawRequest = null, options = {})
     log.debug("AUTH", "No API key provided (local mode)");
   }
 
- if (typeof modelStr !== "string" || !modelStr.trim()) {
+  if (typeof originalModel !== "string" || !originalModel.trim()) {
     log.warn("CHAT", "Missing model");
     return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
   }
 
-  // Enforce API key if provided or if required by settings. The dashboard chat
-  // console is signed in with a session and never holds a key: treating it as a
-  // remote client would force the administrator to mint one just to try a model.
+  // Enforce API key for both originalModel and compactModel before bypass/cache/combo/account lookup.
   const settings = await getSettings();
   if (settings.requireApiKey && !apiKey && !options.dashboardSession) {
     if (shouldLogAuthFailure("chat", getClientIp(request), null)) {
@@ -111,53 +197,22 @@ export async function handleChat(request, clientRawRequest = null, options = {})
 
   if (apiKey) {
     const clientIp = getClientIp(request);
-    const valid = await isValidApiKey(apiKey, modelStr, clientIp);
-    if (valid === "KEY_DISABLED") {
-      log.warn("AUTH", "API key is disabled");
-      return errorResponse(HTTP_STATUS.FORBIDDEN, "API key is disabled");
+    const valid = await isValidApiKey(apiKey, originalModel, clientIp);
+    const denied = mapApiKeyValidationError(valid, originalModel, clientIp, apiKey, settings);
+    if (denied) return denied;
+  }
+
+  const compactResolution = compactModel ? resolveRoutableModel(compactModel) : null;
+  const activeResolution = compactResolution || initialResolution;
+  const modelStr = activeResolution.model;
+  if (modelStr !== originalModel) {
+    if (apiKey) {
+      const clientIp = getClientIp(request);
+      const compactValid = await isValidApiKey(apiKey, modelStr, clientIp);
+      const compactDenied = mapApiKeyValidationError(compactValid, modelStr, clientIp, apiKey, settings);
+      if (compactDenied) return compactDenied;
     }
-    if (valid === "QUOTA_EXCEEDED") {
-      log.warn("AUTH", "API key quota exceeded");
-      return errorResponse(HTTP_STATUS.TOO_MANY_REQUESTS, "API key token limit exceeded");
-    }
-    if (valid === "RPM_EXCEEDED") {
-      log.warn("AUTH", "API key RPM limit exceeded");
-      return errorResponse(HTTP_STATUS.TOO_MANY_REQUESTS, "API key rate limit exceeded (RPM limit reached)");
-    }
-    if (valid === "TPM_EXCEEDED") {
-      log.warn("AUTH", "API key TPM limit exceeded");
-      return errorResponse(HTTP_STATUS.TOO_MANY_REQUESTS, "API key rate limit exceeded (TPM limit reached)");
-    }
-    if (valid === "IP_NOT_ALLOWED") {
-      log.warn("AUTH", `IP "${clientIp}" not in whitelist for this API key`);
-      return errorResponse(HTTP_STATUS.FORBIDDEN, `Client IP (${clientIp}) is not authorized to use this API key`);
-    }
-    if (valid === "MODEL_NOT_ALLOWED") {
-      log.warn("AUTH", `Model "${modelStr}" not allowed for this API key`);
-      return errorResponse(HTTP_STATUS.FORBIDDEN, `Model "${modelStr}" is not allowed for this API key`);
-    }
-    if (valid === "IP_BANNED") {
-      log.warn("AUTH", `Banned client IP ${clientIp} refused`);
-      return errorResponse(HTTP_STATUS.FORBIDDEN, "This client IP is banned");
-    }
-    if (valid === "MODEL_DENIED") {
-      log.warn("AUTH", `Model "${modelStr}" is denied for this API key`);
-      return errorResponse(HTTP_STATUS.FORBIDDEN, `Model "${modelStr}" is denied for this API key`);
-    }
-    if (valid === "PROVIDER_NOT_ALLOWED") {
-      log.warn("AUTH", `Provider behind "${modelStr}" is not allowed for this API key`);
-      return errorResponse(HTTP_STATUS.FORBIDDEN, `Provider behind "${modelStr}" is not allowed for this API key`);
-    }
- if (valid === "KEY_EXPIRED") {
- log.warn("AUTH", "API key expired");
- return errorResponse(HTTP_STATUS.FORBIDDEN, "API key has expired");
- }
-    if (!valid && settings.requireApiKey) {
-      if (shouldLogAuthFailure("chat", clientIp, apiKey.slice(0, 8))) {
-        log.warn("AUTH", "Invalid API key (requireApiKey=true)");
-      }
-      return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Invalid API key");
-    }
+    body.model = modelStr;
   }
 
   // Early Semantic Cache check at top of handleChat before combo/capacity/account overhead
@@ -314,8 +369,8 @@ export async function handleChat(request, clientRawRequest = null, options = {})
 
   // `modelStr` still carries the marker when it was routable as a variant, so
   // only rebuild the requested id from the stripped form in the other case.
-  const requestedModel = contextMarker && !markerRoutable
-    ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]`
+  const requestedModel = activeResolution.contextMarker && !activeResolution.markerRoutable
+    ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${activeResolution.contextMarker}]`
     : null;
   return handleSingleModelChat(body, modelStr, clientRawRequest, request, apiKey, requestedModel);
 }
@@ -553,6 +608,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
 
     // Use shared chatCore
     const chatSettings = await getSettings();
+    const { active: activePromptName, presets: promptPresets } = chatSettings.customPromptConfig || {};
+    const activePromptPreset = chatSettings.customPromptEnabled && Array.isArray(promptPresets)
+      ? promptPresets.find((p) => p?.name === activePromptName)
+      : null;
     const providerThinking = (chatSettings.providerThinking || {})[provider] || null;
     // Resolve active JB rule from Model Bypass (if any rule exists, it activates JB kernel)
     let activeKernelEnabled = false;
@@ -603,6 +662,9 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       kernelPrompt: activeKernelPrompt,
       ponytailEnabled: !!chatSettings.ponytailEnabled,
       ponytailLevel: chatSettings.ponytailLevel || "full",
+      customPromptEnabled: !!chatSettings.customPromptEnabled,
+      customPrompt: activePromptPreset?.system ?? chatSettings.customPrompt ?? "",
+      customPromptPairs: activePromptPreset?.pairs || null,
       pxpipeEnabled: !!chatSettings.pxpipeEnabled,
       pxpipeMinChars: chatSettings.pxpipeMinChars,
       pxpipeTimeoutMs: chatSettings.pxpipeTimeoutMs,
@@ -680,7 +742,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       // normally breaks the next turn. The exception is the pin mismatch itself: the
       // upstream said this account does not own the conversation, which means the
       // current account is the wrong one and moving on is the only way to heal it.
-      const isFreepi = provider === "freepi" || provider === "fp";
+      const isFreepi = (provider === "freepi" || provider === "fp") && credentials?.authType !== "apikey";
       const pinMismatch = isFreepi && typeof result.error === "string"
         && result.error.includes("belongs to another free-pi account");
       if (pinMismatch) {

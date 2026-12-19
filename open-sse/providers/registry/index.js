@@ -151,6 +151,7 @@ import p161 from "./kilo-free.js";
 import p162 from "./desearch.js";
 import p163 from "./google-ai-plan.js";
 import p164 from "./chatgpt.js";
+import p165 from "./adcode.js";
 
 export default [
   p0,
@@ -306,4 +307,5 @@ export default [
   p162,
   p163,
   p164,
+  p165,
 ];

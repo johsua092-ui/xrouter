@@ -278,6 +278,13 @@ export const PROVIDER_CAPABILITIES = {
   "github": {
     "claude-haiku-5.5": { vision: true, pdf: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive", contextWindow: 1000000, maxOutput: 128000 },
   },
+  "adcode": {
+    "tagflow-code-flash-1": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 50000 },
+    "tagflow-code-27b": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 50000 },
+    "gpt-6-luna": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1050000, maxOutput: 50000 },
+    "xpl-deepseek-v4.1-flash": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 50000 },
+    "xpl-deepseek-v4.1-flash-1017": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 50000 },
+  },
   "codex": {
     "gpt-6.1-sol":               { vision: true, reasoning: true, search: true, thinkingFormat: "openai", contextWindow: 272000, maxOutput: 128000 },
     "gpt-6.1-terra":             { vision: true, reasoning: true, search: true, thinkingFormat: "openai", contextWindow: 500000, maxOutput: 128000 },

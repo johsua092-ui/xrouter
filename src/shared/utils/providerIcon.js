@@ -38,6 +38,8 @@ const ICON_ALIASES = {
   gptme: "openai",
   gm: "openai",
   "gpt-me": "openai",
+  adcode: "adcode.svg",
+  adc: "adcode.svg",
 };
 
 const TYPE_PREFIX_ALIASES = {
