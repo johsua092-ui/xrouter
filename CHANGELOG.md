@@ -1,5 +1,9 @@
 # v0.2.3 (2026-12-23)
 
+### Improvement — Ollama `think` & `options` Passthrough
+
+- **Ollama native `think` & `options` passthrough** (`open-sse/translator/request/openai-to-ollama.js`) — forwarded `body.think` and merged native `body.options` fields (such as `num_ctx`, `keep_alive`, and `mirostat`) in `openaiToOllamaRequest()`.
+
 ### Improvement — ADCode 3.1.0 Recipe & Gateway Header Alignment
 
 - **ADCode 3.1.0 recipe & header synchronization** (`open-sse/recipe/adcodeRecipe.js`, `open-sse/executors/adcode.js`, `open-sse/services/usage/adcode.js`, `src/lib/oauth/services/adcode.js`, `tests/unit/adcode-native.test.js`) — updated the encrypted ADCode recipe metadata (`ua: "ADCode/3.1.0"`, `x-adcode-ai-source: "agent"`, `x-adcode-paid-credits: "0"`, `x-adcode-ai-persona: "coding-assistant"`, `x-adcode-platform: "win32"`), aligned `buildAdcodeGatewayHeaders()` to read recipe headers and `ADCODE_USER_AGENT`, introduced shared `buildAdcodeUsageHeaders()` across `AdcodeExecutor.getUsage()`, `getAdcodeUsage()`, and `verifyAdcodeGatewayAccount()`, and added unit assertions covering recipe-to-header parity.

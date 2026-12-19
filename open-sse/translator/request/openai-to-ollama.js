@@ -53,6 +53,16 @@ export function openaiToOllamaRequest(model, body, stream) {
     result.tool_choice = body.tool_choice;
   }
 
+  // Thinking toggle passthrough (Ollama `think` for thinking-capable models)
+  if (body.think !== undefined) {
+    result.think = body.think;
+  }
+
+  // Ollama-native options passthrough (num_ctx, keep_alive, mirostat, ...)
+  if (body.options && typeof body.options === "object") {
+    result.options = { ...(result.options || {}), ...body.options };
+  }
+
   return result;
 }
 
