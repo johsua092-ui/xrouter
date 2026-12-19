@@ -39,8 +39,8 @@ export function parseSSELine(line, format = null) {
 
 // Check if chunk has valuable content (not empty)
 export function hasValuableContent(chunk, format) {
-  // Chunks containing usage stats are valuable metric frames (e.g. stream_options.include_usage)
-  if (chunk?.usage) return true;
+  // Chunks containing usage stats or in-band upstream errors are valuable frames.
+  if (chunk?.usage || chunk?.error) return true;
 
   // OpenAI format
   if (format === FORMATS.OPENAI) {

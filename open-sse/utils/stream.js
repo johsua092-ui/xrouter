@@ -124,6 +124,7 @@ export function createSSEStream(options = {}) {
   let accumulatedContent = "";
   let accumulatedThinking = "";
   let hasToolCalls = false;
+  let upstreamError = null;
   // Track the first seen tool_call ID per index so continuation argument chunks
   // (which SGLang/vLLM emit with id:null, name:null, type:"function") never get
   // stamped with a rotating synthetic ID mid-stream.
@@ -164,7 +165,8 @@ export function createSSEStream(options = {}) {
       onStreamComplete({
         content: accumulatedContent,
         thinking: accumulatedThinking,
-        hasToolCalls
+        hasToolCalls,
+        ...(upstreamError ? { upstreamError } : {}),
       }, finalUsage, ttftAt);
     }
   };
@@ -288,6 +290,12 @@ export function createSSEStream(options = {}) {
 
               if (!hasValuableContent(parsed, FORMATS.OPENAI)) {
                 continue;
+              }
+
+              if (parsed.error && !upstreamError) {
+                upstreamError = typeof parsed.error === "string"
+                  ? parsed.error
+                  : parsed.error?.message || parsed.error?.code || JSON.stringify(parsed.error);
               }
 
               const delta = parsed.choices?.[0]?.delta;
