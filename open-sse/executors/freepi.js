@@ -839,13 +839,83 @@ function sleepWithSignal(ms, signal) {
   });
 }
 
+export const FREEPI_INFERENCE_CHAT_URL = "https://inference.freepi.ai/v1/chat/completions";
+export const FREEPI_INFERENCE_DEFAULT_MODEL = "deepseek-v4.1-flash";
+export const FREEPI_INFERENCE_SUPPORTED_MODELS = new Set([FREEPI_INFERENCE_DEFAULT_MODEL]);
+
+/**
+ * FreePI supports two distinct upstreams:
+ * - OAuth / CLI tokens (`https://api.freepi.ai`) with 1-concurrency + ad handshake
+ * - Official API keys (`https://inference.freepi.ai/v1`) standard OpenAI/Anthropic API
+ */
+export function isFreePiApiKeyConnection(credentials) {
+  if (!credentials || typeof credentials !== "object") return false;
+  if (credentials.authType === "apikey") return true;
+  return Boolean(credentials.apiKey) && !credentials.accessToken && credentials.authType !== "oauth";
+}
+
+export function isFreePiApiKeySupportedModel(model) {
+  if (!model || typeof model !== "string") return true;
+  const normalized = model.trim().toLowerCase().replace(/^(?:freepi|fp|free-pi)\//, "");
+  if (!normalized) return true;
+  return FREEPI_INFERENCE_SUPPORTED_MODELS.has(normalized);
+}
+
+/** Probe an official FreePI Inference API key against inference.freepi.ai. */
+export async function probeFreePiInferenceApiKey(
+  apiKey,
+  { fetchFn = (url, init) => proxyAwareFetch(url, init, null), signal } = {},
+) {
+  const token = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!token) return { valid: false, error: "Missing FreePI API key" };
+
+  try {
+    const res = await fetchFn(FREEPI_INFERENCE_CHAT_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: FREEPI_INFERENCE_DEFAULT_MODEL,
+        messages: [{ role: "user", content: "ping" }],
+        max_tokens: 1,
+        stream: false,
+      }),
+      signal: signal || AbortSignal.timeout(10000),
+    });
+
+    if (res.ok || res.status === 429) {
+      return { valid: true, error: null };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return { valid: false, error: "Invalid FreePI API key" };
+    }
+    return { valid: false, error: `FreePI inference responded ${res.status}` };
+  } catch (err) {
+    return { valid: false, error: `FreePI probe failed: ${err?.message || err}` };
+  }
+}
+
 export class FreePiExecutor extends DefaultExecutor {
   constructor() {
     super("freepi");
   }
 
+  buildUrl(model, stream, urlIndex = 0, credentials = null) {
+    if (isFreePiApiKeyConnection(credentials)) {
+      return FREEPI_INFERENCE_CHAT_URL;
+    }
+    return super.buildUrl(model, stream, urlIndex, credentials);
+  }
+
   transformRequest(model, body) {
-    const base = super.transformRequest(model, body);
+    const stream = arguments[2];
+    const credentials = arguments[3];
+    if (isFreePiApiKeyConnection(credentials)) {
+      return super.transformRequest(model, body, stream, credentials);
+    }
+    const base = super.transformRequest(model, body, stream, credentials);
     const { body: adjusted, raisedFrom } = clampFreePiMaxTokens(base);
     if (raisedFrom != null) {
       console.log(`[FREEPI] raised max_tokens ${raisedFrom} → ${FREEPI_MIN_MAX_TOKENS} (reasoning would have consumed the budget)`);
@@ -859,6 +929,10 @@ export class FreePiExecutor extends DefaultExecutor {
 
   buildHeaders(credentials, stream = true, url, model, body) {
     const headers = super.buildHeaders(credentials, stream, url, model, body);
+    if (isFreePiApiKeyConnection(credentials)) {
+      delete headers["x-client-version"];
+      return headers;
+    }
     const token = credentials?.accessToken || credentials?.apiKey;
     const sessionId = token ? getSessionId(token) : randomUUID();
     const turnId = randomUUID();
@@ -872,6 +946,19 @@ export class FreePiExecutor extends DefaultExecutor {
   }
 
   async execute(params) {
+    if (isFreePiApiKeyConnection(params?.credentials)) {
+      return this.executeApiKeyRequest(params);
+    }
+    return this.executeOAuthCliRequest(params);
+  }
+
+  /** Standard parallel-safe OpenAI Chat Completions path (`https://inference.freepi.ai/v1`). */
+  async executeApiKeyRequest(params) {
+    return super.execute(params);
+  }
+
+  /** Legacy FreePI OAuth CLI path (`https://api.freepi.ai`) with 1-concurrency lock + ad handshake. */
+  async executeOAuthCliRequest(params) {
     const { credentials, proxyOptions, log, signal } = params;
     const token = credentials?.accessToken || credentials?.apiKey;
     const cleanToken = token?.trim?.() || "";

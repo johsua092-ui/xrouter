@@ -138,6 +138,30 @@ PermissionsEditor.propTypes = {
   lockedReason: PropTypes.string,
 };
 
+function KeyNoteField({ id, value, onChange }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-xs font-medium text-text-muted">Note</label>
+      <textarea
+        id={id}
+        rows={3}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="What is this key used for?"
+        maxLength={API_KEY_NOTE_MAX_LENGTH}
+        className="field-control w-full resize-y px-3 py-2 text-[13px]"
+      />
+      <p className="text-xs text-text-subtle">{value.length}/{API_KEY_NOTE_MAX_LENGTH}</p>
+    </div>
+  );
+}
+
+KeyNoteField.propTypes = {
+  id: PropTypes.string.isRequired,
+  value: PropTypes.string.isRequired,
+  onChange: PropTypes.func.isRequired,
+};
+
 function generateSnippet(lang, apiKey, baseUrl) {
   const url = `${baseUrl}/v1/chat/completions`;
   const model = "gpt-4";
@@ -159,6 +183,7 @@ export default function APIPageClient({ machineId }) {
   const [activeSnippetTab, setActiveSnippetTab] = useState("curl");
   const [showCodeSnippet, setShowCodeSnippet] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyNote, setNewKeyNote] = useState("");
   const [newCustomKey, setNewCustomKey] = useState("");
   const [newAppendSecret, setNewAppendSecret] = useState(true);
   const [newKeyLimit, setNewKeyLimit] = useState("");
@@ -930,6 +955,7 @@ const scopedModelPatterns =
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: newKeyName,
+          note: newKeyNote.trim(),
           customKey: newCustomKey.trim() || undefined,
           appendSecret: newAppendSecret,
           tokenLimit: limitNum,
@@ -948,6 +974,7 @@ const scopedModelPatterns =
         setCreatedKey(data.key);
         await fetchData();
         setNewKeyName("");
+        setNewKeyNote("");
         setNewCustomKey("");
         setNewAppendSecret(true);
         setNewKeyLimit("");
@@ -978,6 +1005,7 @@ const scopedModelPatterns =
  n += 1;
  }
  setNewKeyName(candidate);
+ setNewKeyNote(sourceKey.note || "");
  setNewKeyLimit(sourceKey.tokenLimit ? String(sourceKey.tokenLimit) : "");
  const resVal = sourceKey.resetInterval || "never";
  if (["never", "5h", "7d", "14d", "30d"].includes(resVal)) {
@@ -1982,6 +2010,7 @@ console.log(res.choices[0].message.content);`;
         onClose={() => {
           setShowAddModal(false);
           setNewKeyName("");
+          setNewKeyNote("");
         }}
       >
         <div className="flex flex-col gap-4">
@@ -1991,6 +2020,7 @@ console.log(res.choices[0].message.content);`;
             onChange={(e) => setNewKeyName(e.target.value)}
             placeholder="Production Key"
           />
+          <KeyNoteField id="new-key-note" value={newKeyNote} onChange={setNewKeyNote} />
           <Input
             label="Custom API Key (Optional)"
             value={newCustomKey}
@@ -2136,6 +2166,7 @@ console.log(res.choices[0].message.content);`;
               onClick={() => {
                 setShowAddModal(false);
                 setNewKeyName("");
+                setNewKeyNote("");
               }}
               variant="ghost"
               fullWidth
@@ -2161,19 +2192,7 @@ console.log(res.choices[0].message.content);`;
             placeholder="Production Key"
             maxLength={API_KEY_NAME_MAX_LENGTH}
           />
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="key-note" className="text-xs font-medium text-text-muted">Note</label>
-            <textarea
-              id="key-note"
-              rows={3}
-              value={editNote}
-              onChange={(e) => setEditNote(e.target.value)}
-              placeholder="What is this key used for?"
-              maxLength={API_KEY_NOTE_MAX_LENGTH}
-              className="field-control w-full resize-y px-3 py-2 text-[13px]"
-            />
-            <p className="text-xs text-text-subtle">{editNote.length}/{API_KEY_NOTE_MAX_LENGTH}</p>
-          </div>
+          <KeyNoteField id="key-note" value={editNote} onChange={setEditNote} />
           <Input
             label="Token Limit (0 for unlimited)"
             type="number"

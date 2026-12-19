@@ -132,16 +132,21 @@ async function collect(db, keyRow) {
     status: String(r.status || "unknown"),
   }));
 
-  // Latency lives in requestDetails, which keys rows by the masked credential.
+  // Latency lives in requestDetails: current rows store the raw apiKey in
+  // $.apiKey, while older rows may have stored only the masked credential.
   let latency = { ttft: null, total: null };
   const masked = keyValue.length > 10 ? `${keyValue.slice(0, 6)}...${keyValue.slice(-4)}` : "";
-  if (masked) {
+  if (keyValue) {
+    const keyCond = masked
+      ? `(json_extract(data, '$.apiKey') = ? OR data LIKE ?)`
+      : `json_extract(data, '$.apiKey') = ?`;
+    const keyArgs = masked ? [keyValue, `%${masked}%`] : [keyValue];
     const detailSql = resetAt
-      ? `SELECT data FROM requestDetails WHERE data LIKE ? AND timestamp >= ? ORDER BY timestamp DESC LIMIT ?`
-      : `SELECT data FROM requestDetails WHERE data LIKE ? ORDER BY timestamp DESC LIMIT ?`;
+      ? `SELECT data FROM requestDetails WHERE ${keyCond} AND timestamp >= ? ORDER BY timestamp DESC LIMIT ?`
+      : `SELECT data FROM requestDetails WHERE ${keyCond} ORDER BY timestamp DESC LIMIT ?`;
     const detailArgs = resetAt
-      ? [`%${masked}%`, resetAt, LATENCY_SAMPLE]
-      : [`%${masked}%`, LATENCY_SAMPLE];
+      ? [...keyArgs, resetAt, LATENCY_SAMPLE]
+      : [...keyArgs, LATENCY_SAMPLE];
     const detail = db.all(detailSql, detailArgs) || [];
     const ttft = [];
     const totals = [];
@@ -443,16 +448,30 @@ function stamp(iso) {
 
 function UnavailableState({ title, message }) {
   return (
-    <main className="min-h-screen bg-bg text-text-main">
-      <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
-        <Wordmark />
-        <div className="relative mt-8 overflow-hidden rounded-md border border-border bg-surface">
-          <span className="absolute inset-y-0 left-0 w-[2px] bg-danger/70" aria-hidden="true" />
-          <div className="border-b border-border px-[18px] py-2">
-            <span className="text-[11px] uppercase tracking-[0.08em] text-text-muted">{title}</span>
-          </div>
-          <p className="px-[18px] py-4 text-sm text-text-muted">{message}</p>
+    <main className="flex min-h-screen flex-col bg-bg text-text-main">
+      <div className="mx-auto flex w-full flex-1 flex-col px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8 xl:px-10">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Wordmark />
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-danger-border bg-danger-bg px-2.5 py-0.5 text-[11px] text-danger">
+            <span className="size-1.5 rounded-full bg-danger" aria-hidden="true" />
+            unavailable
+          </span>
         </div>
+
+        <div className="mt-6 pb-6 sm:mt-8 sm:pb-8">
+          <div className="relative w-full overflow-hidden rounded-md border border-border bg-surface">
+            <span className="absolute inset-y-0 left-0 w-[2px] bg-danger/70" aria-hidden="true" />
+            <div className="border-b border-border px-[18px] py-2">
+              <span className="text-[11px] uppercase tracking-[0.08em] text-text-muted">{title}</span>
+            </div>
+            <p className="px-[18px] py-4 text-sm text-text-muted">{message}</p>
+          </div>
+        </div>
+
+        <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-[11px] text-text-muted">
+          <span>Powered by X Router</span>
+          <span>Public read-only API key monitor.</span>
+        </footer>
       </div>
     </main>
   );
@@ -498,8 +517,8 @@ export default async function SharePage({ params }) {
   const avgCost = requests > 0 ? (Number(s.total.cost) || 0) / requests : 0;
 
   return (
-    <main className="min-h-screen bg-bg text-text-main">
-      <div className="mx-auto w-full px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8 xl:px-10">
+    <main className="flex min-h-screen flex-col bg-bg text-text-main">
+      <div className="mx-auto flex w-full flex-1 flex-col px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8 xl:px-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Wordmark />
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -530,7 +549,7 @@ export default async function SharePage({ params }) {
           </div>
         </header>
 
-        <section className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <section className="mt-4 grid grid-cols-2 gap-3 landscape:grid-cols-3 sm:grid-cols-3 lg:grid-cols-6">
           <Plate label="Requests" value={fmt(requests)} footnote={`${fmt(s.today.requests)} today`} />
           <Plate
             label="Tokens"
@@ -556,7 +575,7 @@ export default async function SharePage({ params }) {
           />
         </section>
 
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:landscape:grid-cols-2 md:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-3 landscape:grid-cols-2 md:grid-cols-3">
           <Section
             title="Token quota"
             note={
@@ -577,13 +596,13 @@ export default async function SharePage({ params }) {
             <SpreadBar stats={s.latency.total} />
           </Section>
 
-          <Section title="Outcomes" note={`${fmt(requests)} requests`} className="h-full sm:landscape:col-span-2 md:col-span-1">
+          <Section title="Outcomes" note={`${fmt(requests)} requests`} className="h-full landscape:col-span-2 md:col-span-1">
             <StatusSplit statuses={s.statuses} total={requests} />
           </Section>
         </div>
 
-        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12">
-          <div className="grid grid-cols-1 gap-3 sm:landscape:grid-cols-2 md:grid-cols-2 lg:col-span-6 lg:grid-cols-1 xl:col-span-7">
+        <div className="mt-3 grid grid-cols-1 gap-3 pb-6 sm:pb-8 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-3 landscape:grid-cols-2 md:grid-cols-2 lg:col-span-6 lg:grid-cols-1 xl:col-span-7">
             <Section
               title={`Requests per day — last ${DAYS_SHOWN}`}
               note={`peak ${fmt(Math.max(0, ...s.days.map((d) => d.requests)))} · UTC`}
@@ -633,7 +652,7 @@ export default async function SharePage({ params }) {
           </Section>
         </div>
 
-        <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-[11px] text-text-muted sm:mt-8">
+        <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-6 text-[11px] text-text-muted sm:pt-8">
           <span>Powered by X Router</span>
           <span>Figures are read from this instance&apos;s own records.</span>
         </footer>

@@ -31,6 +31,7 @@ import { getFreePiUsage } from "./usage/freepi.js";
 import { getAwsQuickUsage } from "./usage/aws-quick.js";
 import { getJetBrainsUsage } from "./usage/jetbrains.js";
 import { getChatGptWebUsage } from "./usage/chatgpt-web.js";
+import { getAdcodeUsage } from "./usage/adcode.js";
 import {
   getIflowUsage,
   getOllamaUsage,
@@ -93,7 +94,7 @@ const USAGE_HANDLERS = {
   commandcode: (c) => getCommandCodeUsage(c.apiKey, c.proxyOptions),
   cursor: (c) => getCursorUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),
   nous: (c) => getNousUsage(c.accessToken || c.apiKey, c.proxyOptions, c),
-  freepi: (c) => getFreePiUsage(c.accessToken || c.apiKey, c.proxyOptions),
+  freepi: (c) => getFreePiUsage(c.accessToken || c.apiKey, c.proxyOptions, c),
   // accessToken is the Quick id_token; tenantUrl/wsHost/awsAccountId ride psd
   "aws-quick": (c) => getAwsQuickUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),
   jetbrains: (c) => getJetBrainsUsage(c, c.proxyOptions),
@@ -103,6 +104,8 @@ const USAGE_HANDLERS = {
   "chatgpt-web": (c) => getChatGptWebUsage(c, c.proxyOptions),
   cgw: (c) => getChatGptWebUsage(c, c.proxyOptions),
   "chatgpt-cookie": (c) => getChatGptWebUsage(c, c.proxyOptions),
+  adcode: (c) => getAdcodeUsage(c, c.proxyOptions),
+  adc: (c) => getAdcodeUsage(c, c.proxyOptions),
   // OpenAI publishes no quota endpoint for Sign in with ChatGPT third-party clients.
   chatgpt: () => ({
     message: "OpenAI exposes no quota API for Sign in with ChatGPT. Check plan usage at https://chatgpt.com/settings/usage.",

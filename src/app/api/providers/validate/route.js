@@ -675,6 +675,21 @@ export async function POST(request) {
           break;
         }
 
+        case "freepi": {
+          const { probeFreePiInferenceApiKey } = await import("open-sse/executors/freepi.js");
+          let effectiveProxy = null;
+          try {
+            effectiveProxy = await resolveConnectionProxyConfig(providerSpecificData);
+          } catch {}
+          const probe = await probeFreePiInferenceApiKey(apiKey, {
+            fetchFn: (url, init) => proxyAwareFetch(url, init, effectiveProxy),
+            signal: AbortSignal.timeout(10000),
+          });
+          isValid = probe.valid;
+          error = probe.error;
+          break;
+        }
+
         case "qoder":
         case "qoder-cn": {
           // PAT (pt-...) needs the job-token exchange before it can sign

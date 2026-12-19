@@ -93,6 +93,55 @@ export const MITM_TOOLS = {
   // },
 };
 
+// Per-client compact model header sent by Claude Code when configured.
+export const CLAUDE_COMPACT_HEADER = "x-xrouter-compact-model";
+export const CLAUDE_COMPACT_LEGACY_HEADER = "x-9router-compact-model";
+export const CLAUDE_COMPACT_TRIGGERS = ["auto", "manual", "reactive"];
+const MAX_COMPACT_MODEL_LENGTH = 512;
+
+function isCompactHeaderName(name) {
+  const lower = name.trim().toLowerCase();
+  return lower === CLAUDE_COMPACT_HEADER || lower === CLAUDE_COMPACT_LEGACY_HEADER;
+}
+
+export function isValidClaudeCompactModel(model) {
+  return typeof model === "string" && model.length <= MAX_COMPACT_MODEL_LENGTH &&
+    /^[\x20-\x7E]+$/.test(model) && !model.includes(",") &&
+    model.trim().replace(/\[1m\]$/i, "").trim().length > 0;
+}
+
+export function readCompactHeaders(env) {
+  const headers = env?.ANTHROPIC_CUSTOM_HEADERS;
+  const other = [];
+  let model = "";
+  for (const line of typeof headers === "string" ? headers.split(/\r?\n/) : []) {
+    const colon = line.indexOf(":");
+    if (colon < 0 || !isCompactHeaderName(line.slice(0, colon))) {
+      other.push(line);
+      continue;
+    }
+    model = line.slice(colon + 1).trim();
+  }
+  return { model, other: other.join("\n") };
+}
+
+// Return only compact-related fields for Apply and Manual Config without retaining stale history.
+export function claudeCompactConfig(model, settings = {}) {
+  const { other } = readCompactHeaders(settings?.env);
+  const previous = settings?._xrouterCompactRestore || settings?._9routerCompactRestore;
+  return {
+    _xrouterCompactRestore: {
+      hints: previous ? previous.hints : settings?.env?.CLAUDE_CODE_GATEWAY_HINT_HEADERS,
+      precompute: previous ? previous.precompute : settings?.precomputeCompactionEnabled,
+    },
+    precomputeCompactionEnabled: false,
+    env: {
+      CLAUDE_CODE_GATEWAY_HINT_HEADERS: "1",
+      ANTHROPIC_CUSTOM_HEADERS: [other, `${CLAUDE_COMPACT_HEADER}: ${model}`].filter(Boolean).join("\n"),
+    },
+  };
+}
+
 // CLI Tools configuration
 export const CLI_TOOLS = {
   claude: {

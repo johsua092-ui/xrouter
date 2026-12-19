@@ -301,6 +301,7 @@ export default function ConnectionsCard({ providerId, isOAuth }) {
   // "fill first" would not be honoured either — the selector shows the one usable option.
   const isFreePiStrategy = resolveProviderId(providerId) === "freepi";
   const [connections, setConnections] = useState([]);
+  const lockFreePiStrategy = isFreePiStrategy && (connections.length === 0 || connections.some((c) => c.authType !== "apikey"));
   const [proxyPools, setProxyPools] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -411,7 +412,7 @@ export default function ConnectionsCard({ providerId, isOAuth }) {
             <span className="text-xs text-text-muted font-medium">Strategy</span>
             <select
               value={
-                isFreePiStrategy
+                lockFreePiStrategy
                   ? providerStrategy === "round-robin"
                     ? "least-loaded"
                     : providerStrategy || "least-loaded"
@@ -425,11 +426,11 @@ export default function ConnectionsCard({ providerId, isOAuth }) {
               }}
               className="px-2 py-1 text-xs border border-border rounded-md bg-background focus:outline-none focus:border-primary"
             >
-              {!isFreePiStrategy && <option value="fill-first">Fill first</option>}
-              {!isFreePiStrategy && <option value="round-robin">Round robin</option>}
+              {!lockFreePiStrategy && <option value="fill-first">Fill first</option>}
+              {!lockFreePiStrategy && <option value="round-robin">Round robin</option>}
               <option value="least-loaded">Slot-aware (least loaded)</option>
             </select>
-            {!isFreePiStrategy && providerStrategy === "round-robin" && (
+            {!lockFreePiStrategy && providerStrategy === "round-robin" && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs text-text-muted">Sticky:</span>
                 <input

@@ -41,7 +41,7 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const RECONNECT_UNSUPPORTED_PROVIDERS = new Set(["kiro", "cursor", "zed", "gitlab", "codex", "xai", "trae", "windsurf", "xiaomi-mimo", "aws-quick", "adcode"]);
+const RECONNECT_UNSUPPORTED_PROVIDERS = new Set(["kiro", "cursor", "zed", "gitlab", "codex", "xai", "trae", "windsurf", "xiaomi-mimo", "aws-quick"]);
 
 export default function ProviderDetailPage() {
   const params = useParams();
@@ -53,6 +53,7 @@ export default function ProviderDetailPage() {
   const isFreePiStrategyPage = resolveProviderId(providerId) === "freepi";
   const { getCaps } = useModelCaps();
   const [connections, setConnections] = useState([]);
+  const lockFreePiStrategy = isFreePiStrategyPage && (connections.length === 0 || connections.some((c) => c.authType !== "apikey"));
   const [loading, setLoading] = useState(true);
   const [providerNode, setProviderNode] = useState(null);
   const [proxyPools, setProxyPools] = useState([]);
@@ -919,6 +920,7 @@ export default function ProviderDetailPage() {
     // MiMo authenticates through its own modal — close it too, otherwise it
     // stays on screen over the refreshed connection list.
     setShowXiaomiMimoModal(false);
+    setShowAdcodeModal(false);
     setReconnectConnectionId(null);
   };
 
@@ -1757,7 +1759,7 @@ export default function ProviderDetailPage() {
                 <span className="text-xs text-text-muted font-medium">Strategy</span>
                 <select
                   value={
-                    isFreePiStrategyPage
+                    lockFreePiStrategy
                       ? providerStrategy === "round-robin"
                         ? "least-loaded"
                         : providerStrategy || "least-loaded"
@@ -1771,11 +1773,11 @@ export default function ProviderDetailPage() {
                   }}
                   className="py-1 px-2 text-xs text-text-main bg-background border border-border rounded-md focus:outline-none focus:border-primary"
                 >
-                  {!isFreePiStrategyPage && <option value="fill-first">Fill first</option>}
-                  {!isFreePiStrategyPage && <option value="round-robin">Round robin</option>}
+                  {!lockFreePiStrategy && <option value="fill-first">Fill first</option>}
+                  {!lockFreePiStrategy && <option value="round-robin">Round robin</option>}
                   <option value="least-loaded">Slot-aware (least loaded)</option>
                 </select>
-                {!isFreePiStrategyPage && providerStrategy === "round-robin" && (
+                {!lockFreePiStrategy && providerStrategy === "round-robin" && (
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs text-text-muted">Sticky:</span>
                     <input
@@ -2086,7 +2088,14 @@ export default function ProviderDetailPage() {
           onClose={() => setShowIFlowCookieModal(false)}
         />
       )}
-      {/* ADCODE REMOVED */}
+      {providerId === "adcode" && (
+        <AdcodeAuthModal
+          isOpen={showAdcodeModal}
+          providerInfo={providerInfo}
+          onSuccess={handleOAuthSuccess}
+          onClose={() => setShowAdcodeModal(false)}
+        />
+      )}
       <AddApiKeyModal
         isOpen={showAddApiKeyModal}
         provider={providerId}

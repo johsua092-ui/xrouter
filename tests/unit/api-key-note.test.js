@@ -132,4 +132,42 @@ describe("API key note: additive schema migration, CRUD, and validation", () => 
     expect(clearedRes.status).toBe(200);
     expect((await clearedRes.json()).key.note).toBeNull();
   });
+
+  it("validates and persists note on POST /api/keys", async () => {
+    mkTempDir();
+    vi.resetModules();
+
+    vi.doMock("@/lib/auth/dashboardPermissions", () => ({
+      getSessionContext: async () => ({ session: { role: "admin" }, permissions: {} }),
+      DEFAULT_PERMISSIONS: {},
+    }));
+    vi.doMock("@/shared/utils/machineId", () => ({
+      getConsistentMachineId: async () => "m1",
+    }));
+
+    const { POST } = await import("@/app/api/keys/route.js");
+    const post = (payload) => POST(
+      new Request("http://localhost/api/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+    );
+
+    expect((await post({ name: "Bad Note Type", note: 123 })).status).toBe(400);
+    expect((await post({ name: "Long Note", note: "x".repeat(API_KEY_NOTE_MAX_LENGTH + 1) })).status).toBe(400);
+
+    const trimmedRes = await post({ name: "With Note", note: "  CI deploy token  " });
+    expect(trimmedRes.status).toBe(201);
+    const trimmedJson = await trimmedRes.json();
+    expect(trimmedJson.note).toBe("CI deploy token");
+
+    const blankRes = await post({ name: "Blank Note", note: "   " });
+    expect(blankRes.status).toBe(201);
+    expect((await blankRes.json()).note).toBeNull();
+
+    const omittedRes = await post({ name: "No Note" });
+    expect(omittedRes.status).toBe(201);
+    expect((await omittedRes.json()).note).toBeNull();
+  });
 });

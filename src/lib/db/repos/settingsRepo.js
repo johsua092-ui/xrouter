@@ -67,6 +67,9 @@ const DEFAULT_SETTINGS = {
   cavemanLevel: "full",
   ponytailEnabled: false,
   ponytailLevel: "full",
+  customPromptEnabled: false,
+  customPrompt: "",
+  customPromptConfig: null,
   pxpipeEnabled: false,
   pxpipeAutoInstall: true,
   pxpipeMinChars: 25000,
@@ -103,6 +106,30 @@ async function readRaw(db) {
   return row ? parseJson(row.data, {}) : {};
 }
 
+function clonePromptConfig(config) {
+  if (!config || !Array.isArray(config.presets)) return null;
+  return {
+    active: typeof config.active === "string" ? config.active : "",
+    presets: config.presets
+      .filter((p) => p && typeof p.name === "string")
+      .map((p) => ({
+        name: p.name,
+        system: typeof p.system === "string" ? p.system : "",
+        pairs: Array.isArray(p.pairs)
+          ? p.pairs
+              .filter((pair) => pair && typeof pair.user === "string" && typeof pair.assistant === "string")
+              .map((pair) => ({ user: pair.user, assistant: pair.assistant }))
+          : [],
+      })),
+  };
+}
+
+function legacyPromptConfig(system) {
+  if (typeof system !== "string" || !system) return { active: "", presets: [] };
+  const name = "Default";
+  return { active: name, presets: [{ name, system, pairs: [] }] };
+}
+
 // Merge raw settings with defaults; backward-compat for missing keys
 export function mergeWithDefaults(raw) {
   const merged = { ...DEFAULT_SETTINGS, ...(raw || {}) };
@@ -129,6 +156,13 @@ export function mergeWithDefaults(raw) {
       }
     }
   }
+  const clonedConfig = clonePromptConfig(merged.customPromptConfig);
+  if (!clonedConfig) {
+    merged.customPromptConfig = legacyPromptConfig(merged.customPrompt);
+  } else {
+    merged.customPromptConfig = clonedConfig;
+    merged.customPrompt = clonedConfig.presets.find((p) => p.name === clonedConfig.active)?.system ?? "";
+  }
   return merged;
 }
 
@@ -137,12 +171,16 @@ export async function getSettings() {
   const now = Date.now();
   const cached = getSettingsCacheEntry();
   if (cached && cached.adapter === db && now < cached.expiresAt) {
-    return { ...cached.value };
+    const copy = { ...cached.value };
+    if (copy.customPromptConfig) copy.customPromptConfig = clonePromptConfig(copy.customPromptConfig);
+    return copy;
   }
   const raw = await readRaw(db);
   const merged = mergeWithDefaults(raw);
   setSettingsCacheEntry({ adapter: db, value: merged, expiresAt: now + SETTINGS_CACHE_TTL_MS });
-  return { ...merged };
+  const copy = { ...merged };
+  if (copy.customPromptConfig) copy.customPromptConfig = clonePromptConfig(copy.customPromptConfig);
+  return copy;
 }
 
 // Atomic read-merge-write inside transaction (prevents losing concurrent updates)
@@ -153,6 +191,18 @@ export async function updateSettings(updates) {
     const row = db.get(`SELECT data FROM settings WHERE id = 1`);
     const current = row ? parseJson(row.data, {}) : {};
     next = { ...current, ...updates };
+    // Legacy callers edit only the active preset's system prompt, preserving any saved pairs.
+    if (typeof updates?.customPrompt === "string" && !updates.customPromptConfig) {
+      const cloned = clonePromptConfig(current.customPromptConfig);
+      const activePreset = cloned?.presets?.find((p) => p.name === cloned.active);
+      if (activePreset) {
+        activePreset.system = updates.customPrompt;
+        next.customPromptConfig = cloned;
+      } else {
+        next.customPromptConfig = legacyPromptConfig(updates.customPrompt);
+      }
+    }
+    if (next.customPromptConfig) delete next.customPrompt;
     db.run(
       `INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
       [stringifyJson(next)],
@@ -160,7 +210,9 @@ export async function updateSettings(updates) {
   });
   const merged = mergeWithDefaults(next);
   setSettingsCacheEntry({ adapter: db, value: merged, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS });
-  return { ...merged };
+  const copy = { ...merged };
+  if (copy.customPromptConfig) copy.customPromptConfig = clonePromptConfig(copy.customPromptConfig);
+  return copy;
 }
 
 export async function isCloudEnabled() {

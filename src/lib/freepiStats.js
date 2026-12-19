@@ -1,5 +1,5 @@
 import { getProviderConnections } from "@/lib/localDb";
-import { getFreePiMetrics, getFreePiQueuePressure } from "../../open-sse/executors/freepi.js";
+import { getFreePiMetrics, getFreePiQueuePressure, isFreePiApiKeyConnection } from "../../open-sse/executors/freepi.js";
 
 // A single account deeper than this means requests are waiting on a slot, which
 // for a pool of two should never happen for long.
@@ -22,15 +22,20 @@ export async function collectFreePiStats() {
   }
 
   const accounts = connections.map((connection) => {
-    const pressure = getFreePiQueuePressure(connection.accessToken || connection.apiKey || "");
+    const isApiKey = isFreePiApiKeyConnection(connection);
+    const pressure = isApiKey
+      ? { running: 0, waiting: 0, reserved: 0, total: 0 }
+      : getFreePiQueuePressure(connection.accessToken || connection.apiKey || "");
     const lastError = connection.lastError || null;
     const needsReauth =
-      connection.errorCode === "unauthorized" || /invalid or expired token/i.test(lastError || "");
+      connection.errorCode === "unauthorized" || /invalid or expired token|invalid freepi api key/i.test(lastError || "");
     const rateLimited =
       connection.rateLimitedUntil && new Date(connection.rateLimitedUntil).getTime() > Date.now();
 
     return {
       id: connection.id,
+      authType: isApiKey ? "apikey" : "oauth",
+      mode: isApiKey ? "inference_api" : "cli_oauth",
       name: connection.displayName || connection.name || connection.email || String(connection.id).slice(0, 8),
       status: needsReauth ? "needs_reauth" : rateLimited ? "rate_limited" : pressure.total > 0 ? "busy" : "idle",
       running: pressure.running,

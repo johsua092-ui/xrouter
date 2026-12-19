@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { memo, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 
@@ -12,17 +12,151 @@ function isLLMProvider(id) {
 }
 import Badge from "./Badge";
 import Card from "./Card";
-import OverviewCards from "@/app/(dashboard)/dashboard/usage/components/OverviewCards";
+import { Skeleton } from "./Loading";
+import OverviewCardsBase from "@/app/(dashboard)/dashboard/usage/components/OverviewCards";
 import { ActivityHeatmap, bucketTimestampsByDowHour } from "@/app/(dashboard)/dashboard/usage/components/UsageChartsBits";
 import KeyQuotaCard from "@/app/(dashboard)/dashboard/usage/components/KeyQuotaCard";
 import AvailableModelsCard from "@/app/(dashboard)/dashboard/usage/components/AvailableModelsCard";
-import UsageTable, { fmt, fmtTime } from "@/app/(dashboard)/dashboard/usage/components/UsageTable";
+import UsageTableBase, { fmt, fmtTime } from "@/app/(dashboard)/dashboard/usage/components/UsageTable";
+import { buildUsageGroups } from "@/shared/utils/usageGrouping";
 import dynamic from "next/dynamic";
+
+const TOPOLOGY_SKELETON_NODES = [
+  { left: "24%", top: "24%" },
+  { left: "76%", top: "24%" },
+  { left: "24%", top: "76%" },
+  { left: "76%", top: "76%" },
+];
+
+function TopologySkeleton() {
+  return (
+    <div className="relative h-[320px] w-full min-w-0 overflow-hidden rounded-lg border border-border bg-bg-subtle/30 sm:h-[480px]">
+      <Skeleton className="absolute left-1/2 top-1/2 h-11 w-28 -translate-x-1/2 -translate-y-1/2 rounded-xl" />
+      {TOPOLOGY_SKELETON_NODES.map((pos, i) => (
+        <Skeleton
+          key={i}
+          className="absolute h-8 w-28 -translate-x-1/2 -translate-y-1/2 rounded-lg"
+          style={{ left: pos.left, top: pos.top }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ChartBarsSkeleton({ height = "h-[180px]", bars = 8 }) {
+  const heights = [45, 72, 55, 88, 62, 78, 50, 68];
+  return (
+    <div className={`flex w-full items-end gap-2 px-2 pb-3 ${height}`}>
+      {Array.from({ length: bars }, (_, i) => (
+        <Skeleton
+          key={i}
+          className="flex-1 rounded-md"
+          style={{ height: `${heights[i % heights.length]}%` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function UsageChartSkeleton() {
+  return (
+    <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
+      <Skeleton className="h-8 w-44 rounded-lg" />
+      <ChartBarsSkeleton height="h-[220px]" bars={12} />
+    </Card>
+  );
+}
+
+function BreakdownChartSkeleton() {
+  return (
+    <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
+      <div className="flex items-center justify-between gap-2">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-7 w-24 rounded-lg" />
+      </div>
+      <ChartBarsSkeleton height="h-[180px]" bars={7} />
+    </Card>
+  );
+}
+
+function OverviewCardsSkeleton() {
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 sm:gap-4">
+      {Array.from({ length: 5 }, (_, i) => (
+        <Card key={i} className="flex min-w-0 flex-col items-center gap-2 px-3 py-4 text-center sm:px-4">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-6 w-20" />
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function RecentRequestsSkeleton() {
+  return (
+    <Card className="flex min-w-0 flex-col overflow-hidden" padding="sm" style={{ height: 480 }}>
+      <div className="shrink-0 border-b border-border px-1 py-2">
+        <Skeleton className="h-3 w-28" />
+      </div>
+      <div className="flex flex-1 flex-col gap-3 p-2">
+        {Array.from({ length: 7 }, (_, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <Skeleton className="size-2 rounded-full" />
+            <Skeleton className="h-3 flex-1" />
+            <Skeleton className="h-3 w-14" />
+            <Skeleton className="h-3 w-10" />
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function UsageTableSkeleton() {
+  return (
+    <Card className="overflow-hidden">
+      <div className="border-b border-border px-4 py-3">
+        <Skeleton className="h-4 w-44" />
+      </div>
+      <div className="px-4 py-3">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className="flex items-center gap-3 border-b border-border-subtle py-2 last:border-0">
+            <Skeleton className="size-5 rounded-full" />
+            <Skeleton className="h-3 flex-1" />
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-3 w-14" />
+            <Skeleton className="h-3 w-16" />
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 // Lazy-load: keeps @xyflow/react and recharts out of the initial bundle
-const ProviderTopology = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/ProviderTopology"), { ssr: false });
-const UsageChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/UsageChart"), { ssr: false });
-const ProviderBarChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/ProviderBarChart"), { ssr: false });
-const TopModelsChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/TopModelsChart"), { ssr: false });
+const ProviderTopology = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/ProviderTopology"), {
+  ssr: false,
+  loading: () => <TopologySkeleton />,
+});
+const UsageChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/UsageChart"), {
+  ssr: false,
+  loading: () => <UsageChartSkeleton />,
+});
+const ProviderBarChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/ProviderBarChart"), {
+  ssr: false,
+  loading: () => <BreakdownChartSkeleton />,
+});
+const TopModelsChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/TopModelsChart"), {
+  ssr: false,
+  loading: () => <BreakdownChartSkeleton />,
+});
+
+const OverviewCards = memo(OverviewCardsBase);
+const UsageTable = memo(UsageTableBase);
+const MemoProviderTopology = memo(ProviderTopology);
+const MemoUsageChart = memo(UsageChart);
+const MemoProviderBarChart = memo(ProviderBarChart);
+const MemoTopModelsChart = memo(TopModelsChart);
 
 function timeAgo(timestamp) {
   const diff = Math.floor((Date.now() - new Date(timestamp)) / 1000);
@@ -32,15 +166,32 @@ function timeAgo(timestamp) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
+// Shared one-second clock for all relative timestamps (avoids per-row timers).
+const clockSubscribers = new Set();
+let clockTimer = null;
+
+function subscribeClock(callback) {
+  clockSubscribers.add(callback);
+  if (!clockTimer) {
+    clockTimer = setInterval(() => {
+      clockSubscribers.forEach((fn) => fn());
+    }, 1000);
+  }
+  return () => {
+    clockSubscribers.delete(callback);
+    if (clockSubscribers.size === 0 && clockTimer) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
+  };
+}
+
 // Auto-update time display every second without re-rendering parent
 function TimeAgo({ timestamp }) {
   const [, setTick] = useState(0);
-  
-  useEffect(() => {
-    const timer = setInterval(() => setTick(t => t + 1), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  
+
+  useEffect(() => subscribeClock(() => setTick((t) => t + 1)), []);
+
   return <>{timeAgo(timestamp)}</>;
 }
 
@@ -54,7 +205,7 @@ function TopologyUnavailableNote() {
   );
 }
 
-function RecentRequests({ requests = [] }) {
+const RecentRequests = memo(function RecentRequests({ requests = [] }) {
   return (
     <Card className="flex min-w-0 flex-col overflow-hidden" padding="sm" style={{ height: 480 }}>
       {/* Header */}
@@ -112,78 +263,7 @@ function RecentRequests({ requests = [] }) {
       )}
     </Card>
   );
-}
-
-function sortData(dataMap, pendingMap = {}, sortBy, sortOrder) {
-  return Object.entries(dataMap || {})
-    .map(([key, data]) => {
-      const totalTokens = (data.promptTokens || 0) + (data.completionTokens || 0);
-      const totalCost = data.cost || 0;
-      // ponytail: cost split is a token-share allocation of the (rate-accurate)
-      // server total, not a per-rate recompute. cached is a subset of prompt, so
-      // peel it out of the input share. Upgrade to a stored per-component cost
-      // breakdown if exact cached-rate cost display is needed.
-      const cachedTokens = data.cachedTokens || 0;
-      const nonCachedInput = Math.max(0, (data.promptTokens || 0) - cachedTokens);
-      const inputCost = totalTokens > 0 ? nonCachedInput * (totalCost / totalTokens) : 0;
-      const cachedCost = totalTokens > 0 ? cachedTokens * (totalCost / totalTokens) : 0;
-      const outputCost = totalTokens > 0 ? (data.completionTokens || 0) * (totalCost / totalTokens) : 0;
-      return { ...data, key, totalTokens, totalCost, inputCost, cachedCost, outputCost, pending: pendingMap[key] || 0 };
-    })
-    .sort((a, b) => {
-      let valA = a[sortBy];
-      let valB = b[sortBy];
-      if (typeof valA === "string") valA = valA.toLowerCase();
-      if (typeof valB === "string") valB = valB.toLowerCase();
-      if (valA < valB) return sortOrder === "asc" ? -1 : 1;
-      if (valA > valB) return sortOrder === "asc" ? 1 : -1;
-      return 0;
-    });
-}
-
-function getGroupKey(item, keyField) {
-  switch (keyField) {
-    case "rawModel": return item.rawModel || "Unknown Model";
-    case "accountName": return item.accountName || `Account ${item.connectionId?.slice(0, 8)}...` || "Unknown Account";
-    case "keyName": return item.apiKeyMasked ? `${item.keyName} (${item.apiKeyMasked})` : item.keyName || "Unknown Key";
-    case "endpoint": return item.endpoint || "Unknown Endpoint";
-    default: return item[keyField] || "Unknown";
-  }
-}
-
-function groupDataByKey(data, keyField) {
-  if (!Array.isArray(data)) return [];
-  const groups = {};
-  data.forEach((item) => {
-    const gk = getGroupKey(item, keyField);
-    if (!groups[gk]) {
-      groups[gk] = {
-        groupKey: gk,
-        summary: { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0, cost: 0, inputCost: 0, cachedCost: 0, outputCost: 0, lastUsed: null, pending: 0 },
-        items: [],
-      };
-    }
-    const s = groups[gk].summary;
-    s.requests += item.requests || 0;
-    s.promptTokens += item.promptTokens || 0;
-    s.completionTokens += item.completionTokens || 0;
-    s.cachedTokens += item.cachedTokens || 0;
-    s.totalTokens += item.totalTokens || 0;
-    s.cost += item.cost || 0;
-    s.inputCost += item.inputCost || 0;
-    s.cachedCost += item.cachedCost || 0;
-    s.outputCost += item.outputCost || 0;
-    s.pending += item.pending || 0;
-    if (item.resolvedModel && !s.resolvedModel) s.resolvedModel = item.resolvedModel;
-    if (item.provider && !s.provider) s.provider = item.provider;
-    if (item.rawModel && !s.rawModel) s.rawModel = item.rawModel;
-    if (item.lastUsed && (!s.lastUsed || new Date(item.lastUsed) > new Date(s.lastUsed))) {
-      s.lastUsed = item.lastUsed;
-    }
-    groups[gk].items.push(item);
-  });
-  return Object.values(groups);
-}
+});
 
 const MODEL_COLUMNS = [
   { field: "rawModel", label: "Model" },
@@ -278,15 +358,17 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   useEffect(() => {
     // Providers feed the topology and nothing else. An API-key session never
     // renders it, so the two requests are not worth making.
-    if (isApiKeyUser !== false) return;
+    if (isApiKeyUser !== false) return undefined;
+    const controller = new AbortController();
     Promise.all([
-      fetch("/api/providers").then((r) => r.ok ? r.json() : null),
-      fetch("/api/provider-nodes").then((r) => r.ok ? r.json() : null),
+      fetch("/api/providers", { signal: controller.signal }).then((r) => r.ok ? r.json() : null),
+      fetch("/api/provider-nodes", { signal: controller.signal }).then((r) => r.ok ? r.json() : null),
       // period=all so the set of "providers in use" is lifetime-stable and
       // does not change with the period selector.
-      fetch("/api/usage/stats?period=all").then((r) => r.ok ? r.json() : null),
+      fetch("/api/usage/stats?period=all", { signal: controller.signal }).then((r) => r.ok ? r.json() : null),
     ])
       .then(([d, nodesData, allStats]) => {
+        if (controller.signal.aborted) return;
         const usedProviders = new Set(Object.keys(allStats?.byProvider || {}));
         // Build node name lookup for custom providers
         const nodeNameMap = {};
@@ -317,6 +399,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         setProviders([...unique, ...noAuthProviders]);
       })
       .catch(() => {});
+    return () => controller.abort();
   }, [isApiKeyUser]);
 
   // The key's own quota. /api/usage/api-keys narrows to the session's key, so
@@ -386,33 +469,67 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   // skipInitial=1 avoids running a duplicate full getUsageStats(period) alongside the REST fetch above.
   const esRef = useRef(null);
   const [chartUpdateKey, setChartUpdateKey] = useState(0);
+  // Separate live pending/recent/active state (declared after chartUpdateKey to preserve self-check hook order)
+  const [liveStats, setLiveStats] = useState(null);
 
   useEffect(() => {
-    if (esRef.current) esRef.current.close();
+    if (esRef.current) {
+      esRef.current.close();
+      esRef.current = null;
+    }
+    setLiveStats(null);
 
     const es = new EventSource(`/api/usage/stream?period=${period}&skipInitial=1`);
     esRef.current = es;
 
+    let frameId = 0;
+    let queued = null;
+    let lastActiveKey = null;
+    let lastRecentKey = null;
+    let lastErrorProvider = null;
+    let lastPendingKey = null;
+
+    const applyLive = () => {
+      frameId = 0;
+      const data = queued;
+      queued = null;
+      if (!data) return;
+
+      const activeKey = JSON.stringify(data.activeRequests ?? []);
+      const recentKey = Array.isArray(data.recentRequests) ? JSON.stringify(data.recentRequests) : null;
+      const errorProvider = data.errorProvider ?? "";
+      const pendingKey = JSON.stringify(data.pending ?? {});
+      const patch = {};
+
+      if (activeKey !== lastActiveKey) {
+        lastActiveKey = activeKey;
+        patch.activeRequests = data.activeRequests ?? [];
+      }
+      if (recentKey !== null && recentKey !== lastRecentKey) {
+        lastRecentKey = recentKey;
+        patch.recentRequests = data.recentRequests;
+      }
+      if (errorProvider !== lastErrorProvider) {
+        lastErrorProvider = errorProvider;
+        patch.errorProvider = errorProvider;
+      }
+      if (pendingKey !== lastPendingKey) {
+        lastPendingKey = pendingKey;
+        patch.pending = data.pending;
+      }
+      if (Object.keys(patch).length === 0) return;
+      setLiveStats((prev) => ({ ...(prev || {}), ...patch }));
+    };
+
     es.onmessage = (e) => {
       try {
         const data = JSON.parse(e.data);
-        setStats((prev) => {
-          if (!prev) return data;
-          if (data._type === "full") {
-            return { ...data };
-          }
-          return {
-            ...prev,
-            activeRequests: data.activeRequests,
-            // Only accept a real array: a malformed/partial payload must not wipe
-            // the panel the user is watching ("Recent Requests" flicker to []).
-            recentRequests: Array.isArray(data.recentRequests) ? data.recentRequests : prev.recentRequests,
-            errorProvider: data.errorProvider,
-            pending: data.pending,
-          };
-        });
         if (data._type === "full") {
+          setStats({ ...data });
           setChartUpdateKey((k) => k + 1);
+        } else {
+          queued = data;
+          if (!frameId) frameId = requestAnimationFrame(applyLive);
         }
         if (hasLoadedStats.current) setLoading(false);
       } catch (err) {
@@ -422,7 +539,15 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
 
     es.onerror = () => setLoading(false);
 
-    return () => es.close();
+    return () => {
+      if (frameId) {
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+      }
+      queued = null;
+      es.close();
+      if (esRef.current === es) esRef.current = null;
+    };
   }, [period]);
 
   const toggleSort = useCallback((tableType, field) => {
@@ -436,15 +561,20 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
     router.replace(`?${params.toString()}`, { scroll: false });
   }, [searchParams, router]);
 
+  const activeRequests = liveStats?.activeRequests ?? stats?.activeRequests ?? [];
+  const recentRequests = liveStats?.recentRequests ?? stats?.recentRequests ?? [];
+  const errorProvider = liveStats?.errorProvider ?? stats?.errorProvider ?? "";
+  const livePending = liveStats?.pending ?? stats?.pending;
+
   // Compute active table data
   const activeTableConfig = useMemo(() => {
     if (!stats) return null;
     switch (tableView) {
       case "model": {
-        const pendingMap = stats.pending?.byModel || {};
+        const pendingMap = livePending?.byModel || {};
         return {
           columns: MODEL_COLUMNS,
-          groupedData: groupDataByKey(sortData(stats.byModel, pendingMap, sortBy, sortOrder), "rawModel"),
+          groupedData: buildUsageGroups(stats.byModel, pendingMap, sortBy, sortOrder, "rawModel"),
           storageKey: "usage-stats:expanded-models",
           emptyMessage: "No usage recorded yet.",
           renderSummaryCells: (group) => (
@@ -469,9 +599,9 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       }
       case "account": {
         const pendingMap = {};
-        if (stats?.pending?.byAccount) {
+        if (livePending?.byAccount) {
           Object.entries(stats.byAccount || {}).forEach(([accountKey, data]) => {
-            const connPending = stats.pending.byAccount[data.connectionId];
+            const connPending = livePending.byAccount[data.connectionId];
             if (connPending) {
               const modelKey = data.provider ? `${data.rawModel} (${data.provider})` : data.rawModel;
               pendingMap[accountKey] = connPending[modelKey] || 0;
@@ -480,7 +610,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         }
         return {
           columns: ACCOUNT_COLUMNS,
-          groupedData: groupDataByKey(sortData(stats.byAccount, pendingMap, sortBy, sortOrder), "accountName"),
+          groupedData: buildUsageGroups(stats.byAccount, pendingMap, sortBy, sortOrder, "accountName"),
           storageKey: "usage-stats:expanded-accounts",
           emptyMessage: "No account-specific usage recorded yet.",
           renderSummaryCells: (group) => (
@@ -508,7 +638,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       case "apiKey": {
         return {
           columns: API_KEY_COLUMNS,
-          groupedData: groupDataByKey(sortData(stats.byApiKey, {}, sortBy, sortOrder), "keyName"),
+          groupedData: buildUsageGroups(stats.byApiKey, {}, sortBy, sortOrder, "keyName"),
           storageKey: "usage-stats:expanded-apikeys",
           emptyMessage: "No API key usage recorded yet.",
           renderSummaryCells: (group) => (
@@ -537,7 +667,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       default: {
         return {
           columns: ENDPOINT_COLUMNS,
-          groupedData: groupDataByKey(sortData(stats.byEndpoint, {}, sortBy, sortOrder), "endpoint"),
+          groupedData: buildUsageGroups(stats.byEndpoint, {}, sortBy, sortOrder, "endpoint"),
           storageKey: "usage-stats:expanded-endpoints",
           emptyMessage: "No endpoint usage recorded yet.",
           renderSummaryCells: (group) => (
@@ -563,15 +693,9 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         };
       }
     }
-  }, [stats, tableView, sortBy, sortOrder]);
+  }, [stats, livePending, tableView, sortBy, sortOrder]);
 
   if (!stats && !loading) return <div className="text-text-muted">Failed to load usage statistics.</div>;
-
-  const spinner = (
-    <div className="flex items-center justify-center py-12 text-text-muted">
-      <span className="material-symbols-outlined text-[32px] animate-spin">progress_activity</span>
-    </div>
-  );
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -604,35 +728,48 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       {!loading && isApiKeyUser && <AvailableModelsCard visible={isApiKeyUser === true} />}
 
       {/* Overview cards */}
-      {loading ? spinner : <OverviewCards stats={stats} trends={sparks} />}
+      {loading ? <OverviewCardsSkeleton /> : <OverviewCards stats={stats} trends={sparks} />}
 
       {/* Provider map + Recent Requests. The map shows every provider wired into
           X Router, which is infrastructure rather than one key's usage, so an
           API-key session gets a quiet note in its place. The note drops the
           two-column grid too: RecentRequests is pinned to a fixed height, and
           a three-line note beside it would leave most of the row empty. */}
-      {loading || isApiKeyUser === null ? spinner : isApiKeyUser ? (
+      {loading || isApiKeyUser === null ? (
+        <div className="grid min-w-0 grid-cols-1 items-stretch gap-2 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+          <TopologySkeleton />
+          <RecentRequestsSkeleton />
+        </div>
+      ) : isApiKeyUser ? (
         <>
           <TopologyUnavailableNote />
-          <RecentRequests requests={stats.recentRequests || []} />
+          <RecentRequests requests={recentRequests} />
         </>
       ) : (
         <div className="grid min-w-0 grid-cols-1 items-stretch gap-2 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
-          <ProviderTopology
+          <MemoProviderTopology
             providers={providers}
-            activeRequests={stats.activeRequests || []}
-            lastProvider={stats.recentRequests?.[0]?.provider || ""}
-            errorProvider={stats.errorProvider || ""}
+            activeRequests={activeRequests}
+            lastProvider={recentRequests[0]?.provider || ""}
+            errorProvider={errorProvider}
           />
-          <RecentRequests requests={stats.recentRequests || []} />
+          <RecentRequests requests={recentRequests} />
         </div>
       )}
 
       {/* Charts. Both chart endpoints are scoped to the session's allowed models,
           so a key-authenticated session sees its own numbers, not the global view. */}
-      {loading ? spinner : (
+      {loading ? (
         <>
-          <UsageChart period={period} updateKey={chartUpdateKey} />
+          <UsageChartSkeleton />
+          <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
+            <BreakdownChartSkeleton />
+            <BreakdownChartSkeleton />
+          </div>
+        </>
+      ) : (
+        <>
+          <MemoUsageChart period={period} updateKey={chartUpdateKey} />
 
           {heat && heat.total > 0 && (
             <Card className="flex min-w-0 flex-col gap-3" padding="sm">
@@ -646,8 +783,8 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
 
           {(stats.byProvider || stats.byModel) && (
             <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
-              <ProviderBarChart byProvider={stats.byProvider} />
-              <TopModelsChart byModel={stats.byModel} />
+              <MemoProviderBarChart byProvider={stats.byProvider} />
+              <MemoTopModelsChart byModel={stats.byModel} />
             </div>
           )}
         </>
@@ -681,7 +818,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
             </button>
           </div>
         </div>
-        {loading ? spinner : activeTableConfig && (
+        {loading ? <UsageTableSkeleton /> : activeTableConfig && (
           <UsageTable
             title=""
             columns={activeTableConfig.columns}

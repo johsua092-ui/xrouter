@@ -6,16 +6,25 @@
  */
 
 import { proxyAwareFetch } from "../../utils/proxyFetch.js";
+import { isFreePiApiKeyConnection } from "../../executors/freepi.js";
 
 const STATS_URL = "https://api.freepi.ai/me/stats";
 
 /**
  * @param {string|null|undefined} token
  * @param {object|null} proxyOptions
+ * @param {object|null} connection
  */
-export async function getFreePiUsage(token, proxyOptions = null) {
+export async function getFreePiUsage(token, proxyOptions = null, connection = null) {
   if (!token || typeof token !== "string" || !token.trim()) {
     return { message: "FreePI token not available. Connect with GitHub or add token to view usage." };
+  }
+
+  if (isFreePiApiKeyConnection(connection)) {
+    return {
+      plan: "FreePI Inference API",
+      message: "Connected via https://inference.freepi.ai/v1 (API key mode; no quota endpoint exposed).",
+    };
   }
 
   try {

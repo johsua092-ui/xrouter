@@ -9,6 +9,8 @@ import {
   Controls,
   BaseEdge,
   getBezierPath,
+  useStore,
+  useUpdateNodeInternals,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
@@ -261,6 +263,30 @@ TopologyEdge.propTypes = {
 const nodeTypes = { provider: ProviderNode, router: RouterNode };
 const edgeTypes = { topology: TopologyEdge };
 
+// Grace period before forcing a DOM re-measure of nodes xyflow lost track of.
+const REMEASURE_DELAY_MS = 250;
+
+// Ids of rendered nodes that xyflow has no handle bounds for (= not measured).
+const unmeasuredNodeIds = (s) => {
+  const ids = [];
+  s.nodeLookup.forEach((n) => {
+    if (!n.hidden && !n.internals.handleBounds) ids.push(n.id);
+  });
+  return ids.join(",");
+};
+
+/** Re-measure nodes after xyflow drops ResizeObserver handleBounds on rebuild. */
+function MeasurementGuard() {
+  const missing = useStore(unmeasuredNodeIds);
+  const updateNodeInternals = useUpdateNodeInternals();
+  useEffect(() => {
+    if (!missing) return undefined;
+    const id = setTimeout(() => updateNodeInternals(missing.split(",")), REMEASURE_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [missing, updateNodeInternals]);
+  return null;
+}
+
 // Place N nodes evenly along an ellipse around the router center.
 function buildLayout(providers, activeSet, lastSet, errorSet) {
   const nodeW = 180;
@@ -400,7 +426,7 @@ export default function ProviderTopology({ providers = [], activeRequests = [], 
     return filtered;
   }, [rawActiveSet, tick]);
 
-  const { nodes, edges } = useMemo(
+  const { nodes: layoutNodes, edges } = useMemo(
     () => buildLayout(providers, activeSet, lastSet, errorSet),
     [providers, activeSet, lastSet, errorSet]
   );
@@ -411,12 +437,67 @@ export default function ProviderTopology({ providers = [], activeRequests = [], 
     [providers]
   );
 
+  // Carry xyflow's own measurements across layout rebuilds and prune stale IDs on provider list change.
+  const [measuredById, setMeasuredById] = useState({});
+  useEffect(() => {
+    const validIds = new Set(layoutNodes.map((n) => n.id));
+    setMeasuredById((prev) => {
+      const next = {};
+      let changed = false;
+      for (const [id, dims] of Object.entries(prev)) {
+        if (validIds.has(id)) next[id] = dims;
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [providersKey]);
+
+  const onNodesChange = useCallback((changes) => {
+    const updates = {};
+    let any = false;
+    for (const c of changes) {
+      if (c.type === "dimensions" && c.dimensions?.width && c.dimensions?.height) {
+        updates[c.id] = { width: c.dimensions.width, height: c.dimensions.height };
+        any = true;
+      }
+    }
+    if (!any) return;
+    setMeasuredById((prev) => {
+      let changed = false;
+      for (const [id, d] of Object.entries(updates)) {
+        const cur = prev[id];
+        if (!cur || cur.width !== d.width || cur.height !== d.height) {
+          changed = true;
+          break;
+        }
+      }
+      return changed ? { ...prev, ...updates } : prev;
+    });
+  }, []);
+
+  const nodes = useMemo(
+    () => layoutNodes.map((n) => (measuredById[n.id] ? { ...n, measured: measuredById[n.id] } : n)),
+    [layoutNodes, measuredById]
+  );
+
   const rfInstance = useRef(null);
   const containerRef = useRef(null);
+  const initFitTimerRef = useRef(null);
   const fitOpts = { padding: 0.2, duration: 200 };
   const onInit = useCallback((instance) => {
     rfInstance.current = instance;
-    setTimeout(() => instance.fitView(fitOpts), 50);
+    if (initFitTimerRef.current) clearTimeout(initFitTimerRef.current);
+    initFitTimerRef.current = setTimeout(() => {
+      initFitTimerRef.current = null;
+      instance.fitView(fitOpts);
+    }, 50);
+  }, []);
+
+  useEffect(() => () => {
+    if (initFitTimerRef.current) {
+      clearTimeout(initFitTimerRef.current);
+      initFitTimerRef.current = null;
+    }
   }, []);
 
   // Re-fit on container resize
@@ -449,6 +530,7 @@ export default function ProviderTopology({ providers = [], activeRequests = [], 
           key={providersKey}
           nodes={nodes}
           edges={edges}
+          onNodesChange={onNodesChange}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           fitView
@@ -466,6 +548,7 @@ export default function ProviderTopology({ providers = [], activeRequests = [], 
           nodesConnectable={false}
           elementsSelectable={false}
         >
+          <MeasurementGuard />
           <Controls showInteractive={false} className="react-flow-controls-custom" />
         </ReactFlow>
       )}
