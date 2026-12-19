@@ -10,6 +10,7 @@ vi.mock("../../open-sse/utils/proxyFetch.js", () => ({
 
 import adcodeRegistry from "../../open-sse/providers/registry/adcode.js";
 import { PROVIDER_CAPABILITIES } from "../../open-sse/providers/capabilities.js";
+import { getThinkingLevels } from "../../open-sse/providers/thinkingLevels.js";
 import { getProviderIconSrc } from "../../src/shared/utils/providerIcon.js";
 import {
   ADCODE_CHAT_URL,
@@ -92,6 +93,37 @@ describe("ADCode executor payload sanitization, bounded token cache, and 401 ret
     expect(cleaned.tools).toBeUndefined();
     expect(cleaned._internalFlag).toBeUndefined();
     expect(cleaned.reasoning_effort).toBe("high");
+  });
+
+  it("clamps unsupported reasoning_effort values for tagflow-code-flash-1 while keeping full openai set for tagflow-code-27b", () => {
+    expect(getThinkingLevels("adcode", "tagflow-code-flash-1")).toEqual(["none", "low", "high"]);
+    expect(getThinkingLevels("adcode", "tagflow-code-27b")).toEqual([
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+
+    expect(
+      sanitizeAdcodePayload({ model: "tagflow-code-flash-1", reasoning_effort: "medium" }).reasoning_effort,
+    ).toBe("high");
+    expect(
+      sanitizeAdcodePayload({ model: "tagflow-code-flash-1", reasoning_effort: "minimal" }).reasoning_effort,
+    ).toBe("low");
+    expect(
+      sanitizeAdcodePayload({ model: "tagflow-code-flash-1", reasoning_effort: "xhigh" }).reasoning_effort,
+    ).toBe("high");
+    expect(
+      sanitizeAdcodePayload({ model: "tagflow-code-flash-1", reasoning_effort: "none" }).reasoning_effort,
+    ).toBe("none");
+    expect(
+      sanitizeAdcodePayload({ model: "tagflow-code-flash-1", reasoning_effort: "   " }).reasoning_effort,
+    ).toBeUndefined();
+    expect(
+      sanitizeAdcodePayload({ model: "tagflow-code-27b", reasoning_effort: "medium" }).reasoning_effort,
+    ).toBe("medium");
   });
 
   it("extracts refreshToken or JWT idToken from credentials across supported shapes", () => {

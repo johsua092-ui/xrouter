@@ -3,6 +3,8 @@ import { BaseExecutor } from "./base.js";
 import { PROVIDERS } from "../config/providers.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { getRecipe } from "../recipe/adcodeRecipe.js";
+import { getThinkingLevels } from "../providers/thinkingLevels.js";
+import { mapEffortToSupportedLevel } from "../translator/concerns/thinkingUnified.js";
 
 /**
  * ADCode / Tagflow native executor (ADCode 3.1.0 gateway).
@@ -45,7 +47,7 @@ const UNSUPPORTED_PARAMS = [
   "response_format", "parallel_tool_calls", "n", "stop",
 ];
 
-export function sanitizeAdcodePayload(body) {
+export function sanitizeAdcodePayload(body, model = body?.model) {
   if (!body || typeof body !== "object") return {};
   const out = { ...body };
   for (const k of UNSUPPORTED_PARAMS) delete out[k];
@@ -54,6 +56,19 @@ export function sanitizeAdcodePayload(body) {
   }
   // Empty tools array triggers 502 upstream refusal.
   if (Array.isArray(out.tools) && out.tools.length === 0) delete out.tools;
+  if (typeof out.reasoning_effort === "string") {
+    const effort = out.reasoning_effort.trim().toLowerCase();
+    if (!effort) {
+      delete out.reasoning_effort;
+    } else {
+      const supportedLevels = getThinkingLevels("adcode", model || "");
+      const mapped = supportedLevels?.length
+        ? mapEffortToSupportedLevel(effort, supportedLevels)
+        : effort;
+      if (mapped) out.reasoning_effort = mapped;
+      else delete out.reasoning_effort;
+    }
+  }
   return out;
 }
 
@@ -223,7 +238,7 @@ export class AdcodeExecutor extends BaseExecutor {
 
   async execute({ model, body, stream, credentials, signal, log: reqLog, proxyOptions = null }) {
     let token = await resolveAdcodeIdToken(credentials, proxyOptions, { signal });
-    const payload = { ...sanitizeAdcodePayload(body), model };
+    const payload = { ...sanitizeAdcodePayload(body, model), model };
     payload.stream = typeof stream === "boolean" ? stream : (payload.stream ?? true);
 
     const send = (tk) =>

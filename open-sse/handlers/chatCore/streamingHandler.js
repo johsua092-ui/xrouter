@@ -183,7 +183,7 @@ export function buildOnStreamComplete({ provider, model, connectionId, apiKey, r
       ttft: ttftAt ? ttftAt - requestStartTime : Date.now() - requestStartTime,
       total: Date.now() - requestStartTime
     };
-    const safeContent = contentObj?.content || "[Empty streaming response]";
+    const safeContent = contentObj?.content || (contentObj?.upstreamError ? `[Upstream error] ${contentObj.upstreamError}` : "[Empty streaming response]");
     const safeThinking = contentObj?.thinking || null;
 
     // An empty stream is NOT a success. This was hardcoded to "success", so a
@@ -210,10 +210,14 @@ export function buildOnStreamComplete({ provider, model, connectionId, apiKey, r
       console.error("[RequestDetail] Failed to update streaming content:", err.message);
     });
     if (producedNothing && log?.errorLine) {
-      // Say whether the model thought and then stopped, or said nothing at all — the
-      // two need different fixes and used to be indistinguishable in the log.
-      const thinkingChars = typeof safeThinking === "string" ? safeThinking.length : 0;
-      log.errorLine(reqTag, "✗", `EMPTY STREAM · ${provider}/${model} · no content · thinking ${thinkingChars} chars`);
+      if (contentObj?.upstreamError) {
+        log.errorLine(reqTag, "✗", `STREAM ERROR · ${provider}/${model} · ${contentObj.upstreamError}`);
+      } else {
+        // Say whether the model thought and then stopped, or said nothing at all — the
+        // two need different fixes and used to be indistinguishable in the log.
+        const thinkingChars = typeof safeThinking === "string" ? safeThinking.length : 0;
+        log.errorLine(reqTag, "✗", `EMPTY STREAM · ${provider}/${model} · no content · thinking ${thinkingChars} chars`);
+      }
     }
 
     // Persist stream usage to DB (no console line; the "📊 done" line below is authoritative)
