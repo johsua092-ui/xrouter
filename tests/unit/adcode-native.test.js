@@ -1,4 +1,3 @@
-import http from "node:http";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@/models", () => ({
@@ -25,42 +24,13 @@ import {
 import { getAdcodeUsage } from "../../open-sse/services/usage/adcode.js";
 import {
   ADCODE_GITHUB_CLIENT_ID,
-  buildAdcodePkceAuthUrl,
-  cancelAdcodePkceSession,
-  clearAllAdcodePkceSessions,
-  getAdcodePkceStatus,
+  cancelAdcodeSession,
+  clearAllAdcodeSessions,
+  getAdcodeSessionStatus,
   pollAdcodeGithubSession,
   startAdcodeGithubSession,
-  startAdcodePkceSession,
 } from "../../src/lib/oauth/services/adcode.js";
 import { POST as routePost } from "../../src/app/api/oauth/adcode/route.js";
-
-function httpPostForm(port, path, bodyString, headers = {}) {
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      {
-        host: "127.0.0.1",
-        port,
-        path,
-        method: "POST",
-        headers: {
-          "content-type": "application/x-www-form-urlencoded",
-          "content-length": Buffer.byteLength(bodyString),
-          ...headers,
-        },
-      },
-      (res) => {
-        let data = "";
-        res.on("data", (chunk) => {
-          data += chunk.toString();
-        });
-        res.on("end", () => resolve({ status: res.statusCode, body: data }));
-      },
-    );
-    req.on("error", reject);
-    req.end(bodyString);
-  });
-}
 
 describe("ADCode native registry, capabilities, and icon", () => {
   it("registers adcode as PKCE OAuth provider with verified Tagflow models", () => {
@@ -271,95 +241,47 @@ describe("ADCode live usage fetcher", () => {
   });
 });
 
-describe("ADCode PKCE-only loopback OAuth service & API route", () => {
+describe("ADCode GitHub Device Flow OAuth service & API route", () => {
   afterEach(() => {
-    clearAllAdcodePkceSessions();
+    clearAllAdcodeSessions();
     vi.unstubAllGlobals();
   });
 
-  it("rejects non-PKCE auth actions on /api/oauth/adcode POST", async () => {
-    const req = new Request("http://localhost/api/oauth/adcode", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "login", email: "user@example.com" }),
-    });
-    const res = await routePost(req);
-    expect(res.status).toBe(400);
-    const json = await res.json();
-    expect(json.error).toContain("PKCE OAuth only");
+  it("rejects non-GitHub-Device actions (including login and start_google) on /api/oauth/adcode POST", async () => {
+    for (const action of ["login", "register", "start_google"]) {
+      const req = new Request("http://localhost/api/oauth/adcode", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const res = await routePost(req);
+      expect(res.status).toBe(400);
+      const json = await res.json();
+      expect(json.error).toContain("GitHub Device Flow OAuth only");
+    }
   });
 
-  it("rejects untrusted Origin and invalid state on /google-complete, then succeeds on valid PKCE callback", async () => {
-    const saved = [];
-    const session = await startAdcodePkceSession({
-      onComplete: async (conn) => {
-        saved.push(conn);
-        return { id: "conn_saved_1", ...conn };
-      },
-    });
-
-    expect(session.authUrl).toBe(buildAdcodePkceAuthUrl(session.port, session.state));
-    expect(session.authUrl).toContain("https://adcode.bluethenics.com/desktop-sign-in?");
-
-    // Untrusted origin must be rejected with 400
-    const badOrigin = await httpPostForm(
-      session.port,
-      "/google-complete",
-      new URLSearchParams({ state: session.state, idToken: "a.b.c" }).toString(),
-      { Origin: "https://evil.example" },
-    );
-    expect(badOrigin.status).toBe(400);
-
-    // Mock Firebase signInWithIdp and ADCode usage verification
+  it("cancels pending GitHub Device session cleanly without leaking timers or state", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url) => {
-        const href = String(url);
-        if (href.includes("accounts:signInWithIdp")) {
-          return new Response(
-            JSON.stringify({
-              idToken: "fb_id_tok",
-              refreshToken: "fb_refresh_tok",
-              localId: "uid_12345678",
-              email: "pkce.tester@gmail.com",
-              expiresIn: "3600",
-            }),
-            { status: 200 },
-          );
-        }
-        if (href === ADCODE_USAGE_URL) {
-          return new Response(JSON.stringify({ credits: { session: { limit: 100, used: 0 } } }), { status: 200 });
-        }
-        throw new Error(`Unexpected fetch URL: ${href}`);
-      }),
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            device_code: "dev_cancel_1",
+            user_code: "CANC-1234",
+            verification_uri: "https://github.com/login/device",
+            expires_in: 900,
+            interval: 5,
+          }),
+          { status: 200 },
+        ),
+      ),
     );
 
-    // Valid callback from https://adcode.bluethenics.com
-    const validResp = await httpPostForm(
-      session.port,
-      "/google-complete",
-      new URLSearchParams({ state: session.state, idToken: "hdr.pay.sig" }).toString(),
-      { Origin: "https://adcode.bluethenics.com" },
-    );
-    expect(validResp.status).toBe(200);
-    expect(validResp.body).toContain("ADCode Connected");
-    expect(saved).toHaveLength(1);
-    expect(saved[0].providerSpecificData.method).toBe("pkce_loopback");
-    expect(saved[0].email).toBe("pkce.tester@gmail.com");
-
-    const status = getAdcodePkceStatus(session.state, { consumeFinished: true });
-    expect(status.status).toBe("done");
-    expect(status.email).toBe("pkce.tester@gmail.com");
-
-    // Re-checking after consumeFinished=true shows cleaned/unknown state (no leaked session)
-    expect(getAdcodePkceStatus(session.state).status).toBe("unknown");
-  });
-
-  it("cancels pending PKCE session and frees local listener cleanly", async () => {
-    const session = await startAdcodePkceSession();
-    expect(getAdcodePkceStatus(session.state).status).toBe("pending");
-    expect(cancelAdcodePkceSession(session.state)).toBe(true);
-    expect(getAdcodePkceStatus(session.state).status).toBe("unknown");
+    const gh = await startAdcodeGithubSession();
+    expect(getAdcodeSessionStatus(gh.state).status).toBe("pending");
+    expect(cancelAdcodeSession(gh.state)).toBe(true);
+    expect(getAdcodeSessionStatus(gh.state).status).toBe("unknown");
   });
 
   it("completes GitHub Device Flow via Ov23lienZUTAiNKAM0UV -> Firebase signInWithIdp and cleans session", async () => {

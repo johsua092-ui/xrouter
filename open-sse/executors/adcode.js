@@ -7,7 +7,7 @@ import { getRecipe } from "../recipe/adcodeRecipe.js";
 /**
  * ADCode / Tagflow native executor (ADCode 3.1.0 gateway).
  *
- * Authentication uses Firebase Auth tokens minted via PKCE loopback OAuth.
+ * Authentication uses Firebase Auth tokens minted via GitHub Device Flow OAuth.
  * Refresh tokens are exchanged on demand with bounded in-memory caching and
  * per-token in-flight deduplication so multi-account traffic never leaks memory
  * or clobbers a shared disk cache.
@@ -166,7 +166,7 @@ async function fetchFreshIdToken(refreshToken, proxyOptions, callerSignal = null
 export async function resolveAdcodeIdToken(credentials, proxyOptions = null, { forceRefresh = false, signal = null } = {}) {
   const ident = parseAdcodeIdentity(credentials);
   if (!ident) {
-    throw new Error("ADCode connection has no valid PKCE refresh token. Please sign in via ADCode PKCE OAuth.");
+    throw new Error("ADCode connection has no valid refresh token. Please sign in via ADCode GitHub OAuth.");
   }
   if (!ident.refreshToken) {
     return ident.idToken;
