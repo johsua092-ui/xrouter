@@ -124,6 +124,10 @@ export function createSSEStream(options = {}) {
   let accumulatedContent = "";
   let accumulatedThinking = "";
   let hasToolCalls = false;
+  // Track the first seen tool_call ID per index so continuation argument chunks
+  // (which SGLang/vLLM emit with id:null, name:null, type:"function") never get
+  // stamped with a rotating synthetic ID mid-stream.
+  const streamToolCallIds = new Map();
   let ttftAt = null;
   let sseLineCount = 0;
   let sseEmittedCount = 0;
@@ -243,9 +247,23 @@ export function createSSEStream(options = {}) {
                       // Fix missing tool-call ID & restore valid tool call shape for client SDKs (PR #4992 / #4986)
                       choice.delta.tool_calls.forEach((tc, idx) => {
                         if (tc && typeof tc === "object") {
-                          if (!tc.id && (tc.function?.name || tc.type === "function")) {
-                            tc.id = `call_${Date.now().toString(36)}_${idx}`;
+                          const tcIndex = tc.index ?? idx;
+                          if (tc.id) {
+                            streamToolCallIds.set(tcIndex, tc.id);
+                          } else if (tc.function?.name || (!streamToolCallIds.has(tcIndex) && tc.type === "function")) {
+                            const synthId = `call_${Date.now().toString(36)}_${tcIndex}`;
+                            tc.id = synthId;
+                            streamToolCallIds.set(tcIndex, synthId);
                             fieldsInjected = true;
+                          } else if (streamToolCallIds.has(tcIndex)) {
+                            if (tc.id === null) {
+                              delete tc.id;
+                              fieldsInjected = true;
+                            }
+                            if (tc.function && tc.function.name === null) {
+                              delete tc.function.name;
+                              fieldsInjected = true;
+                            }
                           }
                           // Normalize tool name from internal suffixes if any
                           if (tc.function?.name && typeof tc.function.name === "string" && tc.function.name.endsWith("_client")) {
