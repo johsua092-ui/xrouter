@@ -110,6 +110,11 @@ export const ERROR_RULES = [
   // not quota exhaustion: rotate unpinned turns to another account without locking this one.
   { provider: "freepi", text: "one request at a time", cooldownMs: 0, lock: false, retryOther: true },
   { provider: "freepi", text: "\"code\":\"concurrent\"", cooldownMs: 0, lock: false, retryOther: true },
+  // Upstream intrusion heuristics flag a whole ACCOUNT (not the credential, not the
+  // request shape) with 403 intrusion_blocked, while its siblings keep answering.
+  // The generic 403 rule locked all three accounts and turned a one-account flag
+  // into a 503 for the model. Keep the account, rotate to another one.
+  { provider: "freepi", text: "intrusion_blocked", cooldownMs: 0, lock: false, retryOther: true },
   { provider: "codex", text: "model is not supported when using codex with a chatgpt account", cooldownMs: MAX_RATE_LIMIT_COOLDOWN_MS },
   // Intl gateway blocks affect the account/IP, so let the connection back off.
   { provider: "codebuddy-intl", text: "request illegal", backoff: true },
