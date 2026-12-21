@@ -221,6 +221,11 @@ const DEVIN_CLI_GPT_CAPS = { vision: true, reasoning: true, search: true, thinki
  * Provider-specific capability overrides. Keyed by provider alias/id.
  */
 export const PROVIDER_CAPABILITIES = {
+  // River Pilot gateway (responses API). River's own open-weights models stream
+  // plaintext reasoning and take reasoning.effort low|high|max (crates/core/presets/river.toml).
+  riverpilot: {
+    "moonshotai/Kimi-K3.1-Pro": { tools: true, reasoning: true, thinkingFormat: "openai" },
+  },
   // The unversioned alias tracks the newest Flash-Lite (3.5 today), which only *gemini* would match (no thinking)
   "google-ai-plan": {
     "gemini-flash-lite-latest": { vision: true, audioInput: true, videoInput: true, reasoning: true, search: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 65536 },

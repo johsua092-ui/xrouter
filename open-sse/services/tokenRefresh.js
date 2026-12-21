@@ -175,6 +175,9 @@ const REFRESH_HANDLERS = {
   // Kimi Code OAuth (merged into id `kimi`); legacy id still routes here
   kimi: (c, log) => refreshKimiToken(c.refreshToken, c, log),
   "kimi-coding": (c, log) => refreshKimiToken(c.refreshToken, c, log),
+  // River Pilot: generic form-encoded refresh against the issuer's token endpoint
+  // with client_id only (public client, no secret); REFRESH_PROFILES sets that.
+  riverpilot: (c, log) => refreshAccessToken("riverpilot", c.refreshToken, c, log),
   // MiniMax Code — single-use refresh tokens; the handler dedupes by token
   // value and classifies invalid_grant (docs/minimax-code-proxy-plan.md §2.3)
   "minimax-code": (c, log) => refreshMiniMaxCodeToken("minimax-code", c.refreshToken, log),

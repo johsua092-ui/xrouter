@@ -514,6 +514,12 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         redirectUri = "http://127.0.0.1:56121/callback";
       } else if (provider === "jetbrains") {
         redirectUri = "http://localhost:62345";
+      } else if (provider === "riverpilot") {
+        // River's authorization server accepts loopback redirect URIs only
+        // (RFC 8252), never the dashboard origin. The popup lands on this
+        // loopback port; when nothing listens there the address bar still
+        // carries ?code=&state= — paste that URL into the field below.
+        redirectUri = "http://127.0.0.1:43817/auth/callback";
       } else if (provider === "antigravity" || provider === "gemini-cli") {
         // Google Client ID is registered only with localhost redirect_uri (Decolua original)
         redirectUri = `http://localhost:${appPort}/callback`;

@@ -24,6 +24,7 @@ import kilocode from "./kilocode.js";
 import cline from "./cline.js";
 import clinepass from "./clinepass.js";
 import gitlab from "./gitlab.js";
+import riverpilot from "./riverpilot.js";
 import codebuddyCn from "./codebuddy-cn.js";
 import codebuddyIntl from "./codebuddy-intl.js";
 import kimchi from "./kimchi.js";
@@ -61,6 +62,7 @@ const PROVIDERS = {
   cline,
   clinepass,
   gitlab,
+  riverpilot,
   "codebuddy-cn": codebuddyCn,
   "codebuddy-intl": codebuddyIntl,
   kimchi,

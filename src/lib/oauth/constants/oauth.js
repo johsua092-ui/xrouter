@@ -124,6 +124,11 @@ export const CLINEPASS_CONFIG = { ...PROVIDER_OAUTH["clinepass"] };
 // GitLab Duo OAuth Configuration (Authorization Code Flow with PKCE)
 export const GITLAB_CONFIG = { ...PROVIDER_OAUTH["gitlab"] };
 
+// River Pilot OAuth Configuration (Authorization Code Flow with PKCE, loopback redirect).
+// Public client `river-pilot` at issuer https://services.river.ai/river-pilot —
+// no client secret; refresh grant is refresh_token + client_id only.
+export const RIVERPILOT_CONFIG = { ...PROVIDER_OAUTH["riverpilot"] };
+
 // CodeBuddy (Tencent) OAuth Configuration (Browser OAuth Polling Flow)
 export const CODEBUDDY_CONFIG = { ...PROVIDER_OAUTH["codebuddy-cn"] };
 
@@ -276,6 +281,7 @@ export const PROVIDERS = {
   CLINE: "cline",
   CLINEPASS: "clinepass",
   GITLAB: "gitlab",
+  RIVERPILOT: "riverpilot",
   CODEBUDDY: "codebuddy-cn",
   CODEBUDDY_INTL: "codebuddy-intl",
   KIMCHI: "kimchi",

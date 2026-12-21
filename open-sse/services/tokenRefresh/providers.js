@@ -57,6 +57,13 @@ const REFRESH_PROFILES = {
     dedupKey: "kimi",
     extraHeaders: (creds) => buildKimiHeaders(creds?.providerSpecificData?.deviceId),
   },
+  // River Pilot: public client (token_endpoint_auth_methods_supported: none) —
+  // refresh grant is form-encoded refresh_token + client_id, no client secret.
+  // Rotating refresh tokens: always keep the newly returned one.
+  riverpilot: {
+    dedupKey: "riverpilot",
+    includeClientSecret: false,
+  },
 };
 
 function resolveRefreshUrl(provider, config, profile) {
