@@ -20,6 +20,7 @@ export default {
   serviceKinds: ["llm", "image", "webSearch"],
   transport: {
     baseUrls: [
+      "https://daily-cloudcode-pa.googleapis.com",
       ANTIGRAVITY_IDE_BASE_URL,
     ],
     format: "antigravity",

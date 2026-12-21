@@ -135,7 +135,7 @@ export default function UpdateBanner({ pollMs = POLL_MS }) {
               <span className="material-symbols-outlined shrink-0 text-[20px] text-warning mt-0.5 sm:mt-0">system_update_alt</span>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-warning">
-                  {info.behindBy ? `Update available: ${info.behindBy} commit${info.behindBy > 1 ? "s" : ""} behind` : `Update available: ${info.latestVersion}`}
+                  {info.behindBy ? `Update available: ${info.behindBy} commit${info.behindBy > 1 ? "s" : ""} behind` : `Up to date: ${info.latestVersion}`}
                 </p>
                 <p className="text-xs text-text-muted">{summaryFor(info)}</p>
                 {Array.isArray(info.releaseNotes) && info.releaseNotes.length > 0 && (
