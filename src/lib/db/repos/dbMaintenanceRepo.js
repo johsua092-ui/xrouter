@@ -69,8 +69,16 @@ export async function runDatabasePrune(options = {}) {
       db.run("PRAGMA incremental_vacuum(500)");
     } catch {}
 
-    console.log(`[DatabaseMaintenance] Pruned ${prunedRequests} request logs and ${prunedAccess} access logs (cutoff: ${retentionDays}d). Vacuum OK.`);
-    return { success: true, prunedRequests, prunedAccess };
+    // 5. Prune request debug log sessions under <DATA_DIR>/logs so shared volume cannot fill
+    let prunedDebugLogs = 0;
+    try {
+      const { pruneRequestLogs } = await import("../../../../open-sse/utils/requestLogger.js");
+      const logRes = await pruneRequestLogs({ force: true });
+      prunedDebugLogs = logRes?.deletedCount || 0;
+    } catch {}
+
+    console.log(`[DatabaseMaintenance] Pruned ${prunedRequests} request logs, ${prunedAccess} access logs, and ${prunedDebugLogs} debug log sessions (cutoff: ${retentionDays}d). Vacuum OK.`);
+    return { success: true, prunedRequests, prunedAccess, prunedDebugLogs };
   } catch (error) {
     console.error("[DatabaseMaintenance] Prune failed:", error.message);
     return { success: false, error: error.message };
