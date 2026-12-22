@@ -281,9 +281,9 @@ export async function getUpdateInfo(currentVersion) {
   // shas is meaningless and pinned the bell to "update available" forever, so
   // the npm release is the only signal that counts for a published build.
   const gitSignalUsable = isGoRepo || !npmRelease;
-  const gitSaysUpdate = gitSignalUsable && (behindBy === null
-    ? Boolean(localSha && head && localSha !== head.sha)
-    : behindBy > 0);
+  // Unknown compare (local commit not in upstream history, e.g. ahead of origin)
+  // must NOT be reported as "behind" — only a confirmed behindBy > 0 is an update.
+  const gitSaysUpdate = gitSignalUsable && behindBy !== null && behindBy > 0;
 
   // release signal: the repository's newest changelog entry against this build.
   // ONLY alert if remote version is strictly newer than local version (releaseOrder === 1).
