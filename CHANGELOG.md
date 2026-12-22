@@ -1,3 +1,17 @@
+# v0.2.3 (2026-12-22)
+
+### Bug Fix & Hardening — Request Debug Logger Storage & Retention, Antigravity Endpoint Order & Update Banner Status
+
+- **Request debug logger `DATA_DIR` storage & FIFO retention** (`open-sse/utils/requestLogger.js`, `open-sse/utils/writableDataDir.js`, `src/lib/db/repos/dbMaintenanceRepo.js`, `.env.example`, `tests/unit/request-logger-retention.test.js`) — moved `ENABLE_REQUEST_LOGS=true` output out of `<cwd>/logs` (ephemeral rootfs) to `REQUEST_LOGS_DIR` or `<DATA_DIR>/logs` (ignoring Unix `/...` env paths on Windows), added bounded FIFO pruning (`REQUEST_LOGS_MAX_AGE_HOURS=24`, `REQUEST_LOGS_MAX_SESSIONS=500`, `REQUEST_LOGS_MAX_SIZE_MB=256`, preserving `translator/`) deduplicated per target directory via single-flight async execution and wired into `runDatabasePrune()`, and added rate-limited `ENOSPC` handling that disables further writes on the affected session and triggers an emergency prune.
+- **Antigravity daily-cloudcode transport priority** (`open-sse/providers/registry/antigravity.js`) — prioritized `https://daily-cloudcode-pa.googleapis.com` ahead of `ANTIGRAVITY_IDE_BASE_URL` in `transport.baseUrls` to prevent `429 RESOURCE_EXHAUSTED` failures on tiered/hydrogen models while preserving fallback to the standard host.
+- **Honest update banner & ahead-of-origin compare guard** (`src/lib/updateCheck.js`, `src/shared/components/UpdateBanner.js`) — ensured `getUpdateInfo()` sets `gitSaysUpdate` only when `behindBy !== null && behindBy > 0` (preventing local/ahead SHAs from appearing behind), and updated `UpdateBanner` to display `"Up to date: <version>"` when `behindBy` is zero.
+
+# v0.2.3 (2026-12-20)
+
+### Bug Fix — FreePI `403 intrusion_blocked` Account Rotation
+
+- **Rotate instead of locking on FreePI `403 intrusion_blocked`** (`open-sse/config/errorConfig.js`) — added an `ERROR_RULES` entry matching `"intrusion_blocked"` (`cooldownMs: 0`, `lock: false`, `retryOther: true`) so an upstream per-account heuristic `403` rotates immediately to sibling FreePI accounts rather than locking all connections into a model-wide `503`.
+
 # v0.2.3 (2026-12-19)
 
 ### Feature — ADCode Tagflow Native Provider (GitHub Device Flow)

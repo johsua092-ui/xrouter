@@ -18,6 +18,8 @@ export function getWritableDataDir() {
     path.join(os.tmpdir(), "9router"),
   ].filter(Boolean);
   for (const base of candidates) {
+    // On Windows, ignore Unix-style absolute paths (e.g. /var/lib/xrouter from Docker .env)
+    if (process.platform === "win32" && /^\//.test(base)) continue;
     try {
       fs.mkdirSync(base, { recursive: true });
       fs.accessSync(base, fs.constants.W_OK);
