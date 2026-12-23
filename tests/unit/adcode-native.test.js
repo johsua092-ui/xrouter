@@ -15,13 +15,16 @@ import { getProviderIconSrc } from "../../src/shared/utils/providerIcon.js";
 import {
   ADCODE_CHAT_URL,
   ADCODE_USAGE_URL,
+  ADCODE_USER_AGENT,
   AdcodeExecutor,
   buildAdcodeGatewayHeaders,
+  buildAdcodeUsageHeaders,
   clearAdcodeTokenCache,
   parseAdcodeIdentity,
   resolveAdcodeIdToken,
   sanitizeAdcodePayload,
 } from "../../open-sse/executors/adcode.js";
+import { getRecipe } from "../../open-sse/recipe/adcodeRecipe.js";
 import { getAdcodeUsage } from "../../open-sse/services/usage/adcode.js";
 import {
   ADCODE_GITHUB_CLIENT_ID,
@@ -209,7 +212,23 @@ describe("ADCode executor payload sanitization, bounded token cache, and 401 ret
     expect(cancelSpy).toHaveBeenCalledTimes(1);
     expect(transformedBody.temperature).toBeUndefined();
     expect(transformedBody.stream).toBe(false);
+
+    const recipe = getRecipe();
+    expect(recipe.ua).toBe("ADCode/3.1.0");
+    expect(ADCODE_USER_AGENT).toBe(recipe.ua);
+    expect(buildAdcodeGatewayHeaders("tok")).toEqual({
+      "content-type": "application/json",
+      accept: "text/event-stream, application/json",
+      authorization: "Bearer tok",
+      "user-agent": recipe.ua,
+      ...recipe.headers,
+    });
     expect(buildAdcodeGatewayHeaders("tok")["x-adcode-ai-source"]).toBe("agent");
+    expect(buildAdcodeUsageHeaders("tok")).toEqual({
+      authorization: "Bearer tok",
+      accept: "application/json",
+      "user-agent": recipe.ua,
+    });
   });
 });
 

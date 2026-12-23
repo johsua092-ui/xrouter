@@ -1,5 +1,6 @@
 import {
   ADCODE_USAGE_URL,
+  buildAdcodeUsageHeaders,
   resolveAdcodeIdToken,
 } from "../../executors/adcode.js";
 import { fetchWithTimeout, parseResetTime, toFiniteNumber } from "./shared.js";
@@ -21,10 +22,7 @@ export async function getAdcodeUsage(connection, proxyOptions = null) {
     ADCODE_USAGE_URL,
     {
       method: "GET",
-      headers: {
-        authorization: `Bearer ${idToken}`,
-        accept: "application/json",
-      },
+      headers: buildAdcodeUsageHeaders(idToken),
     },
     10_000,
     proxyOptions,
@@ -39,10 +37,7 @@ export async function getAdcodeUsage(connection, proxyOptions = null) {
         ADCODE_USAGE_URL,
         {
           method: "GET",
-          headers: {
-            authorization: `Bearer ${idToken}`,
-            accept: "application/json",
-          },
+          headers: buildAdcodeUsageHeaders(idToken),
         },
         10_000,
         proxyOptions,

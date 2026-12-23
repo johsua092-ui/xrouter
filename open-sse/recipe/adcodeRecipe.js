@@ -19,13 +19,14 @@ import crypto from "node:crypto";
 
 const SALT = "xrouter-adcode-recipe-v2";
 const BLOB =
-  "yf1q6a5M4lMEymPnEmiunHGNX+miZppvLNSby+EN+iKCkYV8+ICEK24jo3HYuzPUnXiKOcPOVIZy" +
-  "I27pYilNYpy17qczZEbTJBvyN/+hKQNIaqcZ5J6/xAuBhBcAQOe1LPsXGnxoG/gflmhOkNxfeP7y" +
-  "SyvQDoeFbeeSWuI/rHTNgjWKezNpc8K0aAK4TPrYpW+QpaRAY5GVupu5MPJdr2yyO/eNW/DzZpHg" +
-  "zEcXVGdUKXxfyf82jQPKm1YyLH/A+w2b79i9XxkWbqVCFyNBEPrpKPWD9/8P0MSezwADipzR33m8" +
-  "mxCx/S7bDUAnqvPfQti+QIdzF6FsPDe96k/bPsBHoNlJ5wrsgNBu9L1AOAXljMwFgBsFk51JRmP8" +
-  "rpWht3GfvUZ5mQo+BMfG4ENRUkR7Cv5MAxzCoQoC/cOD04T7+NZu6NVEWkngmRf9wmj5lmJqB9Ox" +
-  "KVHD84ngTQ0NhjLxhOw8712ZdsAXgQ==";
+  "X5DD7i3aUCYprKS6fs/bVgEiFS9l2Tf2TA7f1WlEUCIzJX8SOry8yDYepxQB/ApYyhBC5SuhENwb" +
+  "U6rEwcPjnK4bHpRoytlG5x7j4/DBLVaFA6HryIgMwXZTV/Wnx046QO/wms+28fm+7eun7G4yDlRk" +
+  "oEM6E5daKRkwwmazVt5uqaPqLiLWXnMcnhdg2F+lj0BYWB+7+YQfC7PUUXOAA+fnZR7k/mCusgr" +
+  "gZ9KicLuGLfVOrdM/yFS6+QrSB0xjI+hqHWqucv84dtc710U3miPo3o3vs0mBzswS9x0NsJwwu8" +
+  "ysyjbHOWw3cF/941HpOitVwhhfgiENBG/Em4oHK4wXgqos1ENk2qbpDjti8YIKyvWL39vKo/RvXF" +
+  "WqnzlETRAj1Sj4X3wp2lSGtxNVW+tSXk1486zG2lWAY1Tt0CM0KRyuqS5VL+igjLGKx5wlVA8mUd" +
+  "Lzu733iD6pUJuWvOoWtEYljAOT0WrTTj8/h1bVWWRLN+IJjIrGXuBse52J7A4AdKtSgqHMSSM9m" +
+  "F6+BLpvnudRWdz0ZoUZ6iY00uvQrEi8dGv4Ap5UNA/8No61eww=";
 
 function deriveKey() {
   return crypto.createHash("sha256")

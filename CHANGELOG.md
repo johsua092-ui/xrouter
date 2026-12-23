@@ -1,3 +1,9 @@
+# v0.2.3 (2026-12-23)
+
+### Improvement — ADCode 3.1.0 Recipe & Gateway Header Alignment
+
+- **ADCode 3.1.0 recipe & header synchronization** (`open-sse/recipe/adcodeRecipe.js`, `open-sse/executors/adcode.js`, `open-sse/services/usage/adcode.js`, `src/lib/oauth/services/adcode.js`, `tests/unit/adcode-native.test.js`) — updated the encrypted ADCode recipe metadata (`ua: "ADCode/3.1.0"`, `x-adcode-ai-source: "agent"`, `x-adcode-paid-credits: "0"`, `x-adcode-ai-persona: "coding-assistant"`, `x-adcode-platform: "win32"`), aligned `buildAdcodeGatewayHeaders()` to read recipe headers and `ADCODE_USER_AGENT`, introduced shared `buildAdcodeUsageHeaders()` across `AdcodeExecutor.getUsage()`, `getAdcodeUsage()`, and `verifyAdcodeGatewayAccount()`, and added unit assertions covering recipe-to-header parity.
+
 # v0.2.3 (2026-12-22)
 
 ### Bug Fix & Hardening — Request Debug Logger Storage & Retention, Antigravity Endpoint Order & Update Banner Status

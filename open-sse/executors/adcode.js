@@ -20,6 +20,14 @@ export const ADCODE_API_ORIGIN = RECIPE.website || "https://adcode.bluethenics.c
 export const ADCODE_CHAT_URL = RECIPE.chatUrl || `${ADCODE_API_ORIGIN}/v1/ai/tagflow/chat/completions`;
 export const ADCODE_USAGE_URL = RECIPE.usageUrl || `${ADCODE_API_ORIGIN}/v1/ai/tagflow/usage`;
 export const ADCODE_CONFIG_URL = `${ADCODE_API_ORIGIN}/v1/ai/tagflow/config`;
+export const ADCODE_USER_AGENT = RECIPE.ua || "ADCode/3.1.0";
+
+const DEFAULT_RECIPE_HEADERS = {
+  "x-adcode-ai-source": "agent",
+  "x-adcode-paid-credits": "0",
+  "x-adcode-ai-persona": "coding-assistant",
+  "x-adcode-platform": "win32",
+};
 
 const DEFAULT_FB_KEY = Buffer.from(
   "QUl6YVN5QVRaelg1RncySGpSMzRWeEIzVVFXVG1sanByQTV1WHFF",
@@ -221,9 +229,17 @@ export function buildAdcodeGatewayHeaders(idToken) {
     "content-type": "application/json",
     accept: "text/event-stream, application/json",
     authorization: `Bearer ${idToken}`,
-    "x-adcode-ai-source": "agent",
-    "x-adcode-paid-credits": "0",
-    "x-adcode-ai-persona": "coding-assistant",
+    "user-agent": ADCODE_USER_AGENT,
+    ...DEFAULT_RECIPE_HEADERS,
+    ...(RECIPE.headers && typeof RECIPE.headers === "object" ? RECIPE.headers : null),
+  };
+}
+
+export function buildAdcodeUsageHeaders(idToken) {
+  return {
+    authorization: `Bearer ${idToken}`,
+    accept: "application/json",
+    "user-agent": ADCODE_USER_AGENT,
   };
 }
 
@@ -280,10 +296,7 @@ export class AdcodeExecutor extends BaseExecutor {
         ADCODE_USAGE_URL,
         {
           method: "GET",
-          headers: {
-            authorization: `Bearer ${token}`,
-            accept: "application/json",
-          },
+          headers: buildAdcodeUsageHeaders(token),
           signal,
         },
         proxyOptions,
