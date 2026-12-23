@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { createProviderConnection } from "@/models";
 import {
   ADCODE_USAGE_URL,
+  buildAdcodeUsageHeaders,
   getAdcodeFirebaseKey,
 } from "open-sse/executors/adcode.js";
 
@@ -137,7 +138,7 @@ async function exchangeGithubAccessToken(githubAccessToken) {
 async function verifyAdcodeGatewayAccount(idToken) {
   const { ok, status, data } = await fetchJsonWithTimeout(ADCODE_USAGE_URL, {
     method: "GET",
-    headers: { authorization: `Bearer ${idToken}`, accept: "application/json" },
+    headers: buildAdcodeUsageHeaders(idToken),
   });
   if (status === 403 && data?.error?.code === "verify-account") {
     throw new Error("ADCode account is not verified yet. Please verify your email first.");
