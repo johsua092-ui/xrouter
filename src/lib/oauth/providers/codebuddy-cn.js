@@ -1,5 +1,13 @@
 import { CODEBUDDY_CONFIG } from "../constants/oauth.js";
 
+async function fetchOAuth(url, options) {
+  try {
+    const { proxyAwareFetch } = await import("open-sse/utils/proxyFetch.js");
+    if (typeof proxyAwareFetch === "function") return await proxyAwareFetch(url, options);
+  } catch { /* fall through to native fetch */ }
+  return fetch(url, options);
+}
+
 // CodeBuddy (Tencent) - Browser OAuth Polling Flow
 // 1. POST stateUrl → get { state, authUrl }
 // 2. Open authUrl in browser
@@ -8,7 +16,7 @@ const codebuddyCn = {
   config: CODEBUDDY_CONFIG,
   flowType: "device_code",
   requestDeviceCode: async (config) => {
-    const response = await fetch(`${config.stateUrl}?platform=${config.platform}`, {
+    const response = await fetchOAuth(`${config.stateUrl}?platform=${config.platform}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -38,7 +46,7 @@ const codebuddyCn = {
   pollToken: async (config, deviceCode) => {
     // CodeBuddy polls the token endpoint via GET with the state as a query
     // param (not POST/body) — matches the official CLI's /v2/plugin/auth/token?state=...
-    const response = await fetch(`${config.tokenUrl}?state=${encodeURIComponent(deviceCode)}`, {
+    const response = await fetchOAuth(`${config.tokenUrl}?state=${encodeURIComponent(deviceCode)}`, {
       method: "GET",
       headers: {
         Accept: "application/json",

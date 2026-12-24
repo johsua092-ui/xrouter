@@ -1,11 +1,22 @@
 import { CODEBUDDY_INTL_CONFIG } from "../constants/oauth.js";
 
+// OAuth state/token calls must go through the proxy-aware fetch: a direct
+// node fetch ignores connection/env proxies and fails with "fetch failed"
+// when the host cannot resolve or reach the upstream from behind a proxy.
+async function fetchOAuth(url, options) {
+  try {
+    const { proxyAwareFetch } = await import("open-sse/utils/proxyFetch.js");
+    if (typeof proxyAwareFetch === "function") return await proxyAwareFetch(url, options);
+  } catch { /* fall through to native fetch */ }
+  return fetch(url, options);
+}
+
 // CodeBuddy International — mirrors codebuddy-cn flow against the .ai domain.
 const codebuddyIntl = {
   config: CODEBUDDY_INTL_CONFIG,
   flowType: "device_code",
   requestDeviceCode: async (config) => {
-    const response = await fetch(`${config.stateUrl}?platform=${config.platform}`, {
+    const response = await fetchOAuth(`${config.stateUrl}?platform=${config.platform}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -33,7 +44,7 @@ const codebuddyIntl = {
     };
   },
   pollToken: async (config, deviceCode) => {
-    const response = await fetch(`${config.tokenUrl}?state=${encodeURIComponent(deviceCode)}`, {
+    const response = await fetchOAuth(`${config.tokenUrl}?state=${encodeURIComponent(deviceCode)}`, {
       method: "GET",
       headers: {
         Accept: "application/json",

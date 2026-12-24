@@ -470,11 +470,16 @@ export class OpenCodeExecutor extends BaseExecutor {
   // out on native fetch instead of erroring here.
   async execute(args) {
     const credentials = this.prepareRequestCredentials(args);
-    const directFetch = (url, options, proxyUrl) => opencodeTlsFetch(url, {
+    const directFetch = (url, options, proxyCtx) => opencodeTlsFetch(url, {
       method: options.method,
       headers: options.headers,
       body: options.body,
-    }, { signal: options.signal, proxyUrl });
+    }, {
+      signal: options.signal,
+      // proxyAwareFetch passes the resolved proxy as the third argument (string)
+      // or as { proxyUrl } when directFetchProxy is set; opencodeTlsFetch reads `proxy`.
+      proxy: (typeof proxyCtx === "string" ? proxyCtx : proxyCtx?.proxyUrl) || options.proxyUrl || "",
+    });
     // wreq-js tunnels the proxy itself; adapters that cannot must stay on undici.
     directFetch.proxyCapable = true;
     const run = () => super.execute({ ...args, credentials, directFetch });

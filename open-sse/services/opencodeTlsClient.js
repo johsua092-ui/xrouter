@@ -144,8 +144,8 @@ export function resetOpencodeTlsSession() {
  * Fetch through the impersonated-TLS session. Returns a native Response so
  * downstream `.body` / `.text()` / `.json()` consumers keep working unchanged.
  */
-export async function opencodeTlsFetch(url, init = {}, { signal, timeoutMs = DEFAULT_TIMEOUT_MS, proxy, onStreamError } = {}) {
-  const proxyUrl = proxy || init.proxy || "";
+export async function opencodeTlsFetch(url, init = {}, { signal, timeoutMs = DEFAULT_TIMEOUT_MS, proxy, proxyUrl: proxyUrlOpt, onStreamError } = {}) {
+  const proxyUrl = proxy || proxyUrlOpt || init.proxy || "";
   let cacheKey;
   let entry;
   let session;
