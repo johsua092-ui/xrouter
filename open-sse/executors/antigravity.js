@@ -7,8 +7,6 @@ import { HTTP_STATUS, STREAM_FIRST_CHUNK_TIMEOUT_MS } from "../config/runtimeCon
 import { resolveSessionId, toNumericSessionId } from "../utils/sessionManager.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { cleanJSONSchemaForAntigravity, normalizeGeminiContents } from "../translator/formats/gemini.js";
-import { DEFAULT_THINKING_AG_SIGNATURE, DEFAULT_THINKING_GEMINI_CLI_SIGNATURE } from "../config/defaultThinkingSignature.js";
-import { getGeminiThoughtSignature, getGeminiThoughtSignatureSync } from "../services/thoughtSignatureStore.js";
 import { cloakUser, outgoing } from "../services/antigravityPromptCloak.js";
 import { executeViaAgyCli, resolveAgyTransport } from "./agyCliExecutor.js";
 import { refusedPromptHint } from "./antigravityUpstreamError.js";
@@ -635,37 +633,13 @@ export class AntigravityExecutor extends BaseExecutor {
       if (isClaude && c.parts?.some(p => p.functionResponse)) {
         role = "user";
       }
-      // Strip thought-only parts, keep thoughtSignature on functionCall parts (Gemini 3+ requires it)
-      const parts = c.parts?.filter(p => {
-        if (p.thought && !p.functionCall) return false;
-        if (p.thoughtSignature && !p.functionCall && !p.text) return false;
-        return true;
-      });
-      // Gemini 3+ rejects functionCall parts without thoughtSignature. Clients (Claude Code, IDE)
-      // don't persist thoughtSignature in their history, so backfill from cache or default signature.
-      // In parallel function calls, only the first call needs a signature; siblings stay unsigned.
-      let firstFunctionCallSeen = false;
-      const modifiedParts = parts?.map(p => {
-        if (!p.functionCall) return p;
-        const callId = p.functionCall.id;
-        const cachedSig = callId ? getGeminiThoughtSignatureSync(callId, sessionId, body.model || model) : null;
-        const callSig = p.thoughtSignature || cachedSig || (!firstFunctionCallSeen ? DEFAULT_THINKING_AG_SIGNATURE : undefined);
-        firstFunctionCallSeen = true;
-        if (callSig) {
-          return { ...p, thoughtSignature: callSig };
-        }
-        if (p.thoughtSignature && !cachedSig) {
-          // Unsigned sibling call
-          const { thoughtSignature: _, ...rest } = p;
-          return rest;
-        }
-        return p;
-      });
+      // Keep signed parts in their original position; unsigned thought text is not replayable.
+      const parts = c.parts?.filter(p => !p.thought || p.functionCall || p.thoughtSignature || p.thought_signature);
 
       return {
         ...c,
         role,
-        parts: modifiedParts || parts || [],
+        parts: parts || [],
       };
     });
     const contents = cloakAntigravityUserContents(normalizeGeminiContents(rawContents, model));
@@ -825,26 +799,6 @@ export class AntigravityExecutor extends BaseExecutor {
   }
 
   async execute(input) {
-    // Restore persisted tool-call thought signatures from SQLite on cold RAM lookup.
-    const rawReqContents = input.body?.request?.contents;
-    if (Array.isArray(rawReqContents) && !isImageModel(input.model)) {
-      const sessionId = input.credentials?._clientSessionId || input.body.request.sessionId;
-      const sigModel = input.body.model || input.model;
-      const lookups = new Map();
-      const restored = await Promise.all(rawReqContents.map(async (content) => ({
-        ...content,
-        parts: await Promise.all((content.parts || []).map(async (part) => {
-          const id = part.functionCall?.id;
-          const signature = part.thoughtSignature;
-          if (!id || (signature && signature !== DEFAULT_THINKING_AG_SIGNATURE && signature !== DEFAULT_THINKING_GEMINI_CLI_SIGNATURE)) return part;
-          if (!lookups.has(id)) lookups.set(id, getGeminiThoughtSignature(id, sessionId, sigModel));
-          const saved = await lookups.get(id);
-          return saved ? { ...part, thoughtSignature: saved } : part;
-        })),
-      })));
-      input = { ...input, body: { ...input.body, request: { ...input.body.request, contents: restored } } };
-    }
-
     // The ACP transport is opt-in and off by default, so HTTP is unchanged for
     // every connection that has not asked for it (see agyCliExecutor.js).
     if (!isImageModel(input.model) && resolveAgyTransport(input.credentials) === "acp") {

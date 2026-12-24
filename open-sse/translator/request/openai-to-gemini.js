@@ -1,8 +1,6 @@
 import { register } from "../index.js";
 import { FORMATS } from "../formats.js";
-import { DEFAULT_THINKING_AG_SIGNATURE, DEFAULT_THINKING_GEMINI_CLI_SIGNATURE } from "../../config/defaultThinkingSignature.js";
 import { openaiToClaudeRequestForAntigravity } from "./openai-to-claude.js";
-import { getGeminiThoughtSignatureSync } from "../../services/thoughtSignatureStore.js";
 function generateUUID() {
   return crypto.randomUUID();
 }
@@ -75,7 +73,7 @@ function createToolCallIdUniquifier() {
 }
 
 // Core: Convert OpenAI request to Gemini format (base for all variants)
-function openaiToGeminiBase(model, body, stream, signature = DEFAULT_THINKING_AG_SIGNATURE, sessionId = null, skipSchemaClean = false) {
+function openaiToGeminiBase(model, body, stream, skipSchemaClean = false) {
   const result = {
     model: model,
     contents: [],
@@ -161,18 +159,7 @@ function openaiToGeminiBase(model, body, stream, signature = DEFAULT_THINKING_AG
       } else if (role === ROLE.ASSISTANT) {
         const parts = [];
 
-        // Thinking/reasoning → thought part with signature
-        if (msg.reasoning_content) {
-          parts.push({
-            thought: true,
-            text: msg.reasoning_content
-          });
-          parts.push({
-            thoughtSignature: signature,
-            text: ""
-          });
-        }
-
+        // Signed parts are restored only after the complete turn has been normalized.
         if (content) {
           const text = typeof content === "string" ? content : extractTextContent(content);
           if (text) {
@@ -182,18 +169,10 @@ function openaiToGeminiBase(model, body, stream, signature = DEFAULT_THINKING_AG
 
         if (msg.tool_calls && Array.isArray(msg.tool_calls)) {
           const toolCallIds = [];
-          let firstFunctionCallSeen = false;
           for (const tc of msg.tool_calls) {
             if (tc.type !== OPENAI_BLOCK.FUNCTION) continue;
 
             const args = tryParseJSON(tc.function?.arguments || "{}");
-            const cachedSig = tc.id ? getGeminiThoughtSignatureSync(tc.id, sessionId, model) : null;
-            // First call gets cached signature or fallback; sibling calls remain unsigned if no cached sig
-            const callSig = cachedSig || (!firstFunctionCallSeen ? signature : undefined);
-            firstFunctionCallSeen = true;
-
-            // Emitted id is uniquified; the thought-signature lookup above stays
-            // on the ORIGINAL id so a cached signature is still found. #4532
             const emitId = toolCallIdUniquifier.next(tc.id);
 
             const part = {
@@ -203,9 +182,6 @@ function openaiToGeminiBase(model, body, stream, signature = DEFAULT_THINKING_AG
                 args: args
               }
             };
-            if (callSig) {
-              part.thoughtSignature = callSig;
-            }
             parts.push(part);
             // The NAME travels with the pair for the same reason the id does:
             // tcID2Name is a conversation-wide id->name map, so a later call
@@ -319,12 +295,12 @@ function openaiToGeminiBase(model, body, stream, signature = DEFAULT_THINKING_AG
 
 // OpenAI -> Gemini (standard API)
 export function openaiToGeminiRequest(model, body, stream, credentials = null) {
-  return openaiToGeminiBase(model, body, stream, DEFAULT_THINKING_AG_SIGNATURE, credentials?._clientSessionId);
+  return openaiToGeminiBase(model, body, stream);
 }
 
 // OpenAI -> Gemini CLI (Cloud Code Assist)
 export function openaiToGeminiCLIRequest(model, body, stream, credentials = null, skipSchemaClean = false) {
-  const gemini = openaiToGeminiBase(model, body, stream, DEFAULT_THINKING_GEMINI_CLI_SIGNATURE, credentials?._clientSessionId, skipSchemaClean);
+  const gemini = openaiToGeminiBase(model, body, stream, skipSchemaClean);
   // Thinking is normalized centrally by applyThinking (thinkingUnified.js) after translation.
   // Note: openaiToGeminiBase already cleaned fn.parameters when !skipSchemaClean; avoid redundant 2nd pass.
   return gemini;
@@ -367,7 +343,7 @@ function wrapInCloudCodeEnvelope(model, geminiCLI, credentials = null, isAntigra
 }
 
 // Wrap Claude format in Cloud Code envelope for Antigravity
-function wrapInCloudCodeEnvelopeForClaude(model, claudeRequest, credentials = null, signature = DEFAULT_THINKING_AG_SIGNATURE, skipSchemaClean = false) {
+function wrapInCloudCodeEnvelopeForClaude(model, claudeRequest, credentials = null, skipSchemaClean = false) {
   const projectId = credentials?.projectId || generateProjectId();
 
   const envelope = {
@@ -407,15 +383,10 @@ function wrapInCloudCodeEnvelopeForClaude(model, claudeRequest, credentials = nu
       const parts = [];
 
       if (Array.isArray(msg.content)) {
-        let firstToolUseSeen = false;
         for (const block of msg.content) {
           if (block.type === CLAUDE_BLOCK.TEXT) {
             parts.push({ text: block.text });
           } else if (block.type === CLAUDE_BLOCK.TOOL_USE) {
-            const cachedSig = block.id ? getGeminiThoughtSignatureSync(block.id, credentials?._clientSessionId, model) : null;
-            const callSig = cachedSig || (!firstToolUseSeen ? signature : undefined);
-            firstToolUseSeen = true;
-
             const part = {
               functionCall: {
                 id: block.id,
@@ -423,9 +394,6 @@ function wrapInCloudCodeEnvelopeForClaude(model, claudeRequest, credentials = nu
                 args: block.input || {}
               }
             };
-            if (callSig) {
-              part.thoughtSignature = callSig;
-            }
             parts.push(part);
           } else if (block.type === CLAUDE_BLOCK.TOOL_RESULT) {
             let content = block.content;
@@ -510,7 +478,7 @@ export function openaiToAntigravityRequest(model, body, stream, credentials = nu
   const isAcp = resolveAgyTransport(credentials) === "acp";
   if (isClaudeModel(model)) {
     const claudeRequest = openaiToClaudeRequestForAntigravity(model, body, stream);
-    return wrapInCloudCodeEnvelopeForClaude(model, claudeRequest, credentials, DEFAULT_THINKING_AG_SIGNATURE, isAcp);
+    return wrapInCloudCodeEnvelopeForClaude(model, claudeRequest, credentials, isAcp);
   }
 
   const geminiCLI = openaiToGeminiCLIRequest(model, body, stream, credentials, isAcp);

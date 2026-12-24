@@ -25,14 +25,23 @@ describe("OpenCode Go model catalog", () => {
   it("matches the documented model IDs", () => {
     const ids = (PROVIDER_MODELS["opencode-go"] || []).map((m) => m.id);
     expect(ids).toEqual([
+      "gemini-4-argon-contributor",
       "deepseek-flash",
+      "step-5",
+      "glm-5.4",
+      "minimax-m4",
+      "qwen4-max",
+      "deepseek-v4.1-flash-fast",
+      "glm-5.3-fast",
+      "kimi-k3.1-pro-fast",
       "glm-5.3-flash", "glm-5.3", "glm-5.2", "glm-5.1", "glm-5", "kimi-k2.7-code", "kimi-k2.6", "kimi-k2.5", "kimi-k3", "kimi-k3.1-pro",
       "deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4.1-flash",
+      "iceman-contributor-free",
       "longcat-2.0", "mimo-v2.6-flash", "mimo-v2.6-pro", "mimo-v2.5", "mimo-v2.5-pro", "mimo-v2-pro", "mimo-v2-omni",
       "minimax-m3", "minimax-m2.7", "minimax-m2.5", "space-bunny-free",
       "qwen3.8-max", "qwen3.8-flash", "qwen3.7-max", "qwen3.7-plus", "qwen3.6-plus", "qwen3.5-plus",
       "hy4-preview", "hy3", "hy3-preview", "omen-alpha",
-      "grok-4.7", "grok-4.6", "grok-4.5", "gpt-5.6-luna", "gpt-6-luna",
+      "grok-4.7", "grok-4.6", "grok-4.5", "gpt-5.6-luna", "gpt-6-luna", "muse-wonder-1.0", "muse-ember-1.1",
       "muse-spark-1.2-contributor", "muse-spark-1.3-contributor",
       "claude-haiku-5-5", "jev-1.14",
     ]);
@@ -52,9 +61,10 @@ describe("OpenCode Go family fallback (unknown/passthrough ids)", () => {
   });
 
   it("keeps unknown minimax/qwen ids on the /messages lane too", () => {
-    for (const m of ["minimax-m9", "qwen4-max"]) {
+    for (const m of ["minimax-m9", "qwen5-max"]) {
       expect(getModelSupportedFormats("opencode-go", m)).toEqual(["openai", "claude"]);
     }
+    expect(getModelSupportedFormats("opencode-go", "qwen4-max")).toEqual(["claude"]);
   });
 
   it("curated entries win over the family regex", () => {
@@ -96,9 +106,9 @@ describe("OpenCode Go per-model supportedFormats", () => {
 });
 
 describe("OpenCode Go multi-endpoint transports", () => {
-  it("declares openai / claude / openai-responses transports", () => {
+  it("declares openai / claude / openai-responses / gemini transports", () => {
     const formats = (PROVIDERS["opencode-go"].transports || []).map((t) => t.format);
-    expect(formats).toEqual(["openai", "claude", "openai-responses"]);
+    expect(formats).toEqual(["openai", "claude", "openai-responses", "gemini"]);
   });
 
   it("resolveTransport picks the endpoint matching the client sourceFormat", () => {

@@ -92,6 +92,24 @@ export function getModelMeta(aliasOrId, modelId) {
   return findModel(PROVIDER_MODELS[aliasOrId], modelId, aliasOrId) || null;
 }
 
+const TIER_FALLBACKS = {
+  xhigh: ["xhigh", "high"],
+  max: ["max", "xhigh", "high"],
+  minimal: ["minimal", "low"],
+  high: ["high"],
+  medium: ["medium"],
+  low: ["low"],
+};
+
+function findTierEntry(models, baseId, level, aliasOrId) {
+  const candidates = TIER_FALLBACKS[level] || [level];
+  for (const tier of candidates) {
+    const entry = findModel(models, `${baseId}-${tier}`, aliasOrId);
+    if (entry) return { entry, tier };
+  }
+  return null;
+}
+
 export function getModelUpstreamId(aliasOrId, modelId, clientBody = null) {
   // Split off thinking suffix "(level)" so lookup hits the base id; re-append it to
   // the result so downstream applyThinking still sees the suffix (body.model is stripped separately).
@@ -102,27 +120,29 @@ export function getModelUpstreamId(aliasOrId, modelId, clientBody = null) {
 
   // Resolve requested thinking level from suffix or client request body
   const rawSuffix = suffix ? suffix.slice(1, -1).trim().toLowerCase() : "";
-  let tier = rawSuffix === "xhigh" || rawSuffix === "max" ? "high" : rawSuffix === "minimal" ? "low" : rawSuffix;
-  if (!tier && clientBody && typeof clientBody === "object") {
+  let level = rawSuffix;
+  if (!level && clientBody && typeof clientBody === "object") {
     const rawEffort = clientBody.reasoning_effort || clientBody.output_config?.effort || (typeof clientBody.reasoning === "object" ? clientBody.reasoning?.effort : null);
     if (typeof rawEffort === "string" && rawEffort) {
-      const v = rawEffort.toLowerCase().trim();
-      tier = v === "xhigh" || v === "max" ? "high" : v === "minimal" ? "low" : v;
+      level = rawEffort.toLowerCase().trim();
     } else if (clientBody.thinking && typeof clientBody.thinking === "object") {
       const b = Number(clientBody.thinking.budget_tokens);
       if (Number.isFinite(b) && b > 0) {
-        tier = b > 16384 ? "high" : b <= 4096 ? "low" : "medium";
+        level = b > 16384 ? "high" : b <= 4096 ? "low" : "medium";
       }
     }
   }
 
   // Look for tiered variant first if a tier was requested (e.g. gemini-3.8-flash-high)
-  const tieredId = tier ? `${baseId}-${tier}` : null;
-  const found = (tieredId && findModel(models, tieredId, aliasOrId)) || findModel(models, baseId, aliasOrId);
+  const tierHit = level ? findTierEntry(models, baseId, level, aliasOrId) : null;
+  const found = tierHit?.entry || findModel(models, baseId, aliasOrId);
   const resolvedId = found?.upstreamModelId || found?.id;
   if (resolvedId) {
     const presetMatch = resolvedId.match(/\([^()]+\)\s*$/);
     const presetSuffix = presetMatch?.[0] || "";
+    const presetTier = presetSuffix ? presetSuffix.slice(1, -1).trim().toLowerCase() : "";
+    const fallbacks = TIER_FALLBACKS[level];
+    const tier = tierHit?.tier || (presetTier && fallbacks?.includes(presetTier) ? presetTier : (fallbacks?.at(-1) ?? level));
     const resolvedBase = presetSuffix ? resolvedId.slice(0, presetMatch.index).trim() : resolvedId;
     return resolvedBase + (suffix || (presetSuffix && tier ? `(${tier})` : presetSuffix));
   }

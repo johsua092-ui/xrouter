@@ -3,7 +3,7 @@ import { HTTP_STATUS } from "../config/runtimeConfig.js";
 import { refreshWithRetry } from "../services/tokenRefresh.js";
 import * as executorsMod from "../executors/index.js";
 import { getImageAdapter } from "./imageProviders/index.js";
-import { urlToBase64 } from "./imageProviders/_base.js";
+import { readImageUsage, urlToBase64 } from "./imageProviders/_base.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 
 function serializeRequestBody(requestBody) {
@@ -54,39 +54,26 @@ export async function handleImageGenerationCore({
     );
   }
 
-  const proxyOptions = customProxyOptions || {
-    connectionProxyEnabled: credentials?.providerSpecificData?.connectionProxyEnabled === true,
-    connectionProxyUrl: credentials?.providerSpecificData?.connectionProxyUrl || "",
-    connectionNoProxy: credentials?.providerSpecificData?.connectionNoProxy || "",
-    vercelRelayUrl: credentials?.providerSpecificData?.vercelRelayUrl || "",
-    proxyPoolId: credentials?.providerSpecificData?.connectionProxyPoolId || null,
-    strictProxy: credentials?.providerSpecificData?.strictProxy === true,
-  };
-
-  if (proxyOptions.vercelRelayUrl) {
-    const connectionName = credentials?.connectionName || credentials?.connectionId || "unknown";
-    const poolId = credentials?.providerSpecificData?.connectionProxyPoolId || "none";
-    log?.info?.("PROXY", `${provider.toUpperCase()} | ${model} | conn=${connectionName} | pool=${poolId} | vercel-relay=${proxyOptions.vercelRelayUrl}`);
-  } else if (proxyOptions.connectionProxyEnabled && proxyOptions.connectionProxyUrl) {
-    let maskedProxyUrl = proxyOptions.connectionProxyUrl;
-    try {
-      const parsed = new URL(proxyOptions.connectionProxyUrl);
-      const host = parsed.hostname || "";
-      const port = parsed.port ? `:${parsed.port}` : "";
-      const protocol = parsed.protocol || "http:";
-      maskedProxyUrl = `${protocol}//${host}${port}`;
-    } catch {
-      // Keep raw if URL parsing fails
-    }
-
-    const poolId = credentials?.providerSpecificData?.connectionProxyPoolId || "none";
-    const connectionName = credentials?.connectionName || credentials?.connectionId || "unknown";
-    log?.info?.("PROXY", `${provider.toUpperCase()} | ${model} | conn=${connectionName} | pool=${poolId} | url=${maskedProxyUrl}`);
-  }
-
   if (proxyOptions.connectionProxyEnabled && proxyOptions.connectionNoProxy) {
     const connectionName = credentials?.connectionName || credentials?.connectionId || "unknown";
     log?.debug?.("PROXY", `${provider.toUpperCase()} | ${model} | conn=${connectionName} | no_proxy=${proxyOptions.connectionNoProxy}`);
+  }
+
+  async function reportSuccess(tokens) {
+    if (tokens) await onUsage?.(tokens);
+    await onRequestSuccess?.(tokens);
+  }
+
+  async function normalizeResult(raw) {
+    const normalized = adapter.normalize(raw, body.prompt);
+    const result = normalized.created && Array.isArray(normalized.data) ? normalized : raw;
+    // Some adapters return a prompt-only placeholder when no image was generated.
+    const hasImage = Array.isArray(result?.data) && result.data.some((item) => item?.b64_json || item?.url);
+    if (hasImage && !raw.error && !raw.response?.error) {
+      const usage = readImageUsage(raw.usageMetadata ?? raw.response?.usageMetadata ?? raw.usage);
+      await reportSuccess(usage?.tokens);
+    }
+    return result;
   }
 
   // Executor-delegating adapters: skip manual URL/headers/body, use the proven executor flow
@@ -94,9 +81,7 @@ export async function handleImageGenerationCore({
     try {
       log?.debug?.("IMAGE", `${provider.toUpperCase()} | ${model} | prompt="${body.prompt.slice(0, 50)}..." (executor)`);
       const responseBody = await adapter.executeViaExecutor(model, body, credentials, log, proxyOptions);
-      if (onRequestSuccess) await onRequestSuccess();
-      const normalized = adapter.normalize(responseBody, body.prompt);
-      const finalBody = (normalized.created && Array.isArray(normalized.data)) ? normalized : responseBody;
+      const finalBody = await normalizeResult(responseBody);
 
       if (binaryOutput) {
         const first = finalBody.data?.[0];
@@ -211,15 +196,14 @@ export async function handleImageGenerationCore({
         headers,
         log,
         streamToClient,
-        onRequestSuccess,
-        onUsage,
+        onRequestSuccess: reportSuccess,
         url,
         requestBody,
         model,
         body,
         proxyOptions,
       });
-      // Codex streaming case: returns an SSE Response directly
+      // The stream reports success only after receiving a final image.
       if (parsed?.sseResponse) {
         return { success: true, response: parsed.sseResponse };
       }
@@ -230,13 +214,7 @@ export async function handleImageGenerationCore({
     return createErrorResult(HTTP_STATUS.BAD_GATEWAY, parseError.message || `Invalid response from ${provider}`);
   }
 
-  if (onRequestSuccess) await onRequestSuccess();
-
-  // Normalize → OpenAI-compatible shape
-  const normalized = adapter.normalize(parsed, body.prompt);
-
-  // Already in OpenAI shape? skip re-normalize
-  const finalBody = (normalized.created && Array.isArray(normalized.data)) ? normalized : parsed;
+  const finalBody = await normalizeResult(parsed);
 
   // Binary output: decode first b64_json (or fetch url) into raw bytes
   if (binaryOutput) {

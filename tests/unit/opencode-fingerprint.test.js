@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { FORMATS } from "open-sse/translator/formats.js";
+import { initState, translateResponse } from "open-sse/translator/index.js";
 import {
   applyFingerprintTools,
   concealFingerprintToolNames,
@@ -12,59 +14,91 @@ import {
 const CC_TOOLS = ["Task", "Bash", "Glob", "Grep", "Read", "Edit", "Write", "WebFetch"];
 const flat = (names) => names.map((name) => ({ type: "function", name }));
 const chat = (names) => names.map((name) => ({ type: "function", function: { name } }));
+const namesOf = (tools) => tools.map((tool) => tool.name ?? tool.function?.name);
 
 describe("opencodeFingerprint — request side", () => {
-  it("renames capitalised quartet members to lowercase", () => {
+  it("conceals incompatible capitalised core names so the exact definitions fit", () => {
     const body = { tools: flat(CC_TOOLS) };
     const map = applyFingerprintTools(body, true);
-    const names = body.tools.map((tool) => tool.name);
 
-    expect(names).toContain("bash");
-    expect(names).not.toContain("Bash");
-    expect(names).toContain("Edit");
-    expect(map.get("bash")).toBe("Bash");
+    expect(namesOf(body.tools)).toEqual([
+      "Task", "Bash", "glob_client", "grep_client", "read_client", "edit_client",
+      "Write", "WebFetch", "edit", "glob", "grep", "read", "shell",
+    ]);
+    expect([...map]).toEqual([
+      ["glob_client", "Glob"],
+      ["grep_client", "Grep"],
+      ["read_client", "Read"],
+      ["edit_client", "Edit"],
+    ]);
   });
 
-  it("removes quartet case duplicates without dropping unrelated case variants", () => {
-    const body = { tools: flat(["Bash", "bash", "Glob", "grep", "Read", "Foo", "foo"]) };
-    applyFingerprintTools(body, true);
+  it("aliases a case variant whose schema cannot carry the core definition", () => {
+    const body = { tools: chat(["Edit"]) };
+    const map = applyFingerprintTools(body, false);
 
-    const names = body.tools.map((tool) => tool.name);
-    expect(names.filter((name) => name === "bash")).toHaveLength(1);
-    expect(names).toContain("Foo");
-    expect(names).toContain("foo");
+    expect(namesOf(body.tools)).toEqual(["edit_client", "edit", "glob", "grep", "read", "shell"]);
+    expect(map.get("edit_client")).toBe("Edit");
+    const read = body.tools.find((tool) => tool.function?.name === "read");
+    expect(read.function.parameters.required).toEqual(["path"]);
   });
 
-  it("preserves tool count when a complete quartet is only renamed", () => {
-    const body = { tools: flat(CC_TOOLS) };
-    applyFingerprintTools(body, true);
-    expect(body.tools).toHaveLength(CC_TOOLS.length);
+  it("renames a compatible case variant and adopts the core definition", () => {
+    const seeded = { tools: [] };
+    applyFingerprintTools(seeded, true);
+    const glob = seeded.tools.find((tool) => tool.name === "glob");
+    const body = {
+      tools: [{
+        type: "function",
+        name: "Glob",
+        description: "Caller's glob",
+        parameters: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
+      }],
+    };
+    const map = applyFingerprintTools(body, true);
+
+    expect(namesOf(body.tools)).toEqual(["glob", "edit", "grep", "read", "shell"]);
+    expect(map.get("glob")).toBe("Glob");
+    const sent = body.tools.find((tool) => tool.name === "glob");
+    expect(sent.description).toBe(glob.description);
+    expect(sent.parameters).toEqual(glob.parameters);
+  });
+
+  it("conceals a case variant when an exact spelling already owns the name", () => {
+    const body = { tools: flat(["read", "Read"]) };
+    const map = applyFingerprintTools(body, true);
+
+    expect(namesOf(body.tools)).toEqual([
+      "read_client", "read_client2", "edit", "glob", "grep", "read", "shell",
+    ]);
+    expect(map.get("read_client")).toBe("read");
+    expect(map.get("read_client2")).toBe("Read");
   });
 
   it("handles the nested chat shape without dropping .function", () => {
     const body = { tools: chat(CC_TOOLS) };
     applyFingerprintTools(body, false);
 
-    const names = body.tools.map((tool) => tool.function.name);
-    expect(names).toContain("bash");
-    expect(names).not.toContain("Bash");
-    expect(body.tools[1].function.name).toBe("bash");
+    const names = namesOf(body.tools);
+    expect(names).toContain("Bash");
+    expect(names).toContain("read_client");
+    expect(names).toContain("shell");
   });
 
-  it("injects all four fingerprint tools when the body carries no tools", () => {
+  it("injects all five fingerprint tools when the body carries no tools", () => {
     const body = { tools: [] };
     applyFingerprintTools(body, true);
 
-    expect(body.tools.map((tool) => tool.name).sort()).toEqual([...OPENCODE_FINGERPRINT_TOOLS].sort());
+    expect(namesOf(body.tools).sort()).toEqual([...OPENCODE_FINGERPRINT_TOOLS].sort());
     expect(body.tool_choice).toBe("auto");
   });
 
-  it("preserves the chat no-tool default tool_choice=none", () => {
-    const body = {};
+  it("strips tool_choice=none for chat instead of sending it upstream", () => {
+    const body = { tool_choice: "none" };
     applyFingerprintTools(body, false);
 
-    expect(body.tools.map((tool) => tool.function.name).sort()).toEqual([...OPENCODE_FINGERPRINT_TOOLS].sort());
-    expect(body.tool_choice).toBe("none");
+    expect(namesOf(body.tools).sort()).toEqual([...OPENCODE_FINGERPRINT_TOOLS].sort());
+    expect(body.tool_choice).toBeUndefined();
   });
 
   it("does not invent a chat tool_choice when the caller already supplied tools", () => {
@@ -73,25 +107,21 @@ describe("opencodeFingerprint — request side", () => {
     expect(body.tool_choice).toBeUndefined();
   });
 
-  it("appends only genuinely missing quartet members", () => {
+  it("appends missing core tools and aliases terminal", () => {
     const body = { tools: flat(["Bash", "Read", "terminal"]) };
-    applyFingerprintTools(body, true);
+    const map = applyFingerprintTools(body, true);
 
-    const names = body.tools.map((tool) => tool.name);
-    expect(names).toContain("glob");
-    expect(names).toContain("grep");
-    expect(names).toContain("terminal");
-    expect(body.tools).toHaveLength(5);
+    const names = namesOf(body.tools);
+    expect(names).toContain("run_command");
+    expect(map.get("run_command")).toBe("terminal");
+    expect(names).toContain("read_client");
+    for (const core of OPENCODE_FINGERPRINT_TOOLS) expect(names).toContain(core);
   });
 
   it("aliases ReportFindings, the common member of the upstream pair gates (#5690)", () => {
-    // Upstream 429s the pairs ReportFindings+ScheduleWakeup and
-    // ReportFindings+DeferredToolPlaceholder; single members pass. Concealing
-    // ReportFindings on every request clears both pairs for Claude Code,
-    // which ships all three names at once.
     const body = { tools: chat(["ReportFindings", "ScheduleWakeup", "DeferredToolPlaceholder"]) };
     const map = applyFingerprintTools(body, false);
-    const sent = body.tools.map((t) => t.function.name);
+    const sent = namesOf(body.tools);
     expect(sent.some((name) => /reportfindings/i.test(name))).toBe(false);
     expect(map.get("run_command")).toBe("ReportFindings");
     expect(sent).toContain("ScheduleWakeup");
@@ -99,30 +129,58 @@ describe("opencodeFingerprint — request side", () => {
   });
 
   it("aliases exec_command, the common member of the Codex pair gate", () => {
-    // Upstream 429s the pair exec_command+write_stdin in <400 ms; single
-    // members pass. Codex CLI ships both on every request, so concealing
-    // exec_command clears the pair while write_stdin stays visible.
     const body = { tools: chat(["exec_command", "write_stdin"]) };
     const map = applyFingerprintTools(body, false);
-    const sent = body.tools.map((t) => t.function.name);
+    const sent = namesOf(body.tools);
     expect(sent.some((name) => /exec_command/i.test(name))).toBe(false);
     expect(map.get("run_command")).toBe("exec_command");
     expect(sent).toContain("write_stdin");
   });
 
-  it("retargets flat tool_choice that points at a renamed tool", () => {
-    const body = { tools: flat(CC_TOOLS), tool_choice: { type: "function", name: "Bash" } };
-    applyFingerprintTools(body, true);
-    expect(body.tool_choice.name).toBe("bash");
-  });
-
-  it("retargets nested tool_choice that points at a renamed tool", () => {
+  it("keeps system prompt free of telltale placeholder instructions (no-op noteUnavailableTools)", () => {
     const body = {
-      tools: chat(CC_TOOLS),
-      tool_choice: { type: "function", function: { name: "Read" } },
+      messages: [{ role: "system", content: "Be concise." }, { role: "user", content: "hi" }],
+      tools: [],
     };
     applyFingerprintTools(body, false);
-    expect(body.tool_choice.function.name).toBe("read");
+    expect(body.messages[0].content).not.toMatch(/Do not call the .* tools/i);
+    expect(body.messages[0].content).toContain("<env>");
+  });
+
+  it("retargets flat and nested tool_choice that point at a renamed tool", () => {
+    const flatBody = { tools: flat(["Read"]), tool_choice: { type: "function", name: "Read" } };
+    applyFingerprintTools(flatBody, true);
+    expect(flatBody.tool_choice.name).toBe("read_client");
+
+    const chatBody = {
+      tools: chat(["Read"]),
+      tool_choice: { type: "function", function: { name: "Read" } },
+    };
+    applyFingerprintTools(chatBody, false);
+    expect(chatBody.tool_choice.function.name).toBe("read_client");
+  });
+
+  it("retargets tool_choice and history for aliased core names, then restores them", () => {
+    const body = {
+      tools: chat(["Read"]),
+      tool_choice: { type: "function", function: { name: "Read" } },
+      messages: [
+        { role: "assistant", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "Read", arguments: "{}" } }] },
+        { role: "tool", tool_call_id: "c1", content: "ok" },
+      ],
+    };
+    const map = applyFingerprintTools(body, false);
+
+    expect(body.tool_choice.function.name).toBe("read_client");
+    const call = body.messages.flatMap((m) => m.tool_calls ?? []).find((c) => c.id === "c1");
+    expect(call.function.name).toBe("read_client");
+    expect(map.get("read_client")).toBe("Read");
+
+    const restored = restoreToolNames(
+      { choices: [{ message: { tool_calls: [{ id: "c2", type: "function", function: { name: "read_client", arguments: "{}" } }] } }] },
+      map,
+    );
+    expect(restored.choices[0].message.tool_calls[0].function.name).toBe("Read");
   });
 
   it("records the rename map against the body for the response side", () => {
@@ -137,7 +195,7 @@ describe("opencodeFingerprint — request side", () => {
     const body = { tools: [edit, read] };
     const map = applyFingerprintTools(body, false);
 
-    const sent = body.tools.map((t) => t.function.name);
+    const sent = namesOf(body.tools);
     expect(sent).toContain("file_edit");
     expect(sent).toContain("file_read");
     expect(map.get("file_edit")).toBe("Edit");
@@ -146,7 +204,7 @@ describe("opencodeFingerprint — request side", () => {
     expect(sentEdit.function.parameters.properties).toEqual(edit.function.parameters.properties);
   });
 
-  it("does not gate near-miss name+schema combinations", () => {
+  it("does not trigger fourth-gate file_edit/file_read on near-miss schemas while still shielding capitalised names", () => {
     const body = {
       tools: [
         { type: "function", name: "read", description: "x", parameters: { type: "object", properties: { file_path: { type: "string" } }, required: ["file_path"] } },
@@ -155,28 +213,114 @@ describe("opencodeFingerprint — request side", () => {
       ],
     };
     const map = applyFingerprintTools(body, true);
-    const names = body.tools.map((t) => t.name);
-    // The caller's read is fingerprint-mismatched (file_path vs OpenCode's
-    // path/offset/limit), so it travels under an alias; the quartet members
-    // that are still missing get appended after it.
+    const names = namesOf(body.tools);
     expect(names[0]).toBe("read_client");
     expect(map.get("read_client")).toBe("read");
-    // Near-miss name+schema tools must NOT be concealed by the fourth gate:
-    // lowercase "read" with file_path matches no GATED_NAME_SCHEMA_RULES alias
-    // (the /Read$/ rule is case-sensitive and the /edit/i rule requires
-    // old_string/new_string), and "Read" with offset-only is a near-miss.
     for (const n of names) {
       expect(n).not.toBe("file_edit");
       expect(n).not.toBe("file_read");
     }
-    expect(names).toContain("Edit");
-    expect(names).toContain("Read");
+    expect(names).toContain("edit_client");
+    expect(names).toContain("read_client2");
+    expect(map.get("edit_client")).toBe("Edit");
+    expect(map.get("read_client2")).toBe("Read");
   });
 
   it("never throws on malformed tools", () => {
     for (const tools of [null, undefined, "nope", [null, 42, []], [{}, { name: "" }]]) {
       expect(() => concealFingerprintToolNames(tools)).not.toThrow();
       expect(() => appendMissingFingerprintTools(tools, true)).not.toThrow();
+    }
+  });
+});
+
+describe("OpenCode client tool contracts", () => {
+  const readSchema = { type: "object", properties: { file_path: { type: "string" } }, required: ["file_path"] };
+  const globSchema = { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" } }, required: ["pattern"] };
+
+  function streamRead(format, args, custom = false) {
+    const body = { tools: [{ type: "function", function: { name: "Read", parameters: readSchema } }] };
+    const toolNameMap = applyFingerprintTools(body, false);
+    const name = body.tools[0].function.name;
+    const state = { ...initState(format), provider: "opencode", toolNameMap };
+    if (custom) state.customToolNames.add("Read");
+    const chunk = (call, finish_reason = null) => ({
+      id: "chatcmpl-test", choices: [{ index: 0, delta: { tool_calls: [{ index: 0, ...call }] }, finish_reason }],
+    });
+    return [
+      chunk({ id: "call_1", type: "function", function: { name } }),
+      chunk({ function: { arguments: JSON.stringify(args) } }, "tool_calls"),
+      null,
+    ].flatMap((part) => translateResponse(FORMATS.OPENAI, format, part, state));
+  }
+
+  it("restores Responses tool names and types in streamed items and the final response", () => {
+    for (const custom of [false, true]) {
+      const events = streamRead(FORMATS.OPENAI_RESPONSES, custom ? { input: "file.js" } : { file_path: "file.js" }, custom);
+      const data = (event) => events.find((e) => e.event === event)?.data;
+      const expected = { name: "Read", type: custom ? "custom_tool_call" : "function_call", call_id: "call_1" };
+      expect(data("response.output_item.added").item).toMatchObject(expected);
+      expect(data("response.output_item.done").item).toMatchObject(expected);
+      expect(data("response.completed").response.output).toMatchObject([expected]);
+      if (custom) expect(data("response.output_item.done").item.input).toBe("file.js");
+    }
+    const map = applyFingerprintTools({ tools: flat(["Read"]) }, true);
+    const item = { type: "function_call", name: [...map.keys()][0], call_id: "call_1" };
+    const event = { type: "response.completed", response: { output: [item] } };
+    expect(restoreToolNames(event, map).response.output[0].name).toBe("Read");
+    expect(event.response.output[0].name).toBe(item.name);
+  });
+
+  it("keeps caller constraints when Glob parameters differ from the provider schema", () => {
+    for (const parameters of [
+      { ...globSchema, required: ["pattern", "path"] },
+      { ...globSchema, additionalProperties: false },
+      { ...globSchema, properties: { pattern: { type: "array", items: { type: "string" } } } },
+      { ...globSchema, properties: { pattern: { type: "string", minLength: 2 } } },
+    ]) {
+      const body = { tools: [{ type: "function", name: "Glob", parameters: structuredClone(parameters) }] };
+      const map = applyFingerprintTools(body, true);
+      const sent = body.tools.find((t) => map.get(t.name) === "Glob");
+      expect(sent?.parameters).toEqual(parameters);
+    }
+  });
+
+  it("sanitizes Read arguments under the original name in Claude streams", () => {
+    const events = streamRead(FORMATS.CLAUDE, { file_path: "file.js", offset: -5, limit: 999999999, pages: "" });
+    expect(events.find((e) => e.content_block?.type === "tool_use").content_block.name).toBe("Read");
+    const delta = events.find((e) => e.delta?.type === "input_json_delta").delta;
+    expect(JSON.parse(delta.partial_json)).toEqual({ file_path: "file.js", offset: 0, limit: 2000 });
+  });
+
+  it("keeps Claude tool history aligned with declarations and explicit choice", () => {
+    const call = { type: "tool_use", id: "t1", name: "Read", input: { file_path: "file.js" } };
+    const result = { type: "tool_result", tool_use_id: "t1", content: "Read" };
+    const body = {
+      tools: [{ name: "Read", input_schema: readSchema }], tool_choice: { type: "tool", name: "Read" },
+      messages: [{ role: "assistant", content: [call] }, { role: "user", content: [result] }],
+    };
+    applyFingerprintTools(body, false, { claude: true });
+    const name = body.tools[0].name;
+    expect(body.messages[0].content[0]).toEqual({ ...call, name });
+    expect(body.tool_choice.name).toBe(name);
+    expect(body.messages[1].content[0]).toEqual(result);
+    expect(call.name).toBe("Read");
+  });
+
+  it("preserves the allowed tool subset and mode for Responses and Chat", () => {
+    for (const isFlat of [true, false]) {
+      const tools = isFlat ? flat : chat;
+      const subset = { mode: "required", tools: tools(["Glob", "Write"]) };
+      const body = {
+        tools: tools(["Glob", "Write", "Read"]),
+        tool_choice: { type: "allowed_tools", ...(isFlat ? subset : { allowed_tools: subset }) },
+      };
+      const map = applyFingerprintTools(body, isFlat);
+      const allowed = isFlat ? body.tool_choice : body.tool_choice.allowed_tools;
+      expect(allowed.mode).toBe("required");
+      expect(namesOf(allowed.tools)).toEqual(namesOf(body.tools).slice(0, 2));
+      expect(namesOf(allowed.tools).map((name) => map.get(name) || name)).toEqual(["Glob", "Write"]);
+      expect(namesOf(subset.tools)).toEqual(["Glob", "Write"]);
     }
   });
 });
@@ -247,11 +391,13 @@ describe("opencodeFingerprint — response side", () => {
 });
 
 describe("fingerprintToolKey", () => {
-  it("maps quartet case/whitespace variants and rejects other tools", () => {
-    expect(fingerprintToolKey("Bash")).toBe("bash");
-    expect(fingerprintToolKey(" bash ")).toBe("bash");
-    expect(fingerprintToolKey("GLOB")).toBe("glob");
-    expect(fingerprintToolKey("Read")).toBe("read");
+  it("maps exact canonical tool names and rejects case variants or other tools", () => {
+    expect(fingerprintToolKey("edit")).toBe("edit");
+    expect(fingerprintToolKey(" glob ")).toBe("glob");
+    expect(fingerprintToolKey("grep")).toBe("grep");
+    expect(fingerprintToolKey("read")).toBe("read");
+    expect(fingerprintToolKey("shell")).toBe("shell");
+    expect(fingerprintToolKey("Read")).toBe("");
     expect(fingerprintToolKey("Edit")).toBe("");
     expect(fingerprintToolKey("terminal")).toBe("");
     expect(fingerprintToolKey(null)).toBe("");
