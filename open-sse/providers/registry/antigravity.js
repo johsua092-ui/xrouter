@@ -1,4 +1,8 @@
+import { AG_HELIUM_DEFAULT, AG_HELIUM_MODELS } from "../../config/models.js";
 import { ANTIGRAVITY_IDE_BASE_URL, ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_OAUTH_CLIENT } from "../shared.js";
+import { antigravityToolFallback } from "../../config/defaultThinkingSignature.js";
+
+export const ANTIGRAVITY_AICODE_SCOPE = "https://www.googleapis.com/auth/aicode";
 
 export default {
   id: "antigravity",
@@ -24,6 +28,7 @@ export default {
       ANTIGRAVITY_IDE_BASE_URL,
     ],
     format: "antigravity",
+    thinkingReplay: { importedToolFallback: antigravityToolFallback },
     // Argon high-reasoning prefill can exceed the global 360s budget on large contexts.
     stallTimeoutMs: 600000,
     headers: {
@@ -65,6 +70,13 @@ export default {
     // The gemini-4 generation is listed under its enabled names. Upstream
     // advertises the `-disabled` suffixed spelling to accounts that cannot use
     // it yet; a plan that does serve the model answers the plain name.
+    { id: "gemini-4-hydrogen-xhigh", name: "Gemini 4 Hydrogen (XHigh)", upstreamModelId: "gemini-4-hydrogen-xhigh(xhigh)" },
+    { id: "gemini-4-hydrogen-high", name: "Gemini 4 Hydrogen (High)", upstreamModelId: "gemini-4-hydrogen-high(high)" },
+    { id: "gemini-4-hydrogen-medium", name: "Gemini 4 Hydrogen (Medium)", upstreamModelId: "gemini-4-hydrogen-medium(medium)" },
+    { id: "gemini-4-hydrogen-low", name: "Gemini 4 Hydrogen (Low)", upstreamModelId: "gemini-4-hydrogen-low(low)" },
+    { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", upstreamModelId: "gemini-4-hydrogen-high(high)" },
+    ...AG_HELIUM_MODELS,
+    { id: "gemini-helium", name: "Gemini Helium", upstreamModelId: AG_HELIUM_DEFAULT.upstreamModelId },
     { id: "gemini-4-carbon-high", name: "Gemini 4 Carbon (High)", upstreamModelId: "gemini-4-carbon-high(high)" },
     { id: "gemini-4-carbon-medium", name: "Gemini 4 Carbon (Medium)", upstreamModelId: "gemini-4-carbon-medium(medium)" },
     { id: "gemini-4-carbon-low", name: "Gemini 4 Carbon (Low)", upstreamModelId: "gemini-4-carbon-low(low)" },
@@ -117,11 +129,14 @@ export default {
   oauth: {
     authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
     tokenUrl: "https://oauth2.googleapis.com/token",
-    userInfoUrl: "https://www.googleapis.com/oauth2/v1/userinfo",
+    userInfoUrl: "https://www.googleapis.com/oauth2/v2/userinfo",
+    codeChallengeMethod: "S256",
+    eligibilityMode: "FULL_ELIGIBILITY_CHECK",
     scopes: [
       "https://www.googleapis.com/auth/cloud-platform",
       "https://www.googleapis.com/auth/userinfo.email",
       "https://www.googleapis.com/auth/userinfo.profile",
+      ANTIGRAVITY_AICODE_SCOPE,
       "https://www.googleapis.com/auth/cclog",
       "https://www.googleapis.com/auth/experimentsandconfigs",
     ],

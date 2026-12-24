@@ -4,9 +4,9 @@
 
 <p align="center">
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js" /></a>
-  <a href="https://nextjs.org"><img src="https://img.shields.io/badge/Next.js-16.4-000000?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js" /></a>
-  <a href="https://sqlite.org"><img src="https://img.shields.io/badge/SQLite-WAL%20Schema%20v19-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" /></a>
-  <a href="https://github.com/johsua092-ui/xrouter"><img src="https://img.shields.io/badge/Release-v0.2.3-E56A4A?style=for-the-badge" alt="Release" /></a>
+  <a href="https://nextjs.org"><img src="https://img.shields.io/badge/Next.js-16.5-000000?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js" /></a>
+  <a href="https://sqlite.org"><img src="https://img.shields.io/badge/SQLite-WAL%20Schema%20v20-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" /></a>
+  <a href="https://github.com/johsua092-ui/xrouter"><img src="https://img.shields.io/badge/Release-v0.3.0-E56A4A?style=for-the-badge" alt="Release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" alt="License" /></a>
 </p>
 
@@ -14,9 +14,9 @@
 
 ## ⚡ Overview
 
-**X Router** is an ultra-lightweight, high-performance AI routing gateway running purely on the **Node.js (22+ / 24)** runtime with an embedded **Next.js 16.4 (React 19)** standalone dashboard.
+**X Router** is an ultra-lightweight, high-performance AI routing gateway running purely on the **Node.js (22+ / 24)** runtime with an embedded **Next.js 16.5 (React 19)** standalone dashboard.
 
-It consolidates 150+ upstream AI providers (Claude, OpenAI / ChatGPT Plan, Antigravity, Google AI Plan, ADCode Tagflow, DeepSeek, Kimi, MiniMax, FreePI, OpenCode, Grok, Gemini, Desearch, and custom nodes) behind unified OpenAI, Anthropic Messages, Responses, Embeddings, Audio (TTS/STT), Image, and Search surfaces with SQLite WAL persistence (Schema v19), automated dead-account pruning, public read-only key sharing, and integrated Telegram Bot Remote Control.
+It consolidates 150+ upstream AI providers (Claude, OpenAI / ChatGPT Plan, Antigravity, Google AI Plan, ADCode Tagflow, DeepSeek, Kimi, MiniMax, FreePI, OpenCode, Grok, Gemini, Desearch, and custom nodes) behind unified OpenAI, Anthropic Messages, Responses, Embeddings, Audio (TTS/STT), Image, and Search surfaces with SQLite WAL persistence (Schema v20), automated dead-account pruning, public read-only key sharing, and integrated Telegram Bot Remote Control.
 
 ---
 
@@ -249,8 +249,8 @@ curl -N https://your-domain.com/v1/chat/completions \
 
 ## 🛠️ Tech Stack & Runtime Architecture
 
-- **Current Runtime**: Node.js (22+ / 24) + Next.js 16.4 (React 19, App Router + Standalone, Turbopack build)
-- **Database**: SQLite WAL via `better-sqlite3` / `sql.js` (Schema v19)
+- **Current Runtime**: Node.js (22+ / 24) + Next.js 16.5 (React 19, App Router + Standalone, Turbopack build)
+- **Database**: SQLite WAL via `better-sqlite3` / `sql.js` (Schema v20)
 - **Low-Spec Optimization**:
   - **Node Gateway (`custom-server.js`)**: Runs with `--expose-gc --max-old-space-size=512` (or `352` in [Dockerfile](./Dockerfile)) and proactive heap reclamation to prevent OOM on low-RAM VPS nodes and containers.
   - **Transport & Proxy Layer**: `undici` and `wreq-js` TLS/HTTP2 tunneling with proxy pool health ranking.

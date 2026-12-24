@@ -1,3 +1,29 @@
+# v0.3.0 (2026-12-24)
+
+### Feature — Encrypted SQLite Thinking Replay & Schema v20
+
+- **Encrypted SQLite thinking persistence** (`src/lib/db/schema.js`, `src/lib/db/driver.js`, `src/lib/db/repos/thinkingRepo.js`, `open-sse/services/claudeThinkingStore.js`, `open-sse/services/codexThinkingStore.js`, `open-sse/services/thoughtSignatureStore.js`) — bumped `SCHEMA_VERSION` to `20` adding the `thinkingCache` table and `getAdapterSync()`, persisting encrypted Claude thinking blocks, Codex reasoning items, and Gemini/Antigravity thought signatures across restarts while excluding `thinkingCache` from JSON backups (`src/lib/db/backup.js`).
+- **Provider thinking replay policies & log redaction** (`open-sse/providers/schema.js`, `open-sse/providers/registry/*.js`, `open-sse/handlers/chatCore.js`, `src/sse/handlers/chat.js`, `open-sse/utils/requestLogger.js`, `src/lib/db/repos/requestDetailsRepo.js`) — added explicit `thinkingReplay` policies across provider registries, Gemini/Antigravity tool-call thinking fallback handling, and reasoning/signature redaction in SSE debug and request detail logs.
+
+### Feature — CodeBuddy Live Catalog, Capabilities & Usage Extensions
+
+- **CodeBuddy live catalog & startup warmup** (`open-sse/providers/codebuddyCatalog.js`, `open-sse/providers/codebuddyModelData.js`, `open-sse/providers/codebuddyMetadataOverride.js`, `open-sse/services/codebuddyModels.js`, `src/instrumentation.js`, `src/app/api/providers/[id]/models/route.js`) — added live `/v3/config` catalog loading, metadata overrides, `/api/providers/[id]/models` enrichment, and non-blocking startup warmup via `instrumentation.js`.
+- **Capabilities, thinking levels & pricing updates** (`open-sse/providers/capabilities.js`, `open-sse/providers/thinkingLevels.js`, `open-sse/providers/customCapsOverride.js`, `open-sse/providers/pricing.js`, `open-sse/config/providerModels.js`, `open-sse/providers/registry/opencode-go.js`, `src/app/api/v1/models/route.js`) — updated model capability, thinking level, and pricing metadata (including `claude-opus-5-6`, `claude-sonnet-5-6`, `muse-ember-1.0`/`1.1`, `gemini-4-carbon`/`neon`, and `opencode-go` deduplication), plus `systemone` `/v1/models` filtering and `thinking_levels` metadata.
+- **Search, image usage, OpenRouter & per-key usage APIs** (`open-sse/handlers/search/callers.js`, `open-sse/handlers/search/normalizers.js`, `open-sse/providers/registry/jina-reader.js`, `open-sse/handlers/imageGenerationCore.js`, `open-sse/services/usage/openrouter.js`, `src/lib/db/repos/usageRepo.js`, `src/app/api/usage/keys/route.js`, `src/app/api/usage/usageQuery.js`) — added Jina Reader search request builder, image-generation usage reporting and recent-request ring retention, `getOpenRouterUsage()` balance/limit tracking, and `/api/usage/keys` per-key query filtering.
+
+### Improvement — Routing, OpenCode Tool Compatibility & Auth Hardening
+
+- **Capability-ranked combo routing** (`open-sse/services/capacityAdapter.js`, `open-sse/services/combo.js`) — introduced `createCapabilityRanker()` and `CAPABILITY_TIER` scoring so combos and nested fallbacks prioritize full-capability routes without dropping fallback candidates.
+- **OpenCode tool-name restoration & client compatibility** (`open-sse/translator/index.js`, `open-sse/utils/opencodeFingerprint.js`) — restored tool names earlier before schema/request translation and enforced strict `canNormalizeInPlace()` guards with `foldedFingerprintToolKey`, `allowed_tools` retargeting, and Claude/`custom_tool_call` restoration while preserving `exec_command` normalization.
+- **OAuth hardening, CloudFlare relay & UI polish** (`src/lib/oauth/providers/antigravity.js`, `src/shared/components/OAuthModal.js`, `src/app/api/oauth/[provider]/[action]/route.js`, `src/lib/oauth/utils/server.js`, `src/app/api/proxy-pools/cloudflare-deploy/route.js`, `src/app/(dashboard)/dashboard/providers/page.js`, `src/app/(dashboard)/dashboard/console-log/ConsoleLogClient.js`) — hardened Antigravity project/tier validation and `google-ai-plan` callback state verification, stripped forwarding headers in CloudFlare relay workers, extracted `sortProviderCards()`, and enhanced Console Log level/context highlighting.
+- **Runtime, dependency updates & unit test coverage** (`.nvmrc`, `package.json`, `tests/unit/*.test.js`) — updated `.nvmrc` (`22.24.0`), `next` and `@next/third-parties` (`^16.5.3`), `node-forge` (`^1.4.5`), `undici` (`^7.30.5`), and `semver` overrides; added `resetDbAdapter()` cleanup for Windows SQLite locking in `tests/unit/compatible-provider-connections.test.js`; and expanded unit tests across thinking stores, CodeBuddy metadata, capabilities, OpenCode fingerprinting, combo auto-switching, usage attribution, and `/v1/models`.
+
+# v0.2.3 (2026-12-24)
+
+### Bug Fix — FreePI `x-ad-layout` Handshake Header
+
+- **Send `x-ad-layout` on FreePI ad handshake & turn cycles** (`open-sse/executors/freepi.js`) — included `"x-ad-layout": "2"` in both `launchSessionHandshake()` and `fireAdCycle()` so `/ads/next` requests match the official CLI header shape and chat sessions sharing `x-session-id` are not flagged with `426 upgrade_required` (`"unofficial Freepi client"`).
+
 # v0.2.3 (2026-12-23)
 
 ### Improvement — Ollama `think` & `options` Passthrough

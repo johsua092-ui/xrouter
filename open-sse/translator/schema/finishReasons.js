@@ -19,6 +19,17 @@ export const CLAUDE_STOP = {
   REFUSAL: "refusal",
 };
 
+// OpenAI Responses API terminal statuses and response.incomplete_details.reason values.
+export const RESPONSES_STATUS = {
+  COMPLETED: "completed",
+  INCOMPLETE: "incomplete",
+  FAILED: "failed",
+};
+export const RESPONSES_INCOMPLETE_REASON = {
+  MAX_OUTPUT_TOKENS: "max_output_tokens",
+  CONTENT_FILTER: "content_filter",
+};
+
 // Gemini finishReason values.
 export const GEMINI_FINISH = {
   STOP: "STOP",

@@ -2,6 +2,47 @@
 // Designed for zero memory/FD leaks: no interval timers, no retained stream
 // buffers, and single-flight async directory pruning.
 
+import { THINKING_LIMITS } from "../config/runtimeConfig.js";
+import {
+  CHAT_SIGNATURE, CLAUDE_SIGNATURE_FIELDS, DETAIL_SIGNATURE_FIELDS, PRIVATE_REASONING_FIELDS,
+} from "../translator/schema/index.js";
+
+export function redactReasoning(key, value) {
+  if (PRIVATE_REASONING_FIELDS.has(key)) return "[redacted]";
+  if (key && (CLAUDE_SIGNATURE_FIELDS.get(this?.type) === key || DETAIL_SIGNATURE_FIELDS.get(this?.type) === key)) return "[redacted]";
+  if (typeof value === "string" && (key === "id" || key === "tool_call_id" || key === "call_id") && value.includes(CHAT_SIGNATURE.idDelimiter)) return "[redacted]";
+  return value;
+}
+
+// Raw network chunks can split even the field name. Only log complete, parseable SSE lines.
+function createReasoningLogFilter() {
+  const maxLineChars = THINKING_LIMITS.frameChars;
+  let pending = "";
+  let skipping = false;
+  return chunk => {
+    const lines = (pending + chunk).split("\n");
+    pending = lines.pop();
+    let result = "";
+    for (const line of lines) {
+      if (!skipping && line.length <= maxLineChars) {
+        const text = line.trim();
+        if (!text || /^event: *[\w.-]+$/.test(text) || text === "data: [DONE]") result += line + "\n";
+        else if (text.startsWith("data:")) {
+          try {
+            result += "data: " + JSON.stringify(JSON.parse(text.slice(5)), redactReasoning) + "\n";
+          } catch {
+            result += "data: [omitted]\n";
+          }
+        }
+      }
+      skipping = false;
+    }
+    if (pending.length > maxLineChars) skipping = true;
+    if (skipping) pending = "";
+    return result;
+  };
+}
+
 const isNode = typeof process !== "undefined" && process.versions?.node && typeof window === "undefined";
 
 const DEFAULT_MAX_AGE_HOURS = 24;
@@ -399,6 +440,9 @@ export async function createRequestLogger(sourceFormat, targetFormat, model) {
   }
 
   let sessionDisabled = false;
+  const providerFilter = createReasoningLogFilter();
+  const clientFilter = createReasoningLogFilter();
+  const intermediateFilter = createReasoningLogFilter();
 
   const handleWriteError = (label, err) => {
     logRateLimitedError(`[LOG] Failed to ${label}:`, err);
@@ -412,7 +456,7 @@ export async function createRequestLogger(sourceFormat, targetFormat, model) {
     if (sessionDisabled || !fsMod || !pathMod) return;
     try {
       const filePath = pathMod.join(sessionPath, filename);
-      fsMod.writeFileSync(filePath, JSON.stringify(data, null, 2));
+      fsMod.writeFileSync(filePath, JSON.stringify(data, redactReasoning, 2));
     } catch (err) {
       handleWriteError(`write ${filename}`, err);
     }
@@ -483,11 +527,13 @@ export async function createRequestLogger(sourceFormat, targetFormat, model) {
     },
 
     appendProviderChunk(chunk) {
-      appendSessionChunk("5_res_provider.txt", chunk);
+      const safeChunk = providerFilter(chunk);
+      if (safeChunk) appendSessionChunk("5_res_provider.txt", safeChunk);
     },
 
     appendOpenAIChunk(chunk) {
-      appendSessionChunk("6_res_openai.txt", chunk);
+      const safeChunk = intermediateFilter(chunk);
+      if (safeChunk) appendSessionChunk("6_res_openai.txt", safeChunk);
     },
 
     logConvertedResponse(body) {
@@ -498,7 +544,8 @@ export async function createRequestLogger(sourceFormat, targetFormat, model) {
     },
 
     appendConvertedChunk(chunk) {
-      appendSessionChunk("7_res_client.txt", chunk);
+      const safeChunk = clientFilter(chunk);
+      if (safeChunk) appendSessionChunk("7_res_client.txt", safeChunk);
     },
 
     logError(error, requestBody = null) {
@@ -534,7 +581,7 @@ export function logError(provider, { error, url, model, requestBody }) {
       requestBody,
     };
 
-    fsMod.appendFileSync(logPath, JSON.stringify(logEntry) + "\n");
+    fsMod.appendFileSync(logPath, JSON.stringify(logEntry, redactReasoning) + "\n");
   } catch (err) {
     logRateLimitedError("[LOG] Failed to write error log:", err);
     if (err?.code === "ENOSPC") schedulePrune(true);

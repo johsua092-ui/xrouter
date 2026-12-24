@@ -10,7 +10,7 @@ import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { injectReasoningContent } from "../utils/reasoningContentInjector.js";
 import { stripUnsupportedParams } from "../translator/concerns/paramSupport.js";
 import { extractClaudeSessionIdFromUserId, finalizeClaudeRequest, applyClaudeRequestHeaders, isOfficialAnthropicBase, needsClaudeIdentity, ensureClaudeAccountIdentity } from "../utils/claudeCloaking.js";
-import { wantsGeminiLongDecode, withGeminiLongDecode } from "../utils/geminiLongDecode.js";
+import { getGeminiLongDecodeHops, withGeminiLongDecode } from "../utils/geminiLongDecode.js";
 import { claudeTlsFetch, isClaudeTlsReady, isClaudeTlsCertError, disableClaudeTls } from "../services/claudeTlsClient.js";
 import { randomUUID } from "node:crypto";
 
@@ -152,10 +152,11 @@ export class DefaultExecutor extends BaseExecutor {
     }
     const result = await super.execute(args);
     if (this.config.format !== "gemini" || !result?.response?.ok) return result;
-    if (!wantsGeminiLongDecode(this.provider, args.model, result.transformedBody?.generationConfig)) return result;
+    const maxHops = getGeminiLongDecodeHops(this.provider, args.model, result.transformedBody?.generationConfig, args.stream);
+    if (!maxHops) return result;
     const nextHop = async (continuationToken) =>
       (await super.execute({ ...args, body: { ...args.body, continuationToken } })).response;
-    return withGeminiLongDecode(result, { stream: args.stream, nextHop, signal: args.signal, log: args.log });
+    return withGeminiLongDecode(result, { stream: args.stream, maxHops, nextHop, signal: args.signal, log: args.log });
   }
 
   // Claude OAuth to first-party Anthropic rides the Claude Code TLS/header wire once wreq-js is loaded.
@@ -176,8 +177,25 @@ export class DefaultExecutor extends BaseExecutor {
         delete transformed.stream_options;
       }
       // quirk: some openai-compatible providers reject Anthropic's client_metadata field
-      if (this.config.quirks?.dropClientMetadata) {
+      const quirks = this.config?.quirks;
+      if (quirks?.dropClientMetadata && transformed.client_metadata !== undefined) {
+        if (transformed === body) transformed = { ...transformed };
         delete transformed.client_metadata;
+      }
+      const forceNonEmptyModels = quirks?.forceNonEmptyContentModels;
+      const targetModel = transformed.model || model;
+      if (Array.isArray(forceNonEmptyModels) && forceNonEmptyModels.includes(targetModel)) {
+        if (transformed === body) transformed = { ...transformed };
+        const existingKwargs =
+          transformed.chat_template_kwargs &&
+          typeof transformed.chat_template_kwargs === "object" &&
+          !Array.isArray(transformed.chat_template_kwargs)
+            ? transformed.chat_template_kwargs
+            : {};
+        transformed.chat_template_kwargs = {
+          ...existingKwargs,
+          force_nonempty_content: true,
+        };
       }
       // quirk: providers that only accept certain image mime types (Cerebras: no image/gif)
       if (this.config.quirks?.imageFormats?.length) {

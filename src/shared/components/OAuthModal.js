@@ -47,6 +47,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
   const [step, setStep] = useState("waiting"); // waiting | input | success | error
   const [authData, setAuthData] = useState(null);
   const [callbackUrl, setCallbackUrl] = useState("");
+  const [manualSubmitting, setManualSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [isDeviceCode, setIsDeviceCode] = useState(false);
   const [deviceData, setDeviceData] = useState(null);
@@ -104,6 +105,9 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
   const exchangeTokens = useCallback(async (code, state) => {
     if (!authData) return;
     try {
+      if (provider === "antigravity" && (!state || state !== authData.state)) {
+        throw new Error("This callback does not match the current Antigravity sign-in. Start sign-in again.");
+      }
       const res = await fetch(`/api/oauth/${provider}/exchange`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -245,6 +249,12 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       setError(null);
       setAwsQuickBusy(false);
     }
+    if (providerId === "google-ai-plan") {
+      callbackProcessedRef.current = true; // Stop polling any previous attempt.
+      setAuthData(null);
+      setCallbackUrl("");
+      setStep("waiting");
+    }
     // 1. Start the local callback server (returns a dynamic port + callback URL).
     const startRes = await fetch(`/api/oauth/${providerId}/start-proxy`);
     const startData = await startRes.json();
@@ -302,6 +312,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
     }
     if (!isOpenRef.current) return; // closed mid-flight: close effect owns cleanup now
     // 4. Open popup; proxy auto-exchanges on callback, modal polls poll-status.
+    if (providerId === "google-ai-plan") callbackProcessedRef.current = false;
     setAuthData({ ...authData, proxyProvider: providerId });
     setStep("waiting");
     const openUrl = authData.authUrl || authData.authorizeUrl;
@@ -710,6 +721,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
     openedRef.current = true;
     setAuthData(null);
     setCallbackUrl("");
+    setManualSubmitting(false);
     setError(null);
     setIsDeviceCode(false);
     setDeviceData(null);
@@ -817,11 +829,14 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
   useEffect(() => {
     if (!authData) return;
     callbackProcessedRef.current = false; // Reset when authData changes
+    if (authData.proxyProvider === "google-ai-plan") return; // The server owns this callback.
 
     // Handler for callback data - only process once
     const handleCallback = async (data) => {
       if (callbackProcessedRef.current) return; // Already processed
       if (!data) return;
+      // A different sign-in can publish on the same browser channel.
+      if (provider === "antigravity" && (!data?.state || data.state !== authData.state)) return;
 
       const { code, token, state, error: callbackError, errorDescription, status } = data;
 
@@ -900,7 +915,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       window.removeEventListener("storage", handleStorage);
       if (channel) channel.close();
     };
-  }, [authData, exchangeTokens]);
+  }, [authData, exchangeTokens, provider]);
 
   // Handle manual URL input
   const handleManualSubmit = async () => {
@@ -947,6 +962,38 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         return;
       }
 
+      if (provider === "google-ai-plan") {
+        if (!authData?.state || !input || manualSubmitting || callbackProcessedRef.current) return;
+        let code = input;
+        if (input.includes("://")) {
+          const callback = new URL(input);
+          if (callback.searchParams.get("state") !== authData.state) {
+            throw new Error("This callback does not match the current sign-in attempt.");
+          }
+          const callbackError = callback.searchParams.get("error");
+          if (callbackError) throw new Error(callback.searchParams.get("error_description") || callbackError);
+          code = callback.searchParams.get("code");
+          if (!code) throw new Error("No authorization code found in URL");
+        }
+        setManualSubmitting(true);
+        try {
+          const res = await fetch("/api/oauth/google-ai-plan/exchange", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code, state: authData.state }),
+          });
+          const data = await res.json();
+          if (callbackProcessedRef.current) return; // Polling may already have completed the flow.
+          if (!res.ok) throw new Error(data.error);
+          callbackProcessedRef.current = true;
+          setStep("success");
+          onSuccessRef.current?.();
+        } finally {
+          setManualSubmitting(false);
+        }
+        return;
+      }
+
       // ChatGPT (SIWC): the callback carries the issued client_id the token
       // exchange must reuse; the server-side proxy normally consumes this.
       if (provider === "chatgpt" && input.includes("://")) {
@@ -981,26 +1028,12 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
 
       // Trae/Windsurf/Zed proxy flow fallback (popup blocked): paste the full callback URL
       if (PROXY_OAUTH_PROVIDERS.has(provider) && input) {
-        let manualCode = input;
-        let manualState = authData?.state;
-        // Google's loopback URL carries a plain code (not a provider-specific
-        // payload), so pull it out instead of forwarding the whole URL.
-        if (provider === "google-ai-plan" && input.includes("://")) {
-          const callback = new URL(input);
-          const callbackError = callback.searchParams.get("error");
-          if (callbackError) {
-            throw new Error(callback.searchParams.get("error_description") || callbackError);
-          }
-          manualCode = callback.searchParams.get("code") || "";
-          manualState = callback.searchParams.get("state") || manualState;
-          if (!manualCode) throw new Error("No authorization code found in URL");
-        }
         const res = await fetch(`/api/oauth/${provider}/exchange`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            code: manualCode,
-            state: manualState,
+            code: input,
+            state: authData?.state,
             // Zed manual fallback needs the same attempt material as the
             // automatic path (redirectUri + RSA verifier + system_id).
             ...(authData?.redirectUri ? { redirectUri: authData.redirectUri } : {}),
@@ -1054,6 +1087,10 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
 
       await exchangeTokens(token || code, state);
     } catch (err) {
+      if (provider === "google-ai-plan") {
+        if (!callbackProcessedRef.current) setError(err.message);
+        return;
+      }
       setError(err.message);
       setStep("error");
     }
@@ -1129,7 +1166,32 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
                     Popup blank or blocked? Open the sign-in page manually
                   </button>
                 )}
-                {step === "input" && (
+                {provider === "google-ai-plan" && authData && (step === "waiting" || step === "input") && (
+                  <div className="space-y-3">
+                    {step === "input" && (
+                      <Button onClick={() => window.open(authData.authUrl, "oauth_popup", "width=600,height=700")} fullWidth>
+                        Open authorization page
+                      </Button>
+                    )}
+                    <p className="text-sm text-text-muted">
+                      If your browser cannot reach the local callback after authorization, paste the full callback URL from its address bar or the authorization code here.
+                    </p>
+                    <Input
+                      value={callbackUrl}
+                      onChange={(e) => setCallbackUrl(e.target.value)}
+                      placeholder={`${authData.redirectUri}?code=...&state=...`}
+                      className="font-mono text-xs"
+                    />
+                    {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+                    <div className="flex gap-2">
+                      <Button onClick={handleManualSubmit} fullWidth disabled={!callbackUrl.trim() || manualSubmitting}>
+                        {manualSubmitting ? "Connecting..." : "Connect"}
+                      </Button>
+                      <Button onClick={handleClose} variant="ghost" fullWidth>Cancel</Button>
+                    </div>
+                  </div>
+                )}
+                {step === "input" && provider !== "google-ai-plan" && (
                   <div className="space-y-3">
                     <p className="text-sm text-text-muted">
                       The popup was blocked, so authorize in your browser and paste the full callback URL here:

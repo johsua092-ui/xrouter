@@ -6,16 +6,19 @@ import { ROLE, OPENAI_BLOCK, CLAUDE_BLOCK } from "../schema/index.js";
 import { collapseTextParts, stripAnthropicBillingHeader } from "../concerns/message.js";
 
 // Convert Claude request to OpenAI format
-export function claudeToOpenAIRequest(model, body, stream) {
+export function claudeToOpenAIRequest(model, body, stream, credentials, opts = {}) {
   const result = {
     model: model,
     messages: [],
     stream: stream
   };
 
-  // Max tokens
+  // Max tokens — cap at the model's real output ceiling (opts.modelMaxOutput,
+  // threaded from translateRequest), not the conservative 64000 default,
+  // mirroring openai-to-claude. Otherwise a client cap like 128000 for a
+  // 270000-output model is silently halved on this leg.
   if (body.max_tokens) {
-    result.max_tokens = adjustMaxTokens(body);
+    result.max_tokens = adjustMaxTokens(body, opts.modelMaxOutput || undefined);
   }
 
   // Temperature

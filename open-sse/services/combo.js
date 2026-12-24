@@ -6,12 +6,8 @@ import { checkFallbackError, formatRetryAfter } from "./accountFallback.js";
 import { parseModel } from "./model.js";
 import { classifyClaudeError } from "../utils/claudeCloaking.js";
 import { unavailableResponse } from "../utils/error.js";
-import { getCapabilitiesForModel } from "../providers/capabilities.js";
+import { CAPABILITY_TIER, createCapabilityRanker } from "./capacityAdapter.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
-
-// Hard capabilities = input modalities; missing one drops request data (e.g. image
-// stripped). Must be prioritized. Soft (e.g. search) only degrades a feature.
-const HARD_CAPS = new Set(["vision", "pdf", "audioInput", "videoInput", "tools"]);
 
 // Deep-copy the request body so translator in-place mutations (tool_use/tool_result
 // reshaping, role rewriting) don't leak across combo fallback iterations or parallel
@@ -28,7 +24,6 @@ function deepCopyBody(body) {
     ...(Array.isArray(body.input)    ? { input:    body.input.map(copyInputItem)    } : {}),
   };
 }
-
 // Prefixes used when flattening tool turns into plain prose for panel models.
 const TOOL_CALL_PREFIX = "[Called tools: ";
 const TOOL_RESULT_PREFIX = "[Tool result: ";
@@ -76,30 +71,38 @@ function flattenToolHistory(messages) {
     });
 }
 
-// Reorder combo models by capability fit. Stable; never drops a model (fallback intact).
-// Tier 0: satisfies all hard + all soft. Tier 1: all hard only. Tier 2: rest.
-export function reorderByCapabilities(models, required) {
-  if (!required || required.size === 0 || !Array.isArray(models) || models.length <= 1) return models;
-  const hard = [...required].filter((c) => HARD_CAPS.has(c));
-  const soft = [...required].filter((c) => !HARD_CAPS.has(c));
+// Stable ties preserve fallback and round-robin order.
+export function reorderByCapabilities(models, required, comboLookup = null, rank = null) {
+  if (!required?.size || !Array.isArray(models) || models.length <= 1) return models;
+  const tierOf = rank || createCapabilityRanker(required, comboLookup);
+  const reordered = models
+    .map((model) => ({ model, tier: tierOf(model) }))
+    .sort((a, b) => a.tier - b.tier)
+    .map(({ model }) => model);
+  return reordered.every((m, i) => m === models[i]) ? models : reordered;
+}
 
-  const tierOf = (m) => {
-    const slash = typeof m === "string" ? m.indexOf("/") : -1;
-    const provider = slash > 0 ? m.slice(0, slash) : "";
-    const model = slash > 0 ? m.slice(slash + 1) : m;
-    const caps = getCapabilitiesForModel(provider, model);
-    // Explicitly unsupported (supportsVision === false) is bottom tier 3
-    if (hard.some((c) => caps[c] === false)) return 3;
-    // Metadata missing/unknown (null or undefined) is tier 2 (fallback after confirmed)
-    if (!hard.every((c) => caps[c] === true)) return 2;
-    return soft.every((c) => caps[c] === true) ? 0 : 1;
+// Defer the original attempts, including their branch-specific adapter state.
+function planComboAttempts(models, run, comboLookup, rank, deferUnsupported) {
+  const attempts = models.map((model) => ({ model, run }));
+  if (!rank || !comboLookup) return attempts;
+  const split = models.findIndex((model) => rank(model) === CAPABILITY_TIER.UNSUPPORTED);
+  const capable = split < 0 ? models.length : split;
+  if (!deferUnsupported && capable < 2) return attempts;
+
+  // Nested fallbacks follow all capable siblings but precede this combo's last resorts.
+  let insertAt = capable;
+  const defer = (later) => {
+    attempts.splice(insertAt, 0, ...later);
+    insertAt += later.length;
   };
-
-  // Stable sort by tier (Array.prototype.sort is stable in modern engines).
-  return models
-    .map((m, i) => ({ m, i, t: tierOf(m) }))
-    .sort((a, b) => a.t - b.t || a.i - b.i)
-    .map((x) => x.m);
+  for (let i = 0; i < capable; i++) {
+    if (Object.hasOwn(comboLookup, models[i])) attempts[i].defer = defer;
+  }
+  if (deferUnsupported) {
+    for (let i = capable; i < attempts.length; i++) attempts[i].lastResort = true;
+  }
+  return attempts;
 }
 
 /**
@@ -351,11 +354,29 @@ export function isZeroContentResponse(data) {
  * @param {Function} options.handleSingleModel - Function to handle single model: (body, modelStr) => Promise<Response>
  * @param {Object} options.log - Logger object
  * @param {string} [options.comboName] - Name of the combo (for round-robin tracking)
- * @param {string} [options.comboStrategy] - Strategy: "fallback" or "round-robin"
+ * @param {string} [options.comboStrategy] - Strategy: "fallback", "round-robin", or "tokenmaxxing"
  * @param {number|string} [options.comboStickyLimit=1] - Requests per combo model before switching
+ * @param {boolean} [options.autoSwitch=true] - Capability auto-switching
+ * @param {Function|null} [options.resolveQuotaOrder=null] - Quota-based reorderer for tokenmaxxing
+ * @param {Object} [options.comboLookup] - Combo members by name for this request
+ * @param {Function} [options.capabilityRank] - Shared adapter and routing rank for this branch
+ * @param {Function} [options.deferUnsupported] - Queue last-resort attempts behind capable siblings
  * @returns {Promise<Response>}
  */
-export async function handleComboChat({ body, models, handleSingleModel, log, comboName, comboStrategy, comboStickyLimit = 1, autoSwitch = true, resolveQuotaOrder = null }) {
+export async function handleComboChat({
+  body,
+  models,
+  handleSingleModel,
+  log,
+  comboName,
+  comboStrategy,
+  comboStickyLimit = 1,
+  autoSwitch = true,
+  resolveQuotaOrder = null,
+  comboLookup = null,
+  capabilityRank = null,
+  deferUnsupported = null,
+}) {
   // Apply rotation strategy if enabled
   let rotatedModels = models;
   if (comboStrategy === "tokenmaxxing" && typeof resolveQuotaOrder === "function") {
@@ -368,35 +389,41 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
     rotatedModels = getRotatedModels(models, comboName, comboStrategy, comboStickyLimit);
   }
 
+  let rank = null;
   // Auto-switch: float models that satisfy the request's required capabilities to the front.
   if (autoSwitch) {
     const required = detectRequiredCapabilities(body);
     if (required.size > 0) {
-      const reordered = reorderByCapabilities(rotatedModels, required);
+      rank = capabilityRank || createCapabilityRanker(required, comboLookup);
+      const reordered = reorderByCapabilities(rotatedModels, required, comboLookup, rank);
       if (reordered[0] !== rotatedModels[0]) {
         log.info("COMBO", `auto-switch for [${[...required].join(",")}] → ${reordered[0]}`);
       }
       rotatedModels = reordered;
     }
   }
-  
+
   let lastError = null;
   let earliestRetryAfter = null;
   let lastStatus = null;
 
-  for (let i = 0; i < rotatedModels.length; i++) {
-    const modelStr = rotatedModels[i];
-    log.info("COMBO", `Trying model ${i + 1}/${rotatedModels.length}: ${modelStr}`);
+  const attempts = planComboAttempts(rotatedModels, handleSingleModel, comboLookup, rank, deferUnsupported);
+  for (let i = 0; i < attempts.length; i++) {
+    const { model: modelStr, run, defer, lastResort } = attempts[i];
+    // Hand off only after visiting children, so their last resorts keep depth-first order.
+    if (deferUnsupported && lastResort) {
+      deferUnsupported(attempts.slice(i));
+      break;
+    }
+    log.info("COMBO", `Trying model ${i + 1}/${attempts.length}: ${modelStr}`);
 
     try {
-      const result = await handleSingleModel(
-        deepCopyBody(body),
-        modelStr
-      );
-      
+      const cloned = deepCopyBody(body);
+      const result = defer ? await run(cloned, modelStr, defer) : await run(cloned, modelStr);
+
       // Success (2xx) - return response unless empty/zero-content on a non-final seat
       if (result.ok) {
-        const isLastModel = i === rotatedModels.length - 1;
+        const isLastModel = i === attempts.length - 1;
         if (!isLastModel) {
           const contentType = result.headers?.get?.("content-type") || "";
           if (contentType.includes("application/json")) {
@@ -405,7 +432,8 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
               if (isZeroContentResponse(peekBody)) {
                 log.warn("COMBO", `Model ${modelStr} returned HTTP 200 with zero usable content, falling back to next model`);
                 lastError = "Zero usable content";
-                lastStatus = 200;
+                // A deferred fallback still needs a failure signal at the parent boundary.
+                lastStatus = deferUnsupported ? 502 : 200;
                 continue;
               }
             } catch {

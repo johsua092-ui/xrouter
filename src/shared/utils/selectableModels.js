@@ -39,7 +39,16 @@ export const NO_AUTH_PROVIDER_IDS = Object.keys(AI_PROVIDERS)
 // Static registry stays as fallback when live fetch fails or is empty.
 // Single source of truth: ModelSelectModal and the CLI-tool cards import this, so a
 // provider supported by that route cannot be missing from just one picker.
-export const LIVE_CATALOG_PROVIDERS = ["cursor", "cline", "clinepass", "zed", "claude", "commandcode"];
+export const LIVE_CATALOG_PROVIDERS = [
+  "cursor",
+  "cline",
+  "clinepass",
+  "zed",
+  "claude",
+  "commandcode",
+  "codebuddy-cn",
+  "codebuddy-intl",
+];
 
 /**
  * Capabilities carried by a live catalog row, when the provider reports any.

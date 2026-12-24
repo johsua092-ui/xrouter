@@ -16,6 +16,10 @@ import { resolveZedModels } from "open-sse/shared/zedAuth.js";
 import { resolveClineModels, resolveClinepassModels } from "open-sse/services/clinepassModels.js";
 import { NOUS_MODELS_URL, normalizeNousModels } from "open-sse/services/nous.js";
 import { resolveMiniMaxModels } from "open-sse/services/minimaxModels.js";
+import { resolveCodeBuddyModels } from "open-sse/services/codebuddyModels.js";
+import { installCodeBuddyMetadataSource } from "open-sse/providers/codebuddyMetadataOverride.js";
+import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
+import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import codexProvider from "open-sse/providers/registry/codex.js";
 import { ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_IDE_VERSION } from "open-sse/providers/shared.js";
 import { fetchGeminiWebModels } from "open-sse/executors/gemini-web.js";
@@ -173,6 +177,49 @@ function buildQoderModelsResolver(providerId) {
       } catch (error) {
         warning = `Failed to fetch Qoder models: ${error.message}`;
         console.log("Failed to fetch Qoder models dynamically, falling back to static:", error.message);
+      }
+      return { models: [], warning };
+    },
+  };
+}
+
+function buildCodeBuddyModelsResolver(providerId) {
+  return {
+    customResolver: async (connection) => {
+      installCodeBuddyMetadataSource();
+      let warning;
+      try {
+        const result = await resolveCodeBuddyModels(connection, providerId, {
+          log: console,
+          onCredentialsRefreshed: async (refreshed) => {
+            await updateProviderCredentials(connection.id, {
+              ...refreshed,
+              existingProviderSpecificData: connection.providerSpecificData || {},
+            });
+            if (refreshed.accessToken) connection.accessToken = refreshed.accessToken;
+            if (refreshed.refreshToken) connection.refreshToken = refreshed.refreshToken;
+          },
+        });
+        if (result?.models?.length) {
+          return {
+            models: result.models.map((model) => {
+              const id = model?.id || model?.name;
+              const caps = getCapabilitiesForModel(providerId, id);
+              const levels = getThinkingLevels(providerId, id, caps);
+              return {
+                ...model,
+                contextLength: model.contextLength ?? caps.contextWindow,
+                isVL: model.isVL ?? caps.vision,
+                isReasoning: model.isReasoning ?? caps.reasoning,
+                ...(Array.isArray(levels) && levels.length > 0 ? { thinking_levels: levels } : {}),
+              };
+            }),
+          };
+        }
+        warning = "CodeBuddy returned no models; falling back to static catalog.";
+      } catch (error) {
+        warning = `Failed to fetch CodeBuddy models: ${error.message}`;
+        console.log("Failed to fetch CodeBuddy models dynamically, falling back to static:", error.message);
       }
       return { models: [], warning };
     },
@@ -513,6 +560,8 @@ const PROVIDER_MODELS_CONFIG = {
   },
   qoder: buildQoderModelsResolver("qoder"),
   "qoder-cn": buildQoderModelsResolver("qoder-cn"),
+  "codebuddy-cn": buildCodeBuddyModelsResolver("codebuddy-cn"),
+  "codebuddy-intl": buildCodeBuddyModelsResolver("codebuddy-intl"),
   "gemini-cli": {
     customResolver: buildOAuthResolver({
       refreshFn: (conn) => refreshGoogleToken(conn.refreshToken, GEMINI_CONFIG.clientId, GEMINI_CONFIG.clientSecret),

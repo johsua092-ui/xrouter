@@ -359,11 +359,12 @@ describe("OpenCode Stable Session Reuse (429 follow-up)", () => {
       tool_choice: "auto",
     });
     expect(chatWithTools.tool_choice).toBe("auto");
-    // fingerprintToolKey is case-sensitive: "Bash" is not recognised as the
-    // canonical "shell", so the caller's capitalised tools are left alone and
-    // all five fingerprint tools are appended after them.
+    // Case variants (`Glob`, `Grep`, `Read`) without matching schemas are
+    // aliased to `<key>_client` while the canonical five tools are appended,
+    // clearing upstream's #5690 capitalised-core-name refusal. `Bash` stays
+    // untouched because `bash` is not in OPENCODE_FINGERPRINT_TOOLS.
     expect(chatWithTools.tools.map((t) => t.function?.name)).toEqual([
-      "Bash", "Glob", "Grep", "Read", "edit", "glob", "grep", "read", "shell",
+      "Bash", "glob_client", "grep_client", "read_client", "edit", "glob", "grep", "read", "shell",
     ]);
 
     const chatPartial = executor.transformRequest("nemotron-3-ultra-free", {
