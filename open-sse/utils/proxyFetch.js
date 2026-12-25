@@ -206,11 +206,6 @@ const MITM_BYPASS_HOSTS = [
   "accounts.google.com",
   "www.googleapis.com",
   "openidconnect.googleapis.com",
-  // CodeBuddy OAuth: a local/sinkhole DNS answer for www.codebuddy.ai used to
-  // kill the device-code flow with "TypeError: fetch failed" before the request
-  // ever left the box. Resolve via Google DNS above the hijack like the rest.
-  "www.codebuddy.ai",
-  "codebuddy.ai",
 ];
 const GOOGLE_DNS_SERVERS = ["8.8.8.8", "8.8.4.4"];
 const HTTPS_PORT = 443;
