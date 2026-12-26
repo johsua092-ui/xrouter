@@ -38,4 +38,14 @@ export const GEMINI_FINISH = {
   RECITATION: "RECITATION",
   BLOCKLIST: "BLOCKLIST",
   PROHIBITED_CONTENT: "PROHIBITED_CONTENT",
+  // Abort reasons Google returns with HTTP 200 and empty content. They get no
+  // distinct client finish_reason (that would break OpenAI clients); the empty
+  // failover keys on absence of content, not on these names.
+  MALFORMED_FUNCTION_CALL: "MALFORMED_FUNCTION_CALL",
+  UNEXPECTED_TOOL_CALL: "UNEXPECTED_TOOL_CALL",
+  OTHER: "OTHER",
 };
+
+// Client-format finish_reasons whose empty output is LEGITIMATE and recurs on
+// every candidate — an empty stream ending in one of these must NOT be retried.
+export const NO_RETRY_EMPTY_FINISH = new Set([OPENAI_FINISH.CONTENT_FILTER]);

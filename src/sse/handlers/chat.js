@@ -33,6 +33,8 @@ import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
 import { deriveConversationKey, clearAffinity, setAffinityConnection } from "../services/conversationAffinity.js";
+import { resolveSmartChoice } from "../services/systemoneRouter.js";
+import { resolveSessionIdentity } from "open-sse/utils/sessionManager.js";
 import { recordCircuitSuccess } from "../services/circuitBreaker.js";
 import * as log from "../utils/logger.js";
 import { updateProviderCredentials, checkAndRefreshToken } from "../services/tokenRefresh.js";
@@ -402,6 +404,9 @@ async function handleChatCombo(body, comboEntryName, comboModels, context, rawCo
   const models = augmentModelsWithCapacityAdapter(members, required, settings, capabilityRank);
   const adapterAdded = models.filter((m) => !members.includes(m));
   const comboStickyLimit = settings.comboStickyRoundRobinLimit;
+  // Stable per-conversation identity; smart routing keeps a conversation on the model
+  // it picked so the session does not bounce between members and lose its prompt cache.
+  const sessionId = resolveSessionIdentity({ headers: clientRawRequest?.headers, body })?.sessionId || null;
   log.info("CHAT", `Combo "${comboEntryName}" with ${models.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit})`);
   return handleComboChat({
     body,
@@ -417,6 +422,13 @@ async function handleChatCombo(body, comboEntryName, comboModels, context, rawCo
     comboName: comboEntryName,
     comboStrategy,
     comboStickyLimit,
+    sessionId,
+    smartPolicy: comboCfg.smartPolicy || "smart",
+    sessionSticky: comboCfg.sessionSticky !== false,
+    confidenceThreshold: typeof comboCfg.confidenceThreshold === "number" ? comboCfg.confidenceThreshold : 0.8,
+    resolveSmartChoice: comboStrategy === "smart"
+      ? (b, m) => resolveSmartChoice({ body: b, models: m, routerModel: comboCfg.routerModel, log })
+      : null,
     resolveQuotaOrder: comboStrategy === "tokenmaxxing"
       ? (ms) => resolveTokenmaxxingOrder(ms, log)
       : null,

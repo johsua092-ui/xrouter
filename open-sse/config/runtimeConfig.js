@@ -74,6 +74,10 @@ export const SEARXNG_URL = envUrl("SEARXNG_URL", "http://localhost:8888/search")
 // Idle deadline for Responses SSE buffered into a non-streaming reply.
 export const RESPONSES_JSON_IDLE_TIMEOUT_MS = envMs("RESPONSES_JSON_IDLE_TIMEOUT_MS", 120 * 1000);
 
+// How long the combo empty-stream peek waits for the first real content frame before
+// committing to the candidate (fail-open: a slow but valid stream is never held).
+export const EMPTY_PEEK_DEADLINE_MS = envMs("EMPTY_PEEK_DEADLINE_MS", 45 * 1000);
+
 // Stream watchdog budget: one timer covering BOTH phases — before the first upstream byte
 // (prefill, aborts as "stream first-chunk timeout") and between chunks once tokens flow
 // (aborts as "stream stall timeout"). Keep it generous (600s = 10m) so long reasoning /
