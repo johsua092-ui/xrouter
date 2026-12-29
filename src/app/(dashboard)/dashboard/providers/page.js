@@ -105,7 +105,7 @@ function getConnectionErrorTag(connection) {
 const APIKEY_INITIAL_VISIBLE = 20;
 
 export default function ProvidersPage() {
-  const [connections, setConnections] = useState([]);
+  const [summaryRows, setSummaryRows] = useState([]);
   const [providerNodes, setProviderNodes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAllApikey, setShowAllApikey] = useState(false);
@@ -140,14 +140,14 @@ export default function ProvidersPage() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [connectionsRes, nodesRes] = await Promise.all([
-          fetch("/api/providers"),
+        const [summaryRes, nodesRes] = await Promise.all([
+          fetch("/api/providers?summary=1"),
           fetch("/api/provider-nodes"),
         ]);
-        const connectionsData = await connectionsRes.json();
+        const summaryData = await summaryRes.json();
         const nodesData = await nodesRes.json();
-        if (connectionsRes.ok)
-          setConnections(connectionsData.connections || []);
+        if (summaryRes.ok)
+          setSummaryRows(summaryData.summary || []);
         if (nodesRes.ok) setProviderNodes(nodesData.nodes || []);
       } catch (error) {
         console.log("Error fetching data:", error);
@@ -160,45 +160,34 @@ export default function ProvidersPage() {
 
   const getProviderStats = (providerId, authType) => {
     const authTypes = Array.isArray(authType) ? authType : [authType];
-    const providerConnections = connections.filter(
-      (c) => c.provider === providerId && authTypes.includes(c.authType),
+    const rows = summaryRows.filter(
+      (r) => r.provider === providerId && authTypes.includes(r.authType),
     );
 
-    const getEffectiveStatus = (conn) => {
-      const isCooldown = Object.entries(conn).some(
-        ([k, v]) =>
-          k.startsWith("modelLock_") && v && new Date(v).getTime() > Date.now(),
-      );
-      return conn.testStatus === "unavailable" && !isCooldown
-        ? "active"
-        : conn.testStatus;
-    };
+    let connected = 0;
+    let hasActiveConnection = false;
+    let error = 0;
+    let total = 0;
+    let disabledTotal = 0;
+    let latestErrRow = null;
 
-    const connectedAccounts = providerConnections.filter((c) => {
-      const status = getEffectiveStatus(c);
-      return status === "active" || status === "success";
-    });
-    const connected = connectedAccounts.length;
-    const hasActiveConnection = connectedAccounts.some((c) => c.isActive !== false);
+    for (const r of rows) {
+      connected += r.connected || 0;
+      if ((r.activeConnected || 0) > 0) hasActiveConnection = true;
+      error += r.errorCount || 0;
+      total += r.total || 0;
+      disabledTotal += r.disabledCount || 0;
+      if (r.latestError) {
+        if (!latestErrRow || new Date(r.latestError.lastErrorAt || 0) > new Date(latestErrRow.lastErrorAt || 0)) {
+          latestErrRow = r.latestError;
+        }
+      }
+    }
 
-    const errorConns = providerConnections.filter((c) => {
-      const status = getEffectiveStatus(c);
-      return (
-        status === "error" || status === "expired" || status === "unavailable"
-      );
-    });
-
-    const error = errorConns.length;
-    const total = providerConnections.length;
-    const allDisabled =
-      total > 0 && providerConnections.every((c) => c.isActive === false);
-
-    const latestError = errorConns.sort(
-      (a, b) => new Date(b.lastErrorAt || 0) - new Date(a.lastErrorAt || 0),
-    )[0];
-    const errorCode = latestError ? getConnectionErrorTag(latestError) : null;
-    const errorTime = latestError?.lastErrorAt
-      ? getRelativeTime(latestError.lastErrorAt)
+    const allDisabled = total > 0 && disabledTotal === total;
+    const errorCode = latestErrRow ? getConnectionErrorTag(latestErrRow) : null;
+    const errorTime = latestErrRow?.lastErrorAt
+      ? getRelativeTime(latestErrRow.lastErrorAt)
       : null;
 
     return { connected, hasActiveConnection, error, total, errorCode, errorTime, allDisabled };
@@ -207,25 +196,31 @@ export default function ProvidersPage() {
   const matchStatus = (stats, isNoAuth) =>
     matchesStatusFilter(statusFilter, stats, isNoAuth);
 
-  // Toggle all connections for a provider on/off. authType may be a single
-  // string or an array (kiro counts oauth + api_key/apikey together).
+  // Toggle all connections for a provider on/off in 1 atomic bulk PATCH request.
   const handleToggleProvider = async (providerId, authType, newActive) => {
     const authTypes = Array.isArray(authType) ? authType : [authType];
-    const matches = (c) =>
-      c.provider === providerId && authTypes.includes(c.authType);
-    const providerConns = connections.filter(matches);
-    setConnections((prev) =>
-      prev.map((c) => (matches(c) ? { ...c, isActive: newActive } : c)),
-    );
-    await Promise.allSettled(
-      providerConns.map((c) =>
-        fetch(`/api/providers/${c.id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ isActive: newActive }),
-        }),
+    setSummaryRows((prev) =>
+      prev.map((r) =>
+        r.provider === providerId && authTypes.includes(r.authType)
+          ? {
+              ...r,
+              disabledCount: newActive ? 0 : r.total,
+              activeConnected: newActive ? r.connected : 0,
+              allDisabled: !newActive && r.total > 0,
+            }
+          : r,
       ),
     );
+    await fetch("/api/providers/bulk", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider: providerId,
+        authTypes,
+        action: "setActive",
+        isActive: newActive,
+      }),
+    }).catch((err) => console.log("Error toggling provider:", err));
   };
 
   const handleBatchTest = async (mode, providerId = null) => {
@@ -879,7 +874,7 @@ function ProviderCard({
   const hasActive = !allDisabled && (connected > 0 || isNoAuth);
 
   return (
-    <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block h-full rounded-xl">
+    <Link href={`/dashboard/providers/${providerId}`} prefetch={false} className="group min-w-0 block h-full rounded-xl">
       <div
         className={cn(
           "relative flex flex-col justify-between h-full min-h-[110px] p-3.5 rounded-xl border transition-[border-color,background-color,translate] duration-200 overflow-hidden hover:border-primary/50 hover:bg-surface-2 motion-safe:hover:-translate-y-px group-focus-visible:border-primary/50 group-focus-visible:bg-surface-2",

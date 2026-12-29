@@ -6,7 +6,7 @@
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js" /></a>
   <a href="https://nextjs.org"><img src="https://img.shields.io/badge/Next.js-16.5-000000?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js" /></a>
   <a href="https://sqlite.org"><img src="https://img.shields.io/badge/SQLite-WAL%20Schema%20v20-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" /></a>
-  <a href="https://github.com/johsua092-ui/xrouter"><img src="https://img.shields.io/badge/Release-v0.3.0-E56A4A?style=for-the-badge" alt="Release" /></a>
+  <a href="https://github.com/johsua092-ui/xrouter"><img src="https://img.shields.io/badge/Release-v0.3.1-E56A4A?style=for-the-badge" alt="Release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" alt="License" /></a>
 </p>
 
@@ -16,7 +16,7 @@
 
 **X Router** is an ultra-lightweight, high-performance AI routing gateway running purely on the **Node.js (22+ / 24)** runtime with an embedded **Next.js 16.5 (React 19)** standalone dashboard.
 
-It consolidates 150+ upstream AI providers (Claude, OpenAI / ChatGPT Plan, Antigravity, Google AI Plan, ADCode Tagflow, DeepSeek, Kimi, MiniMax, FreePI, OpenCode, Grok, Gemini, Desearch, and custom nodes) behind unified OpenAI, Anthropic Messages, Responses, Embeddings, Audio (TTS/STT), Image, and Search surfaces with SQLite WAL persistence (Schema v20), automated dead-account pruning, public read-only key sharing, and integrated Telegram Bot Remote Control.
+It consolidates 150+ upstream AI providers (Claude, OpenAI / ChatGPT Plan, Antigravity, Google AI Plan, ADCode Tagflow, DeepSeek, Kimi, MiniMax, FreePI, OpenCode, Grok, Gemini, Desearch, and custom nodes) behind unified OpenAI, Anthropic Messages, Responses, Embeddings, Audio (TTS/STT), Image, and Search surfaces with SQLite WAL persistence (Schema v20), System One smart combo routing with empty-stream failover, virtualized keyset-indexed connection pools, automated dead-account pruning, public read-only key sharing, and integrated Telegram Bot Remote Control.
 
 ---
 
@@ -72,7 +72,7 @@ Unlike traditional generic reverse proxies (such as One-API, New-API, or raw Lit
 | **Bansos Faucet & Public Distribution** | ❌ None (Manual key creation only) | ✅ **1-Click Faucet & Anti-Abuse Voucher Engine** (Hardware fingerprinting, Turnstile, Audio PoW, Carrier /16 lock) |
 | **Token Economy & Prompt Caching** | ⚠️ Destroys cache via naive round-robin | ✅ **Cache-Aware Smart Affinity** (up to 90% cost cut) + **RAM Exact Prompt Cache** (~10ms at 0 token) |
 | **Multi-Cookie Provider Support** | ❌ Complex single-line manual concatenation | ✅ **Structured 2-Column Inputs** with real-time smart auto-split (Gemini `1PSID/1PSIDTS`, Grok `sso/sso-rw`) |
-| **Dead Account / Key Handling** | ⚠️ Blacklists keys with manual reset required | ✅ **Zero-Maintenance Auto-Prune** (Instantly evicts expired/401/403/banned keys with zero cluster downtime) |
+| **Multi-Account Ring & Scale** | ⚠️ Slow or blacklists keys under load | ✅ **Zero-Maintenance Auto-Prune**, **Smart Combo Failover**, & **Virtualized Keyset Pools** (handles thousands of keys seamlessly) |
 | **Provider Modularity** | ⚠️ Generic OpenAI endpoints only | ✅ **150+ Native Adapters** including ChatGPT Plan, Google AI Plan, OpenCode Free/Go/Zen, Antigravity, Kimi, MiniMax, FreePI, Cursor, & Desearch |
 | **CLI, Media & Monitoring** | ❌ Generic proxy only | ✅ **Pure Node.js Custom Server** with built-in MITM proxy, CLI tool configs, TTS/STT/Image/Search endpoints, & public `/share/[token]` monitors |
 

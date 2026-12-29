@@ -198,6 +198,7 @@ import { fetch as undiciFetch } from "undici";
 const LIVE_CACHE_TTL_MS = 10 * 60 * 1000;
 const LIVE_TIMEOUT_MS = 1500;
 const liveCache = new Map(); // `${url}\0${type}` -> { data, expiresAt }
+const liveInflight = new Map(); // `${url}\0${type}` -> Promise<Array>
 
 /**
  * Fetch and filter a provider's live model list.
@@ -220,6 +221,9 @@ export async function fetchSuggestedModelsServer(fetcher) {
   const key = `${fetcher.url}\0${fetcher.type}`;
   const hit = liveCache.get(key);
   if (hit && Date.now() < hit.expiresAt) return hit.data;
+
+  const existing = liveInflight.get(key);
+  if (existing) return existing;
 
   const fallback = FALLBACK_SUGGESTIONS[fetcher.type] ?? [];
   const lookup = (async () => {
@@ -247,9 +251,28 @@ export async function fetchSuggestedModelsServer(fetcher) {
     timer = setTimeout(() => resolve(fallback), SERVER_CEILING_MS);
     if (typeof timer.unref === "function") timer.unref();
   });
-  try {
-    return await Promise.race([lookup, ceiling]);
-  } finally {
+  const tracked = Promise.race([lookup, ceiling]).finally(() => {
     clearTimeout(timer);
-  }
+    if (liveInflight.get(key) === tracked) liveInflight.delete(key);
+  });
+  liveInflight.set(key, tracked);
+  return tracked;
+}
+
+/**
+ * Stale-while-revalidate reader for interactive UI routes (/api/models).
+ * Returns cached or fallback models immediately without blocking on live HTTP,
+ * and triggers a single deduplicated background refresh when stale or cold.
+ */
+export function getSuggestedModelsNonBlocking(fetcher) {
+  if (!fetcher?.url || !fetcher?.type) return [];
+  if (!FILTERS[fetcher.type]) return [];
+
+  const key = `${fetcher.url}\0${fetcher.type}`;
+  const hit = liveCache.get(key);
+  if (hit && Date.now() < hit.expiresAt) return hit.data;
+
+  // Trigger background refresh once without blocking the caller or booting eagerly.
+  fetchSuggestedModelsServer(fetcher).catch(() => {});
+  return hit?.data ?? FALLBACK_SUGGESTIONS[fetcher.type] ?? [];
 }

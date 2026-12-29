@@ -4,38 +4,29 @@ import { useState, useEffect, useRef } from "react";
 import { Card, Button, Input } from "@/shared/components";
 import { CONSOLE_LOG_CONFIG } from "@/shared/constants/config";
 
-const GREEN = "text-[#23D18B]";
-const YELLOW = "text-[#E5E510]";
-const RED = "text-[#F87171]";
-const MAGENTA = "text-[#D9A9EC]";
-const MUTED = "text-[#9CA3AF]";
-
-const LEVEL_COLORS = {
-  log: GREEN,
-  info: GREEN,
-  warn: YELLOW,
-  error: RED,
-  debug: MAGENTA,
+const LOG_LEVEL_COLORS = {
+  LOG: "text-success",
+  INFO: "text-info",
+  WARN: "text-warning",
+  ERROR: "text-danger",
+  DEBUG: "text-info",
 };
 
-const CONTEXT_COLOR = "text-[#7FB4CA]";
-
-// "[12:34:56] " | symbols before the tag | "[CONTEXT]" | message
-const LINE_RE = /^(\[\d{1,2}:\d{2}:\d{2}\]\s*)?(?:([^\w[\]]*)(\[[A-Za-z][^\]\n]*\]))?([\s\S]*)$/;
-
-function renderEntry(entry, index) {
+function colorLine(entry, index) {
   const line = typeof entry === "string" ? entry : entry?.line || "";
-  const level = typeof entry === "string" ? "log" : entry?.level || "log";
-  const [, time, symbol, context, message] = line.match(LINE_RE) || [line, "", "", "", line];
+  const level = typeof entry === "string" ? "" : entry?.level || "";
+  // Detect log level from tags like [LOG], [INFO], [WARN], [ERROR], [DEBUG]
+  let levelColor = "text-text-main/90";
+  if (line.includes("[ERROR]") || line.includes("✗") || level === "error") levelColor = "text-danger font-medium";
+  else if (line.includes("[WARN]") || level === "warn") levelColor = "text-warning font-medium";
+  else if (line.includes("[INFO]") || line.includes("▶")) levelColor = "text-info";
+  else if (line.includes("[DEBUG]") || level === "debug") levelColor = "text-text-muted";
+  else if (line.includes("✓") || line.includes("done") || line.includes("DONE")) levelColor = "text-success font-medium";
+
   return (
     <div className="flex gap-2.5 hover:bg-surface-3/50 px-1.5 py-0.5 rounded transition-colors font-mono">
       <span className="text-text-muted/60 select-none shrink-0 w-8 text-right tabular-nums">{index + 1}</span>
-      <span className={`break-all ${LEVEL_COLORS[level] || LEVEL_COLORS.log}`}>
-        {time && <span className={MUTED}>{time}</span>}
-        {symbol}
-        {context && <span className={CONTEXT_COLOR}>{context}</span>}
-        {message}
-      </span>
+      <span className={`break-all ${levelColor}`}>{line}</span>
     </div>
   );
 }
@@ -311,7 +302,7 @@ export default function ConsoleLogClient() {
             ) : (
               <div className="space-y-0.5">
                 {logs.map((entry, i) => (
-                  <div key={i}>{renderEntry(entry, i)}</div>
+                  <div key={i}>{colorLine(entry, i)}</div>
                 ))}
               </div>
             )}

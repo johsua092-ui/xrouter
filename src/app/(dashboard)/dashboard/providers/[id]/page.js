@@ -1,14 +1,22 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import CustomCompatibleIcon from "@/shared/components/CustomCompatibleIcon";
 import { getProviderIconSrc, markProviderIconMissing } from "@/shared/utils/providerIcon";
 import { getCustomLogo } from "@/shared/utils/providerLogo";
 import { buildStudioTargetIndex } from "@/shared/utils/studioModelVisibility";
-import { Card, Button, Badge, Input, Modal, CardSkeleton, OAuthModal, KiroOAuthWrapper, CursorAuthModal, ZedAuthModal, XiaomiMimoAuthModal, IFlowCookieModal, GitLabAuthModal, AdcodeAuthModal, Toggle, Select, EditConnectionModal, NoAuthProxyCard, ConfirmModal } from "@/shared/components";
+import Card from "@/shared/components/Card";
+import Button from "@/shared/components/Button";
+import Badge from "@/shared/components/Badge";
+import Input from "@/shared/components/Input";
+import Modal, { ConfirmModal } from "@/shared/components/Modal";
+import { CardSkeleton } from "@/shared/components/Loading";
+import Toggle from "@/shared/components/Toggle";
+import Select from "@/shared/components/Select";
 import { OAUTH_PROVIDERS, APIKEY_PROVIDERS, FREE_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, getProviderAlias, resolveProviderId, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS } from "@/shared/constants/providers";
 import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
@@ -21,16 +29,31 @@ import ModelRow from "./ModelRow";
 import PassthroughModelsSection from "./PassthroughModelsSection";
 import CompatibleModelsSection from "./CompatibleModelsSection";
 import ConnectionRow from "./ConnectionRow";
-import AddApiKeyModal from "./AddApiKeyModal";
-import EditCompatibleNodeModal from "./EditCompatibleNodeModal";
-import AddCustomModelModal from "./AddCustomModelModal";
-import BulkImportCodexModal from "./BulkImportCodexModal";
-import BulkImportGrokCliModal from "./BulkImportGrokCliModal";
+import VirtualizedConnectionsList from "./VirtualizedConnectionsList";
 import CustomConfigCard from "./CustomConfigCard";
-import AutoPingScheduleModal from "./AutoPingScheduleModal";
 import { getScheduleSlotLabels } from "@/shared/services/quotaPingSchedule";
 
+// Lazy-load heavy provider modals and secondary cards so initial navigation
+// to /dashboard/providers/[id] does not download/parse unused modal bundles.
+const OAuthModal = dynamic(() => import("@/shared/components/OAuthModal"), { ssr: false });
+const KiroOAuthWrapper = dynamic(() => import("@/shared/components/KiroOAuthWrapper"), { ssr: false });
+const CursorAuthModal = dynamic(() => import("@/shared/components/CursorAuthModal"), { ssr: false });
+const ZedAuthModal = dynamic(() => import("@/shared/components/ZedAuthModal"), { ssr: false });
+const XiaomiMimoAuthModal = dynamic(() => import("@/shared/components/XiaomiMimoAuthModal"), { ssr: false });
+const IFlowCookieModal = dynamic(() => import("@/shared/components/IFlowCookieModal"), { ssr: false });
+const GitLabAuthModal = dynamic(() => import("@/shared/components/GitLabAuthModal"), { ssr: false });
+const AdcodeAuthModal = dynamic(() => import("@/shared/components/AdcodeAuthModal"), { ssr: false });
+const EditConnectionModal = dynamic(() => import("@/shared/components/EditConnectionModal"), { ssr: false });
+const NoAuthProxyCard = dynamic(() => import("@/shared/components/NoAuthProxyCard"), { ssr: false });
+const AddApiKeyModal = dynamic(() => import("./AddApiKeyModal"), { ssr: false });
+const EditCompatibleNodeModal = dynamic(() => import("./EditCompatibleNodeModal"), { ssr: false });
+const AddCustomModelModal = dynamic(() => import("./AddCustomModelModal"), { ssr: false });
+const BulkImportCodexModal = dynamic(() => import("./BulkImportCodexModal"), { ssr: false });
+const BulkImportGrokCliModal = dynamic(() => import("./BulkImportGrokCliModal"), { ssr: false });
+const AutoPingScheduleModal = dynamic(() => import("./AutoPingScheduleModal"), { ssr: false });
+
 const ONE_BY_ONE_DELAY_MS = 1000;
+const CONN_BATCH_SIZE = 100;
 
 const MCODE_LEASE_PROVIDERS = new Set(["minimax-code", "minimax-code-global"]);
 
@@ -67,6 +90,19 @@ export default function ProviderDetailPage() {
   const isFreePiStrategyPage = resolveProviderId(providerId) === "freepi";
   const { getCaps } = useModelCaps();
   const [connections, setConnections] = useState([]);
+  const [connSlotVersion, setConnSlotVersion] = useState(0);
+  const [connResetSeq, setConnResetSeq] = useState(0);
+  const [connMatchingTotal, setConnMatchingTotal] = useState(0);
+  const connSlotsRef = useRef(new Map());
+  const loadedPagesRef = useRef(new Set());
+  const inFlightPagesRef = useRef(new Set());
+  const connFetchSeqRef = useRef(0);
+  const prevDebouncedSearchRef = useRef("");
+  const [connectionStats, setConnectionStats] = useState({ total: 0, active: 0, error: 0, disabled: 0 });
+  const [connSearchInput, setConnSearchInput] = useState("");
+  const [connSearch, setConnSearch] = useState("");
+  const [connStatusFilter, setConnStatusFilter] = useState("all");
+  const [selectAllMatching, setSelectAllMatching] = useState(false);
   const lockFreePiStrategy = isFreePiStrategyPage && (connections.length === 0 || connections.some((c) => c.authType !== "apikey"));
   const [loading, setLoading] = useState(true);
   const [providerNode, setProviderNode] = useState(null);
@@ -365,39 +401,64 @@ export default function ProviderDetailPage() {
       .catch(() => {});
   }, [providerId]);
 
+  // Debounce connection search input without hammering the DB on every keystroke.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const next = connSearchInput.trim();
+      if (next !== prevDebouncedSearchRef.current) {
+        prevDebouncedSearchRef.current = next;
+        setConnSearch(next);
+        setSelectAllMatching(false);
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [connSearchInput]);
+
   const fetchConnections = useCallback(async () => {
+    const seq = ++connFetchSeqRef.current;
+    connSlotsRef.current = new Map();
+    loadedPagesRef.current = new Set();
+    inFlightPagesRef.current = new Set();
     try {
-      const [connectionsRes, nodesRes, proxyPoolsRes, settingsRes] = await Promise.all([
-        fetch("/api/providers", { cache: "no-store" }),
-        fetch("/api/provider-nodes", { cache: "no-store" }),
-        fetch("/api/proxy-pools?isActive=true", { cache: "no-store" }),
-        fetch("/api/settings", { cache: "no-store" }),
+      const qs = new URLSearchParams({
+        provider: providerId,
+        page: "1",
+        limit: String(CONN_BATCH_SIZE),
+        paginated: "1",
+      });
+      if (connSearch) qs.set("search", connSearch);
+      if (connStatusFilter && connStatusFilter !== "all") qs.set("status", connStatusFilter);
+
+      const providersPromise = fetch(`/api/providers?${qs.toString()}`, { cache: "no-store" });
+      const nodesPromise = fetch("/api/provider-nodes", { cache: "no-store" });
+      const proxyPoolsPromise = fetch("/api/proxy-pools?isActive=true", { cache: "no-store" });
+      const settingsPromise = fetch("/api/settings", { cache: "no-store" });
+
+      const [connectionsRes, nodesRes] = await Promise.all([providersPromise, nodesPromise]);
+      const [connectionsData, nodesData] = await Promise.all([
+        connectionsRes.json(),
+        nodesRes.json(),
       ]);
-      const connectionsData = await connectionsRes.json();
-      const nodesData = await nodesRes.json();
-      const proxyPoolsData = await proxyPoolsRes.json();
-      const settingsData = settingsRes.ok ? await settingsRes.json() : {};
+      if (seq !== connFetchSeqRef.current) return;
       if (connectionsRes.ok) {
-        const canonicalProvider = resolveProviderId(providerId);
-        const filtered = (connectionsData.connections || []).filter(
-          (c) => c.provider === providerId || c.provider === canonicalProvider
-        );
-        setConnections(filtered);
+        const list = connectionsData.connections || [];
+        const slotMap = new Map();
+        for (let i = 0; i < list.length; i++) {
+          slotMap.set(i, list[i]);
+        }
+        connSlotsRef.current = slotMap;
+        loadedPagesRef.current = new Set([1]);
+        inFlightPagesRef.current = new Set();
+        setConnections(list);
+        setConnMatchingTotal(Number(connectionsData.matchingTotal ?? connectionsData.total ?? list.length));
+        setConnSlotVersion((v) => v + 1);
+        setConnResetSeq((s) => s + 1);
+        if (connectionsData.stats) {
+          setConnectionStats(connectionsData.stats);
+        } else {
+          setConnectionStats({ total: list.length, active: list.length, error: 0, disabled: 0 });
+        }
       }
-      if (proxyPoolsRes.ok) {
-        setProxyPools(proxyPoolsData.proxyPools || []);
-      }
-      // Load per-provider strategy override
-      const override = (settingsData.providerStrategies || {})[providerId] || {};
-      setProviderStrategy(override.fallbackStrategy || null);
-      setProviderStickyLimit(override.stickyRoundRobinLimit != null ? String(override.stickyRoundRobinLimit) : "1");
-      setProviderProxyRotation(override.rotateStrategy || "none");
-      // Load per-provider thinking config
-      const thinkingCfg = (settingsData.providerThinking || {})[providerId] || {};
-      setThinkingMode(thinkingCfg.mode || "auto");
-      const autoPingSettingsKey = AUTO_PING_SETTINGS_KEYS[providerId];
-      const apCfg = autoPingSettingsKey ? settingsData[autoPingSettingsKey] || {} : {};
-      setAutoPing({ enabled: apCfg.enabled === true, connections: apCfg.connections || {}, schedules: apCfg.schedules || {} });
       if (nodesRes.ok) {
         let node = (nodesData.nodes || []).find((entry) => entry.id === providerId) || null;
 
@@ -416,12 +477,87 @@ export default function ProviderDetailPage() {
 
         setProviderNode(node);
       }
+
+      // Render connections/models immediately without blocking on proxy-pools & settings.
+      setLoading(false);
+
+      const [proxyPoolsRes, settingsRes] = await Promise.all([proxyPoolsPromise, settingsPromise]);
+      const proxyPoolsData = await proxyPoolsRes.json();
+      const settingsData = settingsRes.ok ? await settingsRes.json() : {};
+      if (proxyPoolsRes.ok) {
+        setProxyPools(proxyPoolsData.proxyPools || []);
+      }
+      // Load per-provider strategy override
+      const override = (settingsData.providerStrategies || {})[providerId] || {};
+      setProviderStrategy(override.fallbackStrategy || null);
+      setProviderStickyLimit(override.stickyRoundRobinLimit != null ? String(override.stickyRoundRobinLimit) : "1");
+      setProviderProxyRotation(override.rotateStrategy || "none");
+      // Load per-provider thinking config
+      const thinkingCfg = (settingsData.providerThinking || {})[providerId] || {};
+      setThinkingMode(thinkingCfg.mode || "auto");
+      const autoPingSettingsKey = AUTO_PING_SETTINGS_KEYS[providerId];
+      const apCfg = autoPingSettingsKey ? settingsData[autoPingSettingsKey] || {} : {};
+      setAutoPing({ enabled: apCfg.enabled === true, connections: apCfg.connections || {}, schedules: apCfg.schedules || {} });
     } catch (error) {
       console.log("Error fetching connections:", error);
     } finally {
       setLoading(false);
     }
-  }, [providerId, isCompatible]);
+  }, [providerId, isCompatible, connSearch, connStatusFilter]);
+
+  const getConnectionSlot = useCallback((index) => {
+    return connSlotsRef.current.get(index);
+  }, []);
+
+  const ensureConnectionRange = useCallback(async (startIdx, endIdx) => {
+    if (connMatchingTotal <= 0) return;
+    const clampedStart = Math.max(0, startIdx);
+    const clampedEnd = Math.min(connMatchingTotal - 1, endIdx);
+    if (clampedEnd < clampedStart) return;
+
+    const firstPage = Math.floor(clampedStart / CONN_BATCH_SIZE) + 1;
+    const lastPage = Math.floor(clampedEnd / CONN_BATCH_SIZE) + 1;
+    const seq = connFetchSeqRef.current;
+
+    for (let pageToFetch = firstPage; pageToFetch <= lastPage; pageToFetch += 1) {
+      if ((pageToFetch - 1) * CONN_BATCH_SIZE >= connMatchingTotal) break;
+      if (loadedPagesRef.current.has(pageToFetch) || inFlightPagesRef.current.has(pageToFetch)) {
+        continue;
+      }
+      if (inFlightPagesRef.current.size >= 2) break;
+
+      inFlightPagesRef.current.add(pageToFetch);
+      (async () => {
+        try {
+          const qs = new URLSearchParams({
+            provider: providerId,
+            page: String(pageToFetch),
+            limit: String(CONN_BATCH_SIZE),
+            paginated: "1",
+            skipStats: "1",
+          });
+          if (connSearch) qs.set("search", connSearch);
+          if (connStatusFilter && connStatusFilter !== "all") qs.set("status", connStatusFilter);
+
+          const res = await fetch(`/api/providers?${qs.toString()}`, { cache: "no-store" });
+          const data = await res.json();
+          if (seq !== connFetchSeqRef.current || !res.ok) return;
+
+          const incoming = data.connections || [];
+          const baseOffset = (pageToFetch - 1) * CONN_BATCH_SIZE;
+          for (let i = 0; i < incoming.length; i++) {
+            connSlotsRef.current.set(baseOffset + i, incoming[i]);
+          }
+          loadedPagesRef.current.add(pageToFetch);
+          setConnSlotVersion((v) => v + 1);
+        } catch (error) {
+          console.log("Error fetching connection window:", error);
+        } finally {
+          inFlightPagesRef.current.delete(pageToFetch);
+        }
+      })();
+    }
+  }, [providerId, connMatchingTotal, connSearch, connStatusFilter]);
 
   const handleUpdateNode = async (formData) => {
     try {
@@ -890,7 +1026,7 @@ export default function ProviderDetailPage() {
         try {
           const res = await fetch(`/api/providers/${id}`, { method: "DELETE" });
           if (res.ok) {
-            setConnections(prev => prev.filter(c => c.id !== id));
+            await fetchConnections();
           }
         } catch (error) {
           console.log("Error deleting connection:", error);
@@ -900,11 +1036,11 @@ export default function ProviderDetailPage() {
   };
 
   const handleBulkDelete = () => {
-    const count = selectedConnectionIds.length;
+    const count = selectAllMatching ? connMatchingTotal : selectedConnectionIds.length;
     if (count === 0) return;
     setConfirmState({
-      title: `Delete ${count} Connection${count > 1 ? "s" : ""}`,
-      message: `Delete ${count} connection${count > 1 ? "s" : ""}? This cannot be undone.`,
+      title: `Delete ${count.toLocaleString()} Connection${count > 1 ? "s" : ""}`,
+      message: `Delete ${count.toLocaleString()} connection${count > 1 ? "s" : ""}? This cannot be undone.`,
       onConfirm: async () => {
         setConfirmState(null);
         const idsToDelete = [...selectedConnectionIds];
@@ -912,11 +1048,16 @@ export default function ProviderDetailPage() {
           const res = await fetch("/api/providers/bulk", {
             method: "DELETE",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ids: idsToDelete }),
+            body: JSON.stringify(
+              selectAllMatching
+                ? { allMatching: true, provider: providerId, search: connSearch, status: connStatusFilter }
+                : { ids: idsToDelete }
+            ),
           });
           if (res.ok) {
-            setConnections((prev) => prev.filter((c) => !idsToDelete.includes(c.id)));
             setSelectedConnectionIds([]);
+            setSelectAllMatching(false);
+            await fetchConnections();
           } else {
             alert("Bulk delete failed");
           }
@@ -926,6 +1067,31 @@ export default function ProviderDetailPage() {
         }
       },
     });
+  };
+
+  const handleBulkSetActive = async (isActive) => {
+    const count = selectAllMatching ? connMatchingTotal : selectedConnectionIds.length;
+    if (count === 0) return;
+    try {
+      const res = await fetch("/api/providers/bulk", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(selectAllMatching
+            ? { provider: providerId, search: connSearch, status: connStatusFilter }
+            : { ids: selectedConnectionIds }),
+          action: "setActive",
+          isActive,
+        }),
+      });
+      if (res.ok) {
+        setSelectedConnectionIds([]);
+        setSelectAllMatching(false);
+        await fetchConnections();
+      }
+    } catch (error) {
+      console.error("Error bulk updating status:", error);
+    }
   };
 
   const handleOAuthSuccess = () => {
@@ -1007,7 +1173,18 @@ export default function ProviderDetailPage() {
         body: JSON.stringify({ isActive }),
       });
       if (res.ok) {
+        for (const [idx, c] of connSlotsRef.current.entries()) {
+          if (c.id === id) {
+            connSlotsRef.current.set(idx, { ...c, isActive });
+            break;
+          }
+        }
+        setConnSlotVersion((v) => v + 1);
         setConnections(prev => prev.map(c => c.id === id ? { ...c, isActive } : c));
+        setConnectionStats(prev => ({
+          ...prev,
+          disabled: Math.max(0, prev.disabled + (isActive ? -1 : 1)),
+        }));
       }
     } catch (error) {
       console.log("Error updating connection status:", error);
@@ -1015,22 +1192,37 @@ export default function ProviderDetailPage() {
   };
 
   const handleSwapPriority = async (index1, index2) => {
-    // Optimistic update state
-    const newConnections = [...connections];
-    [newConnections[index1], newConnections[index2]] = [newConnections[index2], newConnections[index1]];
-    setConnections(newConnections);
+    if (index1 < 0 || index2 < 0 || index1 >= connMatchingTotal || index2 >= connMatchingTotal) return;
+    const c1 = connSlotsRef.current.get(index1);
+    const c2 = connSlotsRef.current.get(index2);
+    if (!c1 || !c2) return;
+    const p1 = c1.priority ?? (index1 + 1);
+    const p2 = c2.priority ?? (index2 + 1);
+
+    const item1 = { ...c1, priority: p2 };
+    const item2 = { ...c2, priority: p1 };
+    connSlotsRef.current.set(index1, item2);
+    connSlotsRef.current.set(index2, item1);
+    setConnSlotVersion((v) => v + 1);
+    setConnections((prev) => {
+      if (index1 >= prev.length || index2 >= prev.length) return prev;
+      const next = [...prev];
+      next[index1] = item2;
+      next[index2] = item1;
+      return next;
+    });
 
     try {
       await Promise.all([
-        fetch(`/api/providers/${newConnections[index1].id}`, {
+        fetch(`/api/providers/${item1.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ priority: index1 }),
+          body: JSON.stringify({ priority: p2 }),
         }),
-        fetch(`/api/providers/${newConnections[index2].id}`, {
+        fetch(`/api/providers/${item2.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ priority: index2 }),
+          body: JSON.stringify({ priority: p1 }),
         }),
       ]);
     } catch (error) {
@@ -1039,10 +1231,24 @@ export default function ProviderDetailPage() {
     }
   };
 
-  const selectedConnections = connections.filter((conn) => selectedConnectionIds.includes(conn.id));
-  const allSelected = connections.length > 0 && selectedConnectionIds.length === connections.length;
+  const selectedIdSet = useMemo(() => new Set(selectedConnectionIds), [selectedConnectionIds]);
+  const proxyPoolMap = useMemo(
+    () => new Map((proxyPools || []).map((pool) => [pool.id, pool])),
+    [proxyPools]
+  );
+  const selectedConnections = useMemo(() => {
+    const out = [];
+    for (const conn of connSlotsRef.current.values()) {
+      if (selectedIdSet.has(conn.id)) out.push(conn);
+    }
+    return out;
+  }, [selectedIdSet, connSlotVersion]);
+  const selectedCount = selectAllMatching ? connMatchingTotal : selectedConnectionIds.length;
+  const pageAllSelected = connMatchingTotal > 0 && selectedConnectionIds.length >= connMatchingTotal;
+  const allSelected = selectAllMatching || pageAllSelected;
 
   const toggleSelectConnection = (connectionId) => {
+    setSelectAllMatching(false);
     setSelectedConnectionIds((prev) => (
       prev.includes(connectionId)
         ? prev.filter((id) => id !== connectionId)
@@ -1053,21 +1259,30 @@ export default function ProviderDetailPage() {
   const toggleSelectAllConnections = () => {
     if (allSelected) {
       setSelectedConnectionIds([]);
+      setSelectAllMatching(false);
       return;
     }
-    setSelectedConnectionIds(connections.map((conn) => conn.id));
+    if (connSlotsRef.current.size < connMatchingTotal) {
+      setSelectedConnectionIds([]);
+      setSelectAllMatching(true);
+      return;
+    }
+    setSelectedConnectionIds(Array.from(connSlotsRef.current.values()).map((conn) => conn.id));
   };
 
   const clearSelection = () => {
     setSelectedConnectionIds([]);
+    setSelectAllMatching(false);
     setBulkProxyPoolId("__none__");
   };
 
   useEffect(() => {
-    setSelectedConnectionIds((prev) => prev.filter((id) => connections.some((conn) => conn.id === id)));
-  }, [connections]);
+    setSelectedConnectionIds([]);
+    setSelectAllMatching(false);
+  }, [providerId, connSearch, connStatusFilter]);
 
   const selectedProxySummary = (() => {
+    if (selectAllMatching) return `All ${connMatchingTotal.toLocaleString()} matching connections selected`;
     if (selectedConnections.length === 0) return "";
     const poolIds = new Set(selectedConnections.map((conn) => conn.providerSpecificData?.proxyPoolId || "__none__"));
     if (poolIds.size === 1) {
@@ -1080,7 +1295,7 @@ export default function ProviderDetailPage() {
   })();
 
   const openBulkProxyModal = () => {
-    if (selectedConnections.length === 0) return;
+    if (selectedCount === 0) return;
     const uniquePoolIds = [...new Set(selectedConnections.map((conn) => conn.providerSpecificData?.proxyPoolId || "__none__"))];
     setBulkProxyPoolId(uniquePoolIds.length === 1 ? uniquePoolIds[0] : "__none__");
     setShowBulkProxyModal(true);
@@ -1091,112 +1306,140 @@ export default function ProviderDetailPage() {
     setShowBulkProxyModal(false);
   };
 
-  const applyProxyAssignments = async (assignments) => {
+  const handleApplySinglePool = async (proxyPoolId) => {
     setBulkUpdatingProxy(true);
     try {
-      let failed = 0;
-      for (const { connectionId, proxyPoolId } of assignments) {
-        try {
-          const res = await fetch(`/api/providers/${connectionId}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ proxyPoolId }),
-          });
-          if (!res.ok) failed += 1;
-        } catch (e) {
-          console.log("Error applying proxy for", connectionId, e);
-          failed += 1;
-        }
-      }
-      if (failed > 0) alert(`Updated with ${failed} failed request(s).`);
+      const useSelected = selectedCount > 0 && !selectAllMatching;
+      const res = await fetch("/api/providers/bulk", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(useSelected
+            ? { ids: selectedConnectionIds }
+            : { provider: providerId, search: connSearch, status: connStatusFilter }),
+          action: "setProxyPool",
+          proxyPoolId,
+        }),
+      });
+      if (!res.ok) alert("Failed to apply proxy pool.");
       await fetchConnections();
       setShowBulkProxyModal(false);
+    } catch (e) {
+      console.log("Error applying proxy pool:", e);
+      alert("Failed to apply proxy pool.");
     } finally {
       setBulkUpdatingProxy(false);
     }
   };
 
-  const handleApplySinglePool = (proxyPoolId) => {
-    const targets = connections.map((c) => ({ connectionId: c.id, proxyPoolId }));
-    return applyProxyAssignments(targets);
-  };
-
-  const handleApplyOneToOne = () => {
+  const handleApplyOneToOne = async () => {
     const activePools = proxyPools.filter((p) => p.isActive === true);
     if (activePools.length === 0) {
       alert("No active proxy pools available.");
       return;
     }
-    const targets = connections.map((c, i) => ({
-      connectionId: c.id,
-      proxyPoolId: activePools[i % activePools.length].id,
-    }));
-    return applyProxyAssignments(targets);
+    setBulkUpdatingProxy(true);
+    try {
+      const useSelected = selectedCount > 0 && !selectAllMatching;
+      const res = await fetch("/api/providers/bulk", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(useSelected
+            ? { ids: selectedConnectionIds }
+            : { provider: providerId, search: connSearch, status: connStatusFilter }),
+          action: "applyOneToOnePools",
+          proxyPoolIds: activePools.map((p) => p.id),
+        }),
+      });
+      if (!res.ok) alert("Failed to apply 1:1 proxy rotation.");
+      await fetchConnections();
+      setShowBulkProxyModal(false);
+    } catch (e) {
+      console.log("Error applying 1:1 proxy pools:", e);
+      alert("Failed to apply 1:1 proxy rotation.");
+    } finally {
+      setBulkUpdatingProxy(false);
+    }
   };
 
-
-  const isSelected = (connectionId) => selectedConnectionIds.includes(connectionId);
-
   const connectionsList = (
-    <div className="flex min-w-0 flex-col divide-y divide-black/[0.03] dark:divide-white/[0.03] max-h-[500px] overflow-y-auto pr-1">
-      {connections
-        .map((conn, index) => (
-          <div key={conn.id} className="flex min-w-0 items-stretch">
-            <div className="flex shrink-0 items-center pl-1 sm:pl-2">
-              <input
-                type="checkbox"
-                checked={isSelected(conn.id)}
-                onChange={() => toggleSelectConnection(conn.id)}
-                className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
-              />
-            </div>
-            <div className="flex-1 min-w-0">
-              <ConnectionRow
-                connection={conn}
-                proxyPools={proxyPools}
-                isOAuth={isOAuth}
-                isFirst={index === 0}
-                isLast={index === connections.length - 1}
-                onMoveUp={() => handleSwapPriority(index, index - 1)}
-                onMoveDown={() => handleSwapPriority(index, index + 1)}
-                onToggleActive={(isActive) => handleUpdateConnectionStatus(conn.id, isActive)}
-                autoPing={AUTO_PING_SETTINGS_KEYS[providerId] && conn.authType === "oauth" ? {
-                  isActive: autoPing.connections[conn.id] === true || autoPing.schedules?.[conn.id]?.enabled === true,
-                  reactiveOn: autoPing.connections[conn.id] === true,
-                  provider: providerId,
-                  scheduleOn: autoPing.schedules?.[conn.id]?.enabled === true,
-                  scheduleSummary: getScheduleSlotLabels(autoPing.schedules?.[conn.id]).join(" / "),
-                  onConfigure: () => setScheduleConnection(conn),
-                } : null}
-                onUpdateProxy={async (proxyPoolId) => {
-                  try {
-                    const res = await fetch(`/api/providers/${conn.id}`, {
-                      method: "PUT",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ proxyPoolId: proxyPoolId || null }),
-                    });
-                    if (res.ok) {
-                      setConnections(prev => prev.map(c =>
-                        c.id === conn.id
-                          ? { ...c, providerSpecificData: { ...c.providerSpecificData, proxyPoolId: proxyPoolId || null } }
-                          : c
-                      ));
-                    }
-                  } catch (error) {
-                    console.log("Error updating proxy:", error);
-                  }
-                }}
-                onEdit={() => {
-                  setSelectedConnection(conn);
-                  setShowEditModal(true);
-                }}
-                onDelete={() => handleDelete(conn.id)}
-                oneByOneStatus={oneByOneResults[conn.id] || null}
-              />
-            </div>
+    <VirtualizedConnectionsList
+      totalCount={connMatchingTotal}
+      getRow={getConnectionSlot}
+      slotVersion={connSlotVersion}
+      ensureRange={ensureConnectionRange}
+      resetKey={`${providerId}::${connSearch}::${connStatusFilter}::${connResetSeq}`}
+      renderPlaceholder={(index) => (
+        <div className="flex h-[68px] items-center gap-3 px-2 opacity-50">
+          <div className="h-4 w-4 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
+          <div className="flex-1 space-y-2">
+            <div className="h-3.5 w-40 rounded bg-black/[0.06] dark:bg-white/[0.08] animate-pulse" />
+            <div className="h-3 w-24 rounded bg-black/[0.04] dark:bg-white/[0.05] animate-pulse" />
           </div>
-        ))}
-    </div>
+          <span className="text-[11px] font-mono text-text-muted">#{index + 1}</span>
+        </div>
+      )}
+      renderRow={(conn, index) => (
+        <div className="flex min-w-0 items-stretch">
+          <div className="flex shrink-0 items-center pl-1 sm:pl-2">
+            <input
+              type="checkbox"
+              checked={selectAllMatching || selectedIdSet.has(conn.id)}
+              onChange={() => toggleSelectConnection(conn.id)}
+              className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+            />
+          </div>
+          <div className="flex-1 min-w-0">
+            <ConnectionRow
+              connection={conn}
+              proxyPools={proxyPools}
+              proxyPoolMap={proxyPoolMap}
+              isOAuth={isOAuth}
+              isFirst={index === 0}
+              isLast={index >= connMatchingTotal - 1}
+              onMoveUp={() => handleSwapPriority(index, index - 1)}
+              onMoveDown={() => handleSwapPriority(index, index + 1)}
+              onToggleActive={(isActive) => handleUpdateConnectionStatus(conn.id, isActive)}
+              autoPing={AUTO_PING_SETTINGS_KEYS[providerId] && conn.authType === "oauth" ? {
+                isActive: autoPing.connections[conn.id] === true || autoPing.schedules?.[conn.id]?.enabled === true,
+                reactiveOn: autoPing.connections[conn.id] === true,
+                provider: providerId,
+                scheduleOn: autoPing.schedules?.[conn.id]?.enabled === true,
+                scheduleSummary: getScheduleSlotLabels(autoPing.schedules?.[conn.id]).join(" / "),
+                onConfigure: () => setScheduleConnection(conn),
+              } : null}
+              onUpdateProxy={async (proxyPoolId) => {
+                try {
+                  const res = await fetch(`/api/providers/${conn.id}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ proxyPoolId: proxyPoolId || null }),
+                  });
+                  if (res.ok) {
+                    const updated = {
+                      ...conn,
+                      providerSpecificData: { ...conn.providerSpecificData, proxyPoolId: proxyPoolId || null },
+                    };
+                    connSlotsRef.current.set(index, updated);
+                    setConnSlotVersion((v) => v + 1);
+                    setConnections(prev => prev.map(c => c.id === conn.id ? updated : c));
+                  }
+                } catch (error) {
+                  console.log("Error updating proxy:", error);
+                }
+              }}
+              onEdit={() => {
+                setSelectedConnection(conn);
+                setShowEditModal(true);
+              }}
+              onDelete={() => handleDelete(conn.id)}
+              oneByOneStatus={oneByOneResults[conn.id] || null}
+            />
+          </div>
+        </div>
+      )}
+    />
   );
 
   const activePools = proxyPools.filter((p) => p.isActive === true);
@@ -1205,7 +1448,7 @@ export default function ProviderDetailPage() {
     <Modal
       isOpen={showBulkProxyModal}
       onClose={closeBulkProxyModal}
-      title={`Apply Proxy (${connections.length} connections)`}
+      title={`Apply Proxy (${(selectedCount > 0 ? selectedCount : connMatchingTotal).toLocaleString()} connections)`}
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-col">
@@ -1604,7 +1847,7 @@ export default function ProviderDetailPage() {
               )}
             </div>
             <p className="text-text-muted">
-              {connections.length} connection{connections.length === 1 ? "" : "s"}
+              {connectionStats.total.toLocaleString()} connection{connectionStats.total === 1 ? "" : "s"}
             </p>
           </div>
         </div>
@@ -1701,9 +1944,16 @@ export default function ProviderDetailPage() {
       ) : (
         <Card>
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-lg font-semibold">Connections</h2>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-              {connections.length > 0 && proxyPools.length > 0 && (
+            <h2 className="text-lg font-semibold">
+              Connections
+              {connectionStats.total > 0 && (
+                <span className="ml-2 text-xs font-normal text-text-muted">
+                  ({connectionStats.total.toLocaleString()})
+                </span>
+              )}
+            </h2>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4 flex-wrap">
+              {connectionStats.total > 0 && proxyPools.length > 0 && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -1713,17 +1963,33 @@ export default function ProviderDetailPage() {
                   Apply Proxy
                 </Button>
               )}
-              {connections.length > 0 && (
+              {connectionStats.total > 0 && (
                 <>
-                  {selectedConnectionIds.length > 0 && (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      icon="delete"
-                      onClick={handleBulkDelete}
-                    >
-                      Delete Selected ({selectedConnectionIds.length})
-                    </Button>
+                  {selectedCount > 0 && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleBulkSetActive(true)}
+                      >
+                        Enable ({selectedCount.toLocaleString()})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleBulkSetActive(false)}
+                      >
+                        Disable ({selectedCount.toLocaleString()})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        icon="delete"
+                        onClick={handleBulkDelete}
+                      >
+                        Delete Selected ({selectedCount.toLocaleString()})
+                      </Button>
+                    </>
                   )}
                   <Button
                     size="sm"
@@ -1808,7 +2074,7 @@ export default function ProviderDetailPage() {
             </div>
           </div>
 
-          {connections.length === 0 ? (
+          {connectionStats.total === 0 ? (
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-3">
                 <div className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-primary/10 text-primary shrink-0">
@@ -1879,20 +2145,76 @@ export default function ProviderDetailPage() {
                   </div>
                 </div>
               )}
-              {connections.length > 0 && (
-                <div className="mb-3 flex items-center gap-2 border-b border-black/[0.03] pb-2 dark:border-white/[0.03]">
-                  <label className="flex cursor-pointer items-center gap-1.5 text-xs text-text-muted hover:text-primary">
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={toggleSelectAllConnections}
-                      className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary"
-                    />
-                    Select All
-                  </label>
+              {connectionStats.total > 0 && (
+                <div className="mb-3 flex flex-col gap-2 border-b border-black/[0.03] pb-3 dark:border-white/[0.03]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-xs text-text-muted hover:text-primary mr-1">
+                        <input
+                          type="checkbox"
+                          checked={allSelected}
+                          onChange={toggleSelectAllConnections}
+                          className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary"
+                        />
+                        {selectAllMatching || (connMatchingTotal > 0 && selectedConnectionIds.length >= connMatchingTotal) ? "Deselect All" : "Select All"}
+                      </label>
+                      {[
+                        { id: "all", label: `All (${connectionStats.total.toLocaleString()})` },
+                        { id: "active", label: `Active (${connectionStats.active.toLocaleString()})` },
+                        { id: "error", label: `Error (${connectionStats.error.toLocaleString()})` },
+                        { id: "disabled", label: `Disabled (${connectionStats.disabled.toLocaleString()})` },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            setConnStatusFilter(tab.id);
+                            setSelectAllMatching(false);
+                            setSelectedConnectionIds([]);
+                          }}
+                          className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                            connStatusFilter === tab.id
+                              ? "bg-primary text-white"
+                              : "bg-black/[0.04] text-text-muted hover:text-text-main dark:bg-white/[0.06]"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={connSearchInput}
+                        onChange={(e) => setConnSearchInput(e.target.value)}
+                        placeholder="Search key name..."
+                        className="h-7 w-44 rounded-md border border-border bg-background px-2 text-xs text-text-main placeholder:text-text-muted focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  {selectAllMatching && connMatchingTotal > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-primary/10 px-3 py-1.5 text-xs">
+                      <span>
+                        All <strong>{connMatchingTotal.toLocaleString()}</strong> matching connections selected.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={clearSelection}
+                        className="font-semibold text-primary hover:underline"
+                      >
+                        Clear selection
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
-              {connectionsList}
+              {connMatchingTotal === 0 ? (
+                <div className="py-6 text-center text-xs text-text-muted">
+                  No connections match the current filter.
+                </div>
+              ) : (
+                connectionsList
+              )}
               {!isCompatible && (
                 <div className="mt-4 grid grid-cols-1 gap-2 sm:flex">
                   {providerId === "iflow" && (
@@ -2051,7 +2373,7 @@ export default function ProviderDetailPage() {
       {bulkActionModal}
 
       {/* Modals */}
-      {providerId === "kiro" ? (
+      {showOAuthModal && (providerId === "kiro" ? (
         <KiroOAuthWrapper
           isOpen={showOAuthModal}
           providerInfo={providerInfo}
@@ -2087,22 +2409,24 @@ export default function ProviderDetailPage() {
           onSuccess={handleOAuthSuccess}
           onClose={closeOAuthModal}
         />
-      )}
+      ))}
 
       {/* Xiaomi Desktop: auto-import local credentials modal */}
-      <XiaomiMimoAuthModal
-        isOpen={showXiaomiMimoModal}
-        onSuccess={handleOAuthSuccess}
-        onClose={() => setShowXiaomiMimoModal(false)}
-      />
-      {providerId === "iflow" && (
+      {showXiaomiMimoModal && (
+        <XiaomiMimoAuthModal
+          isOpen={showXiaomiMimoModal}
+          onSuccess={handleOAuthSuccess}
+          onClose={() => setShowXiaomiMimoModal(false)}
+        />
+      )}
+      {providerId === "iflow" && showIFlowCookieModal && (
         <IFlowCookieModal
           isOpen={showIFlowCookieModal}
           onSuccess={handleIFlowCookieSuccess}
           onClose={() => setShowIFlowCookieModal(false)}
         />
       )}
-      {providerId === "adcode" && (
+      {providerId === "adcode" && showAdcodeModal && (
         <AdcodeAuthModal
           isOpen={showAdcodeModal}
           providerInfo={providerInfo}
@@ -2110,34 +2434,38 @@ export default function ProviderDetailPage() {
           onClose={() => setShowAdcodeModal(false)}
         />
       )}
-      <AddApiKeyModal
-        isOpen={showAddApiKeyModal}
-        provider={providerId}
-        providerName={providerInfo.name}
-        isCompatible={isCompatible}
-        isAnthropic={isAnthropicCompatible}
-        authType={providerInfo?.authType}
-        authHint={providerInfo?.authHint}
-        website={providerInfo?.website}
-        proxyPools={proxyPools}
-        error={addConnectionError}
-        existingNames={connections.map((c) => c.name).filter(Boolean)}
-        onSave={handleSaveApiKey}
-        onBulkDone={fetchConnections}
-        onClose={() => {
-          setAddConnectionError("");
-          setShowAddApiKeyModal(false);
-        }}
-      />
-      <EditConnectionModal
-        isOpen={showEditModal}
-        connection={selectedConnection}
-        proxyPools={proxyPools}
-        onSave={handleUpdateConnection}
-        onReconnect={supportsReconnect ? handleReconnect : undefined}
-        onClose={() => setShowEditModal(false)}
-      />
-      {isCompatible && (
+      {showAddApiKeyModal && (
+        <AddApiKeyModal
+          isOpen={showAddApiKeyModal}
+          provider={providerId}
+          providerName={providerInfo.name}
+          isCompatible={isCompatible}
+          isAnthropic={isAnthropicCompatible}
+          authType={providerInfo?.authType}
+          authHint={providerInfo?.authHint}
+          website={providerInfo?.website}
+          proxyPools={proxyPools}
+          error={addConnectionError}
+          totalConnections={connectionStats.total}
+          onSave={handleSaveApiKey}
+          onBulkDone={fetchConnections}
+          onClose={() => {
+            setAddConnectionError("");
+            setShowAddApiKeyModal(false);
+          }}
+        />
+      )}
+      {showEditModal && (
+        <EditConnectionModal
+          isOpen={showEditModal}
+          connection={selectedConnection}
+          proxyPools={proxyPools}
+          onSave={handleUpdateConnection}
+          onReconnect={supportsReconnect ? handleReconnect : undefined}
+          onClose={() => setShowEditModal(false)}
+        />
+      )}
+      {isCompatible && showEditNodeModal && (
         <EditCompatibleNodeModal
           isOpen={showEditNodeModal}
           node={providerNode}
@@ -2146,7 +2474,7 @@ export default function ProviderDetailPage() {
           isAnthropic={isAnthropicCompatible}
         />
       )}
-      {!isCompatible && (
+      {!isCompatible && showAddCustomModel && (
         <AddCustomModelModal
           isOpen={showAddCustomModel}
           providerAlias={providerStorageAlias}
@@ -2161,7 +2489,7 @@ export default function ProviderDetailPage() {
         />
       )}
 
-      {providerId === "codex" && (
+      {providerId === "codex" && showBulkImportCodex && (
         <BulkImportCodexModal
           isOpen={showBulkImportCodex}
           onClose={() => setShowBulkImportCodex(false)}
@@ -2169,7 +2497,7 @@ export default function ProviderDetailPage() {
         />
       )}
 
-      {providerId === "grok-cli" && (
+      {providerId === "grok-cli" && showBulkImportGrokCli && (
         <BulkImportGrokCliModal
           isOpen={showBulkImportGrokCli}
           onClose={() => setShowBulkImportGrokCli(false)}

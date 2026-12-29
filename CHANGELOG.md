@@ -1,3 +1,26 @@
+# v0.3.1 (2026-12-29)
+
+### Improvement — Large-Scale Connection Pools, Startup Latency & UI Polish
+
+- **Keyset pagination, virtualized pool UI & transactional bulk actions** (`src/lib/db/schema.js`, `src/lib/db/repos/connectionsRepo.js`, `src/app/api/providers/{route,bulk/route}.js`, `src/app/(dashboard)/dashboard/providers/[id]/{VirtualizedConnectionsList,AddApiKeyModal,ConnectionRow,page}.js`, `src/app/(dashboard)/dashboard/providers/page.js`, `src/sse/services/backgroundTokenRefresh.js`, `tests/unit/bulk-connections-scale.test.js`) — added composite and partial SQLite indexes on `providerConnections`, cursor/keyset pagination (`getProviderConnectionsPage()`, `getProviderConnectionSummary()`, `getExistingConnectionNames()`), transactional `PATCH`/`DELETE` bulk operations (`setActive`, `setProxyPool`, `applyOneToOnePools`, `delete`), `getActiveRefreshableConnections()` to skip large API-key pools during background token refresh, and a virtualized connection list for multi-thousand API-key pools.
+- **Non-blocking startup warmup & `/api/models` SWR caching** (`custom-server.js`, `src/app/api/models/route.js`, `src/app/api/providers/suggested-models/filters.js`, `src/shared/components/UpdateBanner.js`) — pre-warmed guard and SQLite modules during server boot, served cached/fallback live free-provider suggestions immediately (`getSuggestedModelsNonBlocking()`), and deferred initial update checks by 3s so cold dashboard navigation stays responsive.
+- **403 hints, `OAuthModal` loopback generalization & console log styling** (`open-sse/handlers/chatCore.js`, `src/shared/components/OAuthModal.js`, `src/app/(dashboard)/dashboard/console-log/ConsoleLogClient.js`) — expanded non-auth 403 error hints, generalized `LOOPBACK_PASTE_PROVIDERS` in `OAuthModal`, and restored semantic log-level colors in Console Log.
+
+# v0.3.0 (2026-12-26)
+
+### Feature — Smart Combo Routing & Empty-Stream Failover
+
+- **Smart combo routing strategy** (`open-sse/services/systemoneRouter.js`, `src/sse/services/systemoneRouter.js`, `open-sse/services/combo.js`, `open-sse/config/runtimeConfig.js`, `src/app/(dashboard)/dashboard/combos/page.js`) — ported System One `smart` combo routing onto the combo pipeline with `strict`, `adaptive` (`confidenceThreshold`), and `per-turn` stickiness modes backed by an in-memory 2h conversation TTL while keeping tokenmaxxing, capability ranking, `defer`/`lastResort`, and `deepCopyBody`.
+- **Empty-stream & zero-content failover** (`open-sse/services/emptyFailover.js`, `open-sse/translator/schema/{finishReasons,streamEvents}.js`, `src/sse/handlers/chat.js`, `tests/combo-strategy-port.mjs`) — peeks initial SSE bytes (replaying head chunks losslessly) and checks non-streaming JSON responses so 2xx turns completing without content (e.g. `MALFORMED_FUNCTION_CALL`) clear session stickiness and fail over to the next candidate while preserving content-filter responses (`tests/combo-strategy-port.mjs`, 9 checks).
+
+# v0.3.0 (2026-12-25)
+
+### Bug Fix — CodeBuddy OAuth Proxy Routing & OpenCode `proxyUrl` Forwarding
+
+- **CodeBuddy OAuth `proxyAwareFetch` routing** (`src/lib/oauth/providers/{codebuddy-cn,codebuddy-intl}.js`) — updated `requestDeviceCode()` and `pollToken()` to call `proxyAwareFetch` with a native-`fetch` fallback instead of global `fetch` directly, ensuring OAuth flows obey env/connection proxies on hosts with sinkholed DNS.
+- **OpenCode TLS `proxyUrl` normalization** (`open-sse/executors/opencode.js`, `open-sse/services/opencodeTlsClient.js`) — aligned `directFetch` and `opencodeTlsFetch` so both `proxyUrl` and `proxy` are accepted and forwarded cleanly when creating `wreq` TLS sessions.
+- **CodeBuddy MITM DNS bypass trial & revert** (`open-sse/utils/proxyFetch.js`) — temporarily resolved `codebuddy.ai` / `www.codebuddy.ai` via Google DNS in `15272cf9` and reverted the bypass the same day in `d1c37cc2` (net 0 change on `HEAD`).
+
 # v0.3.0 (2026-12-24)
 
 ### Feature — Encrypted SQLite Thinking Replay & Schema v20
@@ -404,6 +427,11 @@
 - **Verified** — live probes against `fp/deepseek-v4.1-flash` (stream + non-stream, with and without tools): no `DSML` tags in raw SSE or assembled content; ordinary prompts (`2+2`, Tokyo weather without tools) return clean prose; service `active`, `/v1/models` still lists the full catalogue.
 
 # v0.1.3 (2026-12-02)
+
+### Bug Fix — FreePI Image-Lock Isolation, Guardrails Hook & Vault Unseal Logging
+
+- **FreePI image handling & reasoning budget floor** (`open-sse/config/errorConfig.js`, `open-sse/executors/freepi.js`) — changed `image_input_not_allowed` to request-scoped (no cooldown, no account lock), replaced image parts with short markers on vision-less FreePI accounts instead of failing turns on `403`, and added configurable `FREEPI_MIN_MAX_TOKENS` output clamping (`1024` default) so reasoning models do not exhaust the budget with empty content.
+- **Shared guardrails pipeline, prompt-injection matching & vault diagnostics** (`open-sse/guardrails/{detectors,engine,sseMasker}.js`, `open-sse/rtk/refusalShield.js`, `open-sse/handlers/chatCore/{streaming,nonStreaming}Handler.js`, `src/app/api/guardrails/route.js`, `src/lib/guardrails/{hook,resolver,store}.js`, `src/lib/db/repos/promptInjectionRepo.js`, `src/lib/vault/credentialVault.js`, `src/sse/handlers/chat.js`) — added shared streaming/non-streaming post-response guardrail hooks and `/api/guardrails`, decoupled target vs. condition matching in prompt-injection rules, and added `vault.key` / `VAULT_MASTER_KEY` resolution with explicit unseal-failure reason logging.
 
 ### Bug Fix — Docker Runtime: Copy `jose` and `bcryptjs` into Standalone Image
 

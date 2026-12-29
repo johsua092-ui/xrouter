@@ -16,6 +16,7 @@ import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 // handles both hops, plus a paste-back fallback for browsers that can't reach
 // this machine's 127.0.0.1 callback (see submitAwsQuickPaste below).
 const PROXY_OAUTH_PROVIDERS = new Set(["trae", "windsurf", "zed", "aws-quick", "google-ai-plan"]);
+const LOOPBACK_PASTE_PROVIDERS = new Set(["google-ai-plan"]);
 
 // Providers offering a paste-token fallback (import-token flow).
 // UX warns if the IDE (which issues the token) is not installed.
@@ -249,7 +250,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       setError(null);
       setAwsQuickBusy(false);
     }
-    if (providerId === "google-ai-plan") {
+    if (LOOPBACK_PASTE_PROVIDERS.has(providerId)) {
       callbackProcessedRef.current = true; // Stop polling any previous attempt.
       setAuthData(null);
       setCallbackUrl("");
@@ -312,7 +313,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
     }
     if (!isOpenRef.current) return; // closed mid-flight: close effect owns cleanup now
     // 4. Open popup; proxy auto-exchanges on callback, modal polls poll-status.
-    if (providerId === "google-ai-plan") callbackProcessedRef.current = false;
+    if (LOOPBACK_PASTE_PROVIDERS.has(providerId)) callbackProcessedRef.current = false;
     setAuthData({ ...authData, proxyProvider: providerId });
     setStep("waiting");
     const openUrl = authData.authUrl || authData.authorizeUrl;
@@ -962,7 +963,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         return;
       }
 
-      if (provider === "google-ai-plan") {
+      if (LOOPBACK_PASTE_PROVIDERS.has(provider)) {
         if (!authData?.state || !input || manualSubmitting || callbackProcessedRef.current) return;
         let code = input;
         if (input.includes("://")) {
@@ -977,7 +978,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         }
         setManualSubmitting(true);
         try {
-          const res = await fetch("/api/oauth/google-ai-plan/exchange", {
+          const res = await fetch(`/api/oauth/${provider}/exchange`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ code, state: authData.state }),
@@ -1087,7 +1088,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
 
       await exchangeTokens(token || code, state);
     } catch (err) {
-      if (provider === "google-ai-plan") {
+      if (LOOPBACK_PASTE_PROVIDERS.has(provider)) {
         if (!callbackProcessedRef.current) setError(err.message);
         return;
       }
@@ -1166,7 +1167,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
                     Popup blank or blocked? Open the sign-in page manually
                   </button>
                 )}
-                {provider === "google-ai-plan" && authData && (step === "waiting" || step === "input") && (
+                {LOOPBACK_PASTE_PROVIDERS.has(provider) && authData && (step === "waiting" || step === "input") && (
                   <div className="space-y-3">
                     {step === "input" && (
                       <Button onClick={() => window.open(authData.authUrl, "oauth_popup", "width=600,height=700")} fullWidth>
@@ -1191,7 +1192,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
                     </div>
                   </div>
                 )}
-                {step === "input" && provider !== "google-ai-plan" && (
+                {step === "input" && !LOOPBACK_PASTE_PROVIDERS.has(provider) && (
                   <div className="space-y-3">
                     <p className="text-sm text-text-muted">
                       The popup was blocked, so authorize in your browser and paste the full callback URL here:

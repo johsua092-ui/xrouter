@@ -6,6 +6,11 @@ import {
   getProviderNodes,
   getProxyPoolById,
 } from "@/models";
+import {
+  getExistingConnectionNames,
+  getProviderConnectionsPage,
+  getProviderConnectionSummary,
+} from "@/lib/db/repos/connectionsRepo.js";
 import { APIKEY_PROVIDERS } from "@/shared/constants/config";
 import { AI_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, resolveProviderId, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, isCustomEmbeddingProvider } from "@/shared/constants/providers";
 import { normalizeProviderId, normalizeProviderSpecificData, sanitizeConnectionResponse } from "@/lib/providerNormalization";
@@ -46,10 +51,90 @@ async function normalizeProxyPoolId(proxyPoolId) {
   return { proxyPoolId: normalizedId };
 }
 
-// GET /api/providers - List all connections
-export async function GET() {
+// GET /api/providers - List connections (supports ?summary=1, ?provider=X&page=1&limit=50, ?namesOnly=1)
+export async function GET(request) {
   try {
-    const connections = await getProviderConnections();
+    const searchParams = request ? new URL(request.url).searchParams : null;
+    const summaryMode = searchParams?.get("summary") === "1";
+    const namesOnly = searchParams?.get("namesOnly") === "1";
+    const rawProvider = searchParams?.get("provider")?.trim() || "";
+
+    if (summaryMode) {
+      const summary = await getProviderConnectionSummary();
+      return NextResponse.json({ summary });
+    }
+
+    const providerList = rawProvider
+      ? [...new Set([rawProvider, resolveProviderId(rawProvider)].filter(Boolean))]
+      : [];
+
+    if (namesOnly && providerList.length > 0) {
+      const names = await getExistingConnectionNames(providerList);
+      return NextResponse.json({ names });
+    }
+
+    const hasPageParam = searchParams?.has("page") || searchParams?.has("limit") || searchParams?.get("paginated") === "1";
+    if (providerList.length > 0 && hasPageParam) {
+      const page = Number(searchParams.get("page") || 1);
+      const limit = Number(searchParams.get("limit") || 50);
+      const search = searchParams.get("search") || "";
+      const status = searchParams.get("status") || "all";
+      const skipStats = searchParams.get("skipStats") === "1";
+      const cursorId = searchParams.get("cursorId") || "";
+      const cursorCreatedAt = searchParams.get("cursorCreatedAt");
+      const cursorPriority = searchParams.get("cursorPriority");
+      const cursor =
+        cursorId && cursorCreatedAt != null
+          ? {
+              priority: cursorPriority != null ? Number(cursorPriority) : 999999,
+              createdAt: cursorCreatedAt,
+              id: cursorId,
+            }
+          : null;
+
+      let nodeName = null;
+      if (isOpenAICompatibleProvider(rawProvider) || isAnthropicCompatibleProvider(rawProvider)) {
+        try {
+          const node = await getProviderNodeById(rawProvider);
+          if (node?.name) nodeName = node.name;
+        } catch {}
+      }
+
+      const pageResult = await getProviderConnectionsPage({
+        providers: providerList,
+        search,
+        status,
+        page,
+        limit,
+        skipStats,
+        cursor,
+      });
+
+      const safeConnections = pageResult.connections.map((c) => {
+        const isCompatible = isOpenAICompatibleProvider(c.provider) || isAnthropicCompatibleProvider(c.provider);
+        const name = isCompatible
+          ? (c.name || nodeName || c.providerSpecificData?.nodeName || c.provider)
+          : c.name;
+        return sanitizeConnectionResponse(c, { name });
+      });
+
+      return NextResponse.json({
+        connections: safeConnections,
+        hasMore: pageResult.hasMore,
+        nextCursor: pageResult.nextCursor,
+        limit: pageResult.limit,
+        ...(pageResult.total !== undefined ? { total: pageResult.total } : {}),
+        ...(pageResult.matchingTotal !== undefined ? { matchingTotal: pageResult.matchingTotal } : {}),
+        ...(pageResult.page !== undefined ? { page: pageResult.page } : {}),
+        ...(pageResult.totalPages !== undefined ? { totalPages: pageResult.totalPages } : {}),
+        ...(pageResult.stats !== undefined ? { stats: pageResult.stats } : {}),
+      });
+    }
+
+    const connections =
+      providerList.length === 1
+        ? await getProviderConnections({ provider: providerList[0] })
+        : await getProviderConnections();
 
     // Build nodeNameMap for compatible providers (id → name)
     let nodeNameMap = {};
