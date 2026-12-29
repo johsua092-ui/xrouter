@@ -6,7 +6,7 @@ import { AI_MODELS } from "@/shared/constants/config";
 import { getProviderAlias, ALIAS_TO_ID } from "@/shared/constants/providers";
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
-import { fetchSuggestedModelsServer } from "@/app/api/providers/suggested-models/filters.js";
+import { getSuggestedModelsNonBlocking } from "@/app/api/providers/suggested-models/filters.js";
 import { FREE_PROVIDERS as FREE_PROVIDER_REGISTRY } from "@/shared/constants/providers.js";
 
 // GET /api/models - Get models with aliases. Always dynamic: plugin badges
@@ -90,13 +90,11 @@ export async function GET() {
     const seenFull = new Set(models.map((m) => m.fullModel));
 
     // Free no-auth providers publish a live catalogue (OpenCode Free moves weekly).
-    // Registry entries above are curated, so anything upstream adds is merged in
-    // here; without this the picker would only ever show what the build captured.
-    const liveFree = await Promise.all(
-      Object.entries(FREE_PROVIDER_REGISTRY)
-        .filter(([, p]) => p.noAuth && !p.hidden && p.modelsFetcher)
-        .map(async ([id, p]) => [p.alias || id, p.modelsFetcher, await fetchSuggestedModelsServer(p.modelsFetcher)])
-    );
+    // Serve cached or fallback entries immediately (stale-while-revalidate) so
+    // first provider page load never blocks waiting on upstream HTTP fetches.
+    const liveFree = Object.entries(FREE_PROVIDER_REGISTRY)
+      .filter(([, p]) => p.noAuth && !p.hidden && p.modelsFetcher)
+      .map(([id, p]) => [p.alias || id, p.modelsFetcher, getSuggestedModelsNonBlocking(p.modelsFetcher)]);
     const addedLive = [];
     for (const [alias, , liveModels] of liveFree) {
       for (const live of liveModels) {

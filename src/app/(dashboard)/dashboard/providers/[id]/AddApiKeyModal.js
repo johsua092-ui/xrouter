@@ -10,7 +10,7 @@ import { parseAzureDeploymentNames } from "open-sse/providers/azureDeployment.js
 
 const BULK_PLACEHOLDER = `name1|sk-key1\nname2|sk-key2\nsk-key-only-auto-named`;
 
-export default function AddApiKeyModal({ isOpen, provider, providerName, isCompatible, isAnthropic, authType, authHint, website, proxyPools, error, existingNames, onSave, onBulkDone, onClose }) {
+export default function AddApiKeyModal({ isOpen, provider, providerName, isCompatible, isAnthropic, authType, authHint, website, proxyPools, error, existingNames, totalConnections = 0, onSave, onBulkDone, onClose }) {
   const NONE_PROXY_POOL_VALUE = "__none__";
   const isOllamaLocal = provider === "ollama-local";
   const isCookie = authType === "cookie";
@@ -140,28 +140,36 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
       : BULK_PLACEHOLDER;
 
   const [mode, setMode] = useState("single"); // "single" | "bulk"
-  const [bulkText, setBulkText] = useState("");
-  const [bulkResult, setBulkResult] = useState(null); // { success, failed }
+  const [hasBulkInput, setHasBulkInput] = useState(false);
+  const [bulkLineEstimate, setBulkLineEstimate] = useState(0);
+  const [bulkResult, setBulkResult] = useState(null); // { success, duplicates, failed }
   const [bulkProgress, setBulkProgress] = useState(null); // { done, total } while bulk import runs
+  const bulkTextareaRef = useRef(null);
   const wasOpenRef = useRef(false);
   const nameEditedRef = useRef(false);
+  const existingNamesRef = useRef(Array.isArray(existingNames) ? existingNames : []);
 
-  // Reset form fields when opening the modal, and only update the suggested
-  // connection name while the user has not manually edited it.
-  const existingNamesKey = (existingNames || []).join("\n");
+  useEffect(() => {
+    if (Array.isArray(existingNames)) {
+      existingNamesRef.current = existingNames;
+    }
+  }, [existingNames]);
+
+  // Reset form fields when opening the modal and lazily resolve suggested name
+  // without forcing parent pages to pass thousands of connection names per render.
   useEffect(() => {
     if (!isOpen) {
       wasOpenRef.current = false;
       return;
     }
-    const names = existingNamesKey ? existingNamesKey.split("\n") : [];
-    const suggestedName = nextConnectionName(providerName || provider, names);
+    const localCount = existingNamesRef.current.length || Number(totalConnections) || 0;
+    const fallbackName = `${(providerName || provider || "Key").trim()} ${localCount + 1}`;
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
       nameEditedRef.current = false;
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setFormData({
-        name: suggestedName,
+        name: fallbackName,
         apiKey: "",
         defaultModel: "",
         priority: 1,
@@ -170,7 +178,9 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
       });
       setValidationResult(null);
       setValidateError("");
-      setBulkText("");
+      if (bulkTextareaRef.current) bulkTextareaRef.current.value = "";
+      setHasBulkInput(false);
+      setBulkLineEstimate(0);
       setBulkResult(null);
       setMode("single");
       setGeminiPsid("");
@@ -188,10 +198,25 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
         deploymentNames: "",
         organization: "",
       });
-    } else if (!nameEditedRef.current) {
-      setFormData((prev) => (prev.name === suggestedName ? prev : { ...prev, name: suggestedName }));
+
+      if (!Array.isArray(existingNames) && provider) {
+        fetch(`/api/providers?provider=${encodeURIComponent(provider)}&namesOnly=1`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (!data || !Array.isArray(data.names)) return;
+            existingNamesRef.current = data.names;
+            if (!nameEditedRef.current) {
+              const nextName = nextConnectionName(providerName || provider, data.names);
+              setFormData((prev) => (prev.name === nextName ? prev : { ...prev, name: nextName }));
+            }
+          })
+          .catch(() => {});
+      } else if (!nameEditedRef.current) {
+        const nextName = nextConnectionName(providerName || provider, existingNamesRef.current);
+        setFormData((prev) => (prev.name === nextName ? prev : { ...prev, name: nextName }));
+      }
     }
-  }, [isOpen, providerName, provider, existingNamesKey, defaultRegion]);
+  }, [isOpen, providerName, provider, totalConnections, existingNames, defaultRegion]);
 
   const buildProviderSpecificData = () => {
     const data = {};
@@ -296,40 +321,85 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   };
 
   const handleBulkSubmit = async () => {
-    const lines = bulkText.split("\n");
+    const rawText = bulkTextareaRef.current?.value || "";
+    const lines = rawText.split(/\r?\n/);
     if (!lines.length) return;
-    const plan = planBulkAdd(lines, existingNames, { isCloudflareAi });
-    if (!plan.length) return;
+
     setSaving(true);
     setBulkResult(null);
+    setBulkProgress({ done: 0, total: Math.max(1, lines.length) });
+
+    let knownNames = existingNamesRef.current;
+    if (!Array.isArray(existingNames) && provider && knownNames.length === 0 && (Number(totalConnections) || 0) > 0) {
+      try {
+        const res = await fetch(`/api/providers?provider=${encodeURIComponent(provider)}&namesOnly=1`, { cache: "no-store" });
+        if (res.ok) {
+          const d = await res.json().catch(() => null);
+          if (Array.isArray(d?.names)) {
+            knownNames = d.names;
+            existingNamesRef.current = d.names;
+          }
+        }
+      } catch {}
+    }
+
+    const plan = planBulkAdd(lines, knownNames, { isCloudflareAi });
+    if (!plan.length) {
+      setSaving(false);
+      setBulkProgress(null);
+      return;
+    }
+
+    const CHUNK_SIZE = 750;
+    let totalAdded = 0;
+    let totalDuplicates = 0;
+    let totalFailed = 0;
     setBulkProgress({ done: 0, total: plan.length });
 
     try {
-      const res = await fetch("/api/providers/bulk", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          provider,
-          keys: plan.map((entry) => ({
-            apiKey: entry.apiKey,
-            name: entry.name,
-            providerSpecificData: entry.providerSpecificData,
-          })),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success) {
-        setBulkProgress({ done: plan.length, total: plan.length });
-        setBulkResult({
-          success: data.count ?? 0,
-          duplicates: data.duplicates ?? 0,
-          failed: data.failed ?? 0,
+      for (let i = 0; i < plan.length; i += CHUNK_SIZE) {
+        const chunk = plan.slice(i, i + CHUNK_SIZE);
+        const res = await fetch("/api/providers/bulk", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider,
+            keys: chunk.map((entry) => ({
+              apiKey: entry.apiKey,
+              name: entry.name,
+              providerSpecificData: entry.providerSpecificData,
+            })),
+          }),
         });
-      } else {
-        setBulkResult({ success: 0, duplicates: 0, failed: plan.length });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+          totalAdded += data.count ?? 0;
+          totalDuplicates += data.duplicates ?? 0;
+          totalFailed += data.failed ?? 0;
+        } else {
+          totalFailed += chunk.length;
+        }
+        setBulkProgress({ done: Math.min(plan.length, i + chunk.length), total: plan.length });
+        // Yield a frame so browser UI stays responsive even for 10,000+ keys.
+        if (i + CHUNK_SIZE < plan.length) {
+          await new Promise((r) => setTimeout(r, 0));
+        }
       }
+
+      if (totalAdded > 0) {
+        existingNamesRef.current = [...knownNames, ...plan.map((p) => p.name)];
+      }
+      setBulkResult({
+        success: totalAdded,
+        duplicates: totalDuplicates,
+        failed: totalFailed,
+      });
     } catch {
-      setBulkResult({ success: 0, duplicates: 0, failed: plan.length });
+      setBulkResult({
+        success: totalAdded,
+        duplicates: totalDuplicates,
+        failed: Math.max(totalFailed, plan.length - totalAdded - totalDuplicates),
+      });
     } finally {
       setSaving(false);
       setBulkProgress(null);
@@ -375,11 +445,29 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
               }
             </p>
             <textarea
+              ref={bulkTextareaRef}
+              defaultValue=""
               className="w-full rounded border border-accent/30 bg-sidebar p-2 text-sm font-mono resize-y min-h-[140px] focus:outline-none focus:ring-1 focus:ring-primary"
               placeholder={bulkPlaceholder}
-              value={bulkText}
-              onChange={(e) => setBulkText(e.target.value)}
+              onInput={(e) => {
+                const val = e.currentTarget.value;
+                setHasBulkInput(val.trim().length > 0);
+                // Fast newline scan without allocating arrays on large pastes.
+                let linesCount = 0;
+                if (val.length > 0) {
+                  linesCount = 1;
+                  for (let idx = val.indexOf("\n"); idx !== -1; idx = val.indexOf("\n", idx + 1)) {
+                    linesCount += 1;
+                  }
+                }
+                setBulkLineEstimate(linesCount);
+              }}
             />
+            {bulkLineEstimate > 0 && (
+              <div className="text-[11px] text-text-muted">
+                ~{bulkLineEstimate.toLocaleString()} lines detected (uploaded in batches of 500)
+              </div>
+            )}
             {bulkResult && (
               <div className={`text-sm font-medium ${bulkResult.failed > 0 || bulkResult.duplicates > 0 ? "text-warning" : "text-success"}`}>
                 <span className="material-symbols-outlined text-[13px] align-[-2px] mr-1 text-success" aria-hidden="true">check_circle</span>
@@ -389,7 +477,7 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
               </div>
             )}
             <div className="flex gap-2">
-              <Button onClick={handleBulkSubmit} fullWidth disabled={saving || !bulkText.trim()}>
+              <Button onClick={handleBulkSubmit} fullWidth disabled={saving || !hasBulkInput}>
                 Add All Keys
               </Button>
               <Button onClick={handleClose} variant="ghost" fullWidth disabled={!!bulkProgress}>Cancel</Button>
@@ -716,6 +804,7 @@ AddApiKeyModal.propTypes = {
   })),
   error: PropTypes.string,
   existingNames: PropTypes.arrayOf(PropTypes.string),
+  totalConnections: PropTypes.number,
   onSave: PropTypes.func.isRequired,
   onBulkDone: PropTypes.func,
   onClose: PropTypes.func.isRequired,

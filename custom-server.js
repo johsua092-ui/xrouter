@@ -505,6 +505,9 @@ http.createServer = (...args) => {
     startBackgroundTokenRefreshFromCustomServer();
     startAutoBackupFromCustomServer();
     startDatabaseMaintenanceFromCustomServer();
+    // Pre-warm ESM loader hooks + dashboardGuard + SQLite adapter during server
+    // boot so the first browser request does not absorb lazy module compilation.
+    getGuardModule().catch(() => {});
   });
   const origEmit = server.emit;
   // JBR 25 sends h2c upgrades that the HTTP/1.1 server would otherwise close.

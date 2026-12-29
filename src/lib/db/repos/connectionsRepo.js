@@ -241,17 +241,48 @@ const SNAPSHOT_STATE_KEY = "__xrouterConnectionSnapshotState";
 const snapshotState =
   globalThis[SNAPSHOT_STATE_KEY] && typeof globalThis[SNAPSHOT_STATE_KEY] === "object"
     ? globalThis[SNAPSHOT_STATE_KEY]
-    : (globalThis[SNAPSHOT_STATE_KEY] = { cache: null, adapter: null, time: 0 });
-const SNAPSHOT_TTL_MS = 5000; // 5-second memory snapshot
+    : (globalThis[SNAPSHOT_STATE_KEY] = {
+        cache: null,
+        byProviderActive: new Map(),
+        summary: null,
+        summaryTime: 0,
+        statsByScope: new Map(),
+        adapter: null,
+        time: 0,
+      });
+if (!snapshotState.byProviderActive) snapshotState.byProviderActive = new Map();
+if (!snapshotState.statsByScope) snapshotState.statsByScope = new Map();
+const SNAPSHOT_TTL_MS = 15000; // 15-second memory snapshot (invalidated immediately on mutations; short TTL frees large pools when idle)
+
+function resetAdapterCachesIfNeeded(db) {
+  if (snapshotState.adapter !== db) {
+    snapshotState.cache = null;
+    snapshotState.byProviderActive.clear();
+    snapshotState.summary = null;
+    snapshotState.summaryTime = 0;
+    snapshotState.statsByScope.clear();
+    snapshotState.adapter = db;
+    snapshotState.time = 0;
+  }
+}
+
+export function invalidateStatsCache() {
+  snapshotState.summary = null;
+  snapshotState.summaryTime = 0;
+  snapshotState.statsByScope.clear();
+}
 
 export function invalidateConnectionSnapshot() {
   snapshotState.cache = null;
+  snapshotState.byProviderActive.clear();
   snapshotState.adapter = null;
   snapshotState.time = 0;
+  invalidateStatsCache();
 }
 
 export async function getRouteSnapshot() {
   const db = await getAdapter();
+  resetAdapterCachesIfNeeded(db);
   const now = Date.now();
   if (
     snapshotState.cache &&
@@ -272,12 +303,50 @@ export async function getRouteSnapshot() {
   }
 
   snapshotState.cache = { list, byProvider };
+  // Drop per-provider cache so we never retain duplicate copies of large pools in V8 heap
+  snapshotState.byProviderActive.clear();
   snapshotState.adapter = db;
   snapshotState.time = now;
   return snapshotState.cache;
 }
 
+export async function getActiveRefreshableConnections() {
+  const db = await getAdapter();
+  const rows = db.all(
+    `SELECT * FROM providerConnections WHERE isActive = 1 AND authType != 'apikey'`
+  );
+  const list = rows.map(rowToConn);
+  list.sort((a, b) => (a.priority || 999) - (b.priority || 999));
+  return list;
+}
+
 export async function getProviderConnections(filter = {}) {
+  // Fast per-provider active cache for hot routing requests (avoids scanning & JSON-parsing thousands of rows per request)
+  if (filter.provider && filter.isActive === true) {
+    const db = await getAdapter();
+    resetAdapterCachesIfNeeded(db);
+    const now = Date.now();
+    if (snapshotState.cache && now - snapshotState.time < SNAPSHOT_TTL_MS) {
+      return [...(snapshotState.cache.byProvider.get(filter.provider) || [])];
+    }
+    const cached = snapshotState.byProviderActive.get(filter.provider);
+    if (cached && now - cached.time < SNAPSHOT_TTL_MS) {
+      return [...cached.list];
+    }
+    // Evict expired provider entries so idle pools don't stay pinned in heap
+    for (const [k, entry] of snapshotState.byProviderActive.entries()) {
+      if (now - entry.time >= SNAPSHOT_TTL_MS) snapshotState.byProviderActive.delete(k);
+    }
+    const rows = db.all(
+      `SELECT * FROM providerConnections WHERE provider = ? AND isActive = 1`,
+      [filter.provider]
+    );
+    const list = rows.map(rowToConn);
+    list.sort((a, b) => (a.priority || 999) - (b.priority || 999));
+    snapshotState.byProviderActive.set(filter.provider, { list, time: now });
+    return [...list];
+  }
+
   // If provider is specified, use targeted SQL query directly (O(1) index hit instead of scanning thousands)
   if (filter.provider) {
     const db = await getAdapter();
@@ -327,7 +396,10 @@ export async function getProviderConnectionById(id) {
 // identical with or without the rewrite. Skipping it there is what makes
 // import O(1) per key instead of O(pool) — see createProviderConnection.
 function reorderInTx(db, providerId) {
-  const list = db.all(`SELECT * FROM providerConnections WHERE provider = ?`, [providerId]).map(rowToConn);
+  const list = db.all(
+    `SELECT id, priority, updatedAt FROM providerConnections WHERE provider = ?`,
+    [providerId]
+  );
   list.sort((a, b) => {
     const pDiff = (a.priority || 0) - (b.priority || 0);
     if (pDiff !== 0) return pDiff;
@@ -541,97 +613,500 @@ export async function bulkCreateProviderConnections(provider, keys = []) {
   const duplicates = [];
 
   // Dynamic openai-compatible/anthropic-compatible nodes keep their endpoint on
-  // the parent providerNodes row, not on each connection. Bulk add used to store
-  // whatever the caller sent — an empty providerSpecificData left the connection
-  // with no baseUrl, and the executor then fell back to OPENAI_COMPAT_BASE
-  // (api.openai.com) for every request, producing a wall of 401s against the
-  // wrong host. Inherit the node's baseUrl when the caller omits it.
+  // the parent providerNodes row, not on each connection.
   const nodeBaseUrl = resolveNodeBaseUrl(db, provider);
   const withBaseUrl = (psd) => {
     const merged = { ...(psd || {}) };
     if (!merged.baseUrl && nodeBaseUrl) merged.baseUrl = nodeBaseUrl;
     return merged;
   };
+  const emptyPsdStr = stringifyJson(withBaseUrl(undefined));
+
+  const nextAutoName = (base, existingNamesLower, cursorMap) => {
+    const cleanBase = (base || "Key").trim() || "Key";
+    const key = cleanBase.toLowerCase();
+    let idx = cursorMap.get(key) || 1;
+    for (;;) {
+      const candidate = `${cleanBase} ${idx}`;
+      idx += 1;
+      if (!existingNamesLower.has(candidate.toLowerCase())) {
+        cursorMap.set(key, idx);
+        return candidate;
+      }
+    }
+  };
 
   db.transaction(() => {
-    const existingRows = db.all(
-      `SELECT * FROM providerConnections WHERE provider = ? AND authType = 'apikey'`,
-      [provider]
-    ).map(rowToConn);
-    const existingByName = new Map(existingRows.map(r => [r.name, r]));
+    const existingByName = new Map();
+    const existingNamesLower = new Set();
     const existingApiKeys = new Set();
-    for (const r of existingRows) {
-      const k = String(r.apiKey || "").trim();
-      if (k) existingApiKeys.add(k);
+    {
+      // Lightweight column projection inside block scope so raw rows can be GC'd before pendingInserts builds
+      const existingRows = db.all(
+        `SELECT id, name, json_extract(data, '$.apiKey') AS apiKey FROM providerConnections WHERE provider = ? AND authType = 'apikey'`,
+        [provider]
+      );
+      for (const r of existingRows) {
+        if (r.name) {
+          existingByName.set(r.name, { id: r.id, apiKey: r.apiKey });
+          existingNamesLower.add(r.name.toLowerCase());
+        }
+        const k = String(r.apiKey || "").trim();
+        if (k) existingApiKeys.add(k);
+      }
     }
 
     const maxRow = db.get(`SELECT MAX(priority) AS m FROM providerConnections WHERE provider = ?`, [provider]);
     let nextPriority = (maxRow?.m || 0) + 1;
+    const autoNameCursor = new Map();
+    const pendingInserts = [];
 
     for (let i = 0; i < keys.length; i++) {
       const entry = keys[i];
-      const apiKey = String(entry.apiKey || "").trim();
-      const name = String(entry.name || `Key ${i + 1}`).trim();
+      const apiKey = String(entry?.apiKey || "").trim();
       if (!apiKey) {
         failed.push({ index: i, error: "Empty API key" });
         continue;
       }
+
+      const rawName = entry?.name != null ? String(entry.name).trim() : "";
+
       if (existingApiKeys.has(apiKey)) {
-        duplicates.push({ index: i, name, error: "Duplicate API key" });
+        duplicates.push({ index: i, name: rawName || `Key ${i + 1}`, error: "Duplicate API key" });
         continue;
       }
 
+      const name = rawName || nextAutoName(entry?.baseName || "Key", existingNamesLower, autoNameCursor);
+
       try {
-        const existing = existingByName.get(name);
-        if (existing) {
-          const prevKey = String(existing.apiKey || "").trim();
-          const normalized = resetHealthStateOnActivation(existing, {
-            apiKey,
-            providerSpecificData: withBaseUrl(entry.providerSpecificData || existing.providerSpecificData),
-          });
-          const merged = carrySealedRaw(
-            { ...existing, ...normalized, updatedAt: now },
-            existing,
-            { apiKey }
-          );
-          upsert(db, merged);
-          existingByName.set(name, merged);
-          if (prevKey) existingApiKeys.delete(prevKey);
-          existingApiKeys.add(apiKey);
-          created.push(merged.id);
-        } else {
-          const conn = {
-            id: uuidv4(),
-            provider,
-            authType: "apikey",
-            name,
-            apiKey,
-            priority: nextPriority++,
-            isActive: true,
-            testStatus: "unknown",
-            providerSpecificData: withBaseUrl(entry.providerSpecificData),
-            createdAt: now,
-            updatedAt: now,
-          };
-          upsert(db, conn);
-          existingByName.set(name, conn);
-          existingApiKeys.add(apiKey);
-          created.push(conn.id);
+        const existingMeta = existingByName.get(name);
+        if (existingMeta) {
+          const fullRow = db.get(`SELECT * FROM providerConnections WHERE id = ?`, [existingMeta.id]);
+          const existing = fullRow ? rowToConn(fullRow) : null;
+          if (existing) {
+            const prevKey = String(existing.apiKey || "").trim();
+            const normalized = resetHealthStateOnActivation(existing, {
+              apiKey,
+              providerSpecificData: withBaseUrl(entry.providerSpecificData || existing.providerSpecificData),
+            });
+            const merged = carrySealedRaw(
+              { ...existing, ...normalized, updatedAt: now },
+              existing,
+              { apiKey }
+            );
+            upsert(db, merged);
+            existingByName.set(name, { id: merged.id, apiKey });
+            existingNamesLower.add(name.toLowerCase());
+            if (prevKey) existingApiKeys.delete(prevKey);
+            existingApiKeys.add(apiKey);
+            created.push(merged.id);
+            continue;
+          }
         }
+
+        const id = uuidv4();
+        const dataStr = entry?.providerSpecificData
+          ? stringifyJson({ apiKey, testStatus: "unknown", providerSpecificData: withBaseUrl(entry.providerSpecificData) })
+          : `{"apiKey":${JSON.stringify(apiKey)},"testStatus":"unknown","providerSpecificData":${emptyPsdStr}}`;
+        pendingInserts.push([id, provider, "apikey", name, null, nextPriority++, 1, dataStr, now, now]);
+        existingByName.set(name, { id, apiKey });
+        existingNamesLower.add(name.toLowerCase());
+        existingApiKeys.add(apiKey);
+        created.push(id);
       } catch (err) {
         failed.push({ index: i, error: err?.message || "Failed to create" });
       }
+    }
+
+    // Batch multi-row INSERTs (80 rows * 10 params = 800 binds, safely within SQLite parameter limit)
+    const CHUNK = 80;
+    const cols = "(id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt)";
+    const rowPlaceholders = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    for (let i = 0; i < pendingInserts.length; i += CHUNK) {
+      const slice = pendingInserts.slice(i, i + CHUNK);
+      const valuesSql = slice.map(() => rowPlaceholders).join(", ");
+      const params = [];
+      for (const row of slice) params.push(...row);
+      db.run(`INSERT INTO providerConnections${cols} VALUES ${valuesSql}`, params);
     }
   });
 
   return { created, failed, duplicates };
 }
 
+function buildConnectionFilterWhere({ providers = [], authTypes = null, search = "", status = "all" } = {}) {
+  const where = [];
+  const params = [];
+  const cleanProviders = Array.isArray(providers) ? providers.filter(Boolean) : [];
+  if (cleanProviders.length === 1) {
+    where.push("provider = ?");
+    params.push(cleanProviders[0]);
+  } else if (cleanProviders.length > 1) {
+    where.push(`provider IN (${cleanProviders.map(() => "?").join(", ")})`);
+    params.push(...cleanProviders);
+  }
+  const cleanAuth = Array.isArray(authTypes) ? authTypes.filter(Boolean) : [];
+  if (cleanAuth.length === 1) {
+    where.push("authType = ?");
+    params.push(cleanAuth[0]);
+  } else if (cleanAuth.length > 1) {
+    where.push(`authType IN (${cleanAuth.map(() => "?").join(", ")})`);
+    params.push(...cleanAuth);
+  }
+  const trimmedSearch = String(search || "").trim().toLowerCase();
+  if (trimmedSearch) {
+    const like = `%${trimmedSearch}%`;
+    where.push("(LOWER(COALESCE(name, '')) LIKE ? OR LOWER(COALESCE(email, '')) LIKE ? OR LOWER(COALESCE(json_extract(data, '$.displayName'), '')) LIKE ?)");
+    params.push(like, like, like);
+  }
+  if (status === "disabled") {
+    where.push("isActive = 0");
+  } else if (status === "active") {
+    where.push("isActive = 1 AND json_extract(data, '$.testStatus') IN ('active', 'success')");
+  } else if (status === "error") {
+    where.push("json_extract(data, '$.testStatus') IN ('error', 'expired', 'unavailable', 'needs_reauth')");
+  } else if (status === "unknown") {
+    where.push("(json_extract(data, '$.testStatus') IS NULL OR json_extract(data, '$.testStatus') = 'unknown')");
+  }
+  return { whereSql: where.length ? ` WHERE ${where.join(" AND ")}` : "", params };
+}
+
+export async function getProviderConnectionsPage({
+  providers = [],
+  authTypes = null,
+  search = "",
+  status = "all",
+  page = 1,
+  limit = 50,
+  skipStats = false,
+  cursor = null,
+} = {}) {
+  const db = await getAdapter();
+  resetAdapterCachesIfNeeded(db);
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || 50));
+  const safePage = Math.max(1, Number(page) || 1);
+  const now = Date.now();
+
+  let stats = null;
+  if (!skipStats) {
+    const cleanProviders = Array.isArray(providers) ? providers.filter(Boolean) : [];
+    const cleanAuth = Array.isArray(authTypes) ? authTypes.filter(Boolean) : [];
+    const statsKey = `${cleanProviders.join(",")}\0${cleanAuth.join(",")}`;
+    const cachedStats = snapshotState.statsByScope.get(statsKey);
+    if (cachedStats && now - cachedStats.time < SNAPSHOT_TTL_MS) {
+      stats = cachedStats.stats;
+    } else {
+      const baseFilter = buildConnectionFilterWhere({ providers, authTypes });
+      const statsRow = db.get(
+        `SELECT
+           COUNT(*) AS total,
+           SUM(CASE WHEN isActive = 0 THEN 1 ELSE 0 END) AS disabledCount,
+           SUM(CASE WHEN isActive = 1 AND json_extract(data, '$.testStatus') IN ('active', 'success') THEN 1 ELSE 0 END) AS activeCount,
+           SUM(CASE WHEN json_extract(data, '$.testStatus') IN ('error', 'expired', 'unavailable', 'needs_reauth') THEN 1 ELSE 0 END) AS errorCount
+         FROM providerConnections${baseFilter.whereSql}`,
+        baseFilter.params
+      );
+      stats = {
+        total: Number(statsRow?.total || 0),
+        active: Number(statsRow?.activeCount || 0),
+        error: Number(statsRow?.errorCount || 0),
+        disabled: Number(statsRow?.disabledCount || 0),
+      };
+      snapshotState.statsByScope.set(statsKey, { stats, time: now });
+    }
+  }
+
+  const filtered = buildConnectionFilterWhere({ providers, authTypes, search, status });
+  const hasCursor = Boolean(cursor && cursor.id && cursor.createdAt != null);
+
+  if (hasCursor) {
+    const cursorCond = `(COALESCE(priority, 999999), createdAt, id) > (?, ?, ?)`;
+    const whereSql = filtered.whereSql
+      ? `${filtered.whereSql} AND ${cursorCond}`
+      : ` WHERE ${cursorCond}`;
+    const cursorParams = [
+      Number(cursor.priority ?? 999999),
+      String(cursor.createdAt),
+      String(cursor.id),
+    ];
+    const rawRows = db.all(
+      `SELECT * FROM providerConnections${whereSql} ORDER BY COALESCE(priority, 999999) ASC, createdAt ASC, id ASC LIMIT ?`,
+      [...filtered.params, ...cursorParams, safeLimit + 1]
+    );
+    const hasMore = rawRows.length > safeLimit;
+    const sliced = hasMore ? rawRows.slice(0, safeLimit) : rawRows;
+    const connections = sliced.map(rowToConn);
+    const last = connections[connections.length - 1];
+    const nextCursor = hasMore && last
+      ? { priority: last.priority ?? 999999, createdAt: last.createdAt, id: last.id }
+      : null;
+
+    return {
+      connections,
+      hasMore,
+      nextCursor,
+      limit: safeLimit,
+      ...(stats ? { total: stats.total, stats } : {}),
+    };
+  }
+
+  if (skipStats) {
+    const offset = (safePage - 1) * safeLimit;
+    const rawRows = db.all(
+      `SELECT * FROM providerConnections${filtered.whereSql} ORDER BY COALESCE(priority, 999999) ASC, createdAt ASC, id ASC LIMIT ? OFFSET ?`,
+      [...filtered.params, safeLimit + 1, offset]
+    );
+    const hasMore = rawRows.length > safeLimit;
+    const sliced = hasMore ? rawRows.slice(0, safeLimit) : rawRows;
+    const connections = sliced.map(rowToConn);
+    const last = connections[connections.length - 1];
+    const nextCursor = hasMore && last
+      ? { priority: last.priority ?? 999999, createdAt: last.createdAt, id: last.id }
+      : null;
+
+    return {
+      connections,
+      hasMore,
+      nextCursor,
+      page: safePage,
+      limit: safeLimit,
+    };
+  }
+
+  const matchingRow = db.get(
+    `SELECT COUNT(*) AS n FROM providerConnections${filtered.whereSql}`,
+    filtered.params
+  );
+  const matchingTotal = Number(matchingRow?.n || 0);
+  const totalPages = Math.max(1, Math.ceil(matchingTotal / safeLimit));
+  const clampedPage = Math.min(safePage, totalPages);
+  const offset = (clampedPage - 1) * safeLimit;
+
+  const rows = db.all(
+    `SELECT * FROM providerConnections${filtered.whereSql} ORDER BY COALESCE(priority, 999999) ASC, createdAt ASC, id ASC LIMIT ? OFFSET ?`,
+    [...filtered.params, safeLimit, offset]
+  );
+  const connections = rows.map(rowToConn);
+  const hasMore = clampedPage < totalPages;
+  const last = connections[connections.length - 1];
+  const nextCursor = hasMore && last
+    ? { priority: last.priority ?? 999999, createdAt: last.createdAt, id: last.id }
+    : null;
+
+  return {
+    connections,
+    total: stats.total,
+    matchingTotal,
+    page: clampedPage,
+    limit: safeLimit,
+    totalPages,
+    hasMore,
+    nextCursor,
+    stats,
+  };
+}
+
+export async function getProviderConnectionSummary() {
+  const db = await getAdapter();
+  resetAdapterCachesIfNeeded(db);
+  const now = Date.now();
+  if (snapshotState.summary && now - snapshotState.summaryTime < SNAPSHOT_TTL_MS) {
+    return snapshotState.summary;
+  }
+  const rows = db.all(
+    `SELECT
+       provider,
+       authType,
+       COUNT(*) AS total,
+       SUM(CASE WHEN isActive = 0 THEN 1 ELSE 0 END) AS disabledCount,
+       SUM(CASE WHEN json_extract(data, '$.testStatus') IN ('active', 'success') THEN 1 ELSE 0 END) AS connected,
+       SUM(CASE WHEN json_extract(data, '$.testStatus') IN ('active', 'success') AND isActive = 1 THEN 1 ELSE 0 END) AS activeConnected,
+       SUM(CASE WHEN json_extract(data, '$.testStatus') IN ('error', 'expired', 'unavailable', 'needs_reauth') THEN 1 ELSE 0 END) AS errorCount
+     FROM providerConnections
+     GROUP BY provider, authType`
+  );
+  const errorRows = db.all(
+    `SELECT
+       provider,
+       authType,
+       json_extract(data, '$.errorCode') AS errorCode,
+       json_extract(data, '$.lastError') AS lastError,
+       json_extract(data, '$.lastErrorAt') AS lastErrorAt,
+       json_extract(data, '$.lastErrorType') AS lastErrorType
+     FROM providerConnections
+     WHERE json_extract(data, '$.testStatus') IN ('error', 'expired', 'unavailable', 'needs_reauth')
+     ORDER BY COALESCE(json_extract(data, '$.lastErrorAt'), '') DESC`
+  );
+  const latestErrorMap = new Map();
+  for (const r of errorRows) {
+    const k = `${r.provider}\0${r.authType}`;
+    if (!latestErrorMap.has(k)) {
+      latestErrorMap.set(k, {
+        errorCode: r.errorCode ?? null,
+        lastError: r.lastError ?? null,
+        lastErrorAt: r.lastErrorAt ?? null,
+        lastErrorType: r.lastErrorType ?? null,
+      });
+    }
+  }
+  const summary = rows.map((r) => {
+    const errInfo = latestErrorMap.get(`${r.provider}\0${r.authType}`) || null;
+    const total = Number(r.total || 0);
+    const disabledCount = Number(r.disabledCount || 0);
+    return {
+      provider: r.provider,
+      authType: r.authType,
+      total,
+      connected: Number(r.connected || 0),
+      activeConnected: Number(r.activeConnected || 0),
+      errorCount: Number(r.errorCount || 0),
+      disabledCount,
+      allDisabled: total > 0 && disabledCount === total,
+      ...(errInfo ? { latestError: errInfo } : {}),
+    };
+  });
+  snapshotState.summary = summary;
+  snapshotState.summaryTime = now;
+  return summary;
+}
+
+export async function getExistingConnectionNames(providers = []) {
+  const db = await getAdapter();
+  const clean = Array.isArray(providers) ? providers.filter(Boolean) : [providers].filter(Boolean);
+  if (clean.length === 0) return [];
+  const placeholders = clean.map(() => "?").join(", ");
+  const rows = db.all(
+    `SELECT DISTINCT name FROM providerConnections WHERE provider IN (${placeholders}) AND name IS NOT NULL`,
+    clean
+  );
+  return rows.map((r) => r.name);
+}
+
+export async function bulkUpdateProviderConnections({
+  ids = null,
+  providers = [],
+  authTypes = null,
+  search = "",
+  status = "all",
+  action,
+  isActive = true,
+  proxyPoolId = null,
+  proxyPoolIds = [],
+} = {}) {
+  invalidateConnectionSnapshot();
+  const db = await getAdapter();
+  const now = new Date().toISOString();
+  const cleanIds = Array.isArray(ids) ? ids.map(String).filter(Boolean) : null;
+  let affected = 0;
+
+  const buildScopedWhere = () => {
+    if (cleanIds && cleanIds.length > 0) return null;
+    return buildConnectionFilterWhere({ providers, authTypes, search, status });
+  };
+
+  db.transaction(() => {
+    if (action === "setActive") {
+      const val = isActive ? 1 : 0;
+      if (cleanIds && cleanIds.length > 0) {
+        for (let i = 0; i < cleanIds.length; i += 500) {
+          const chunk = cleanIds.slice(i, i + 500);
+          const ph = chunk.map(() => "?").join(",");
+          const res = db.run(
+            `UPDATE providerConnections SET isActive = ?, updatedAt = ? WHERE id IN (${ph})`,
+            [val, now, ...chunk]
+          );
+          affected += res?.changes ?? 0;
+        }
+      } else {
+        const scoped = buildScopedWhere();
+        if (scoped && scoped.whereSql) {
+          const res = db.run(
+            `UPDATE providerConnections SET isActive = ?, updatedAt = ?${scoped.whereSql}`,
+            [val, now, ...scoped.params]
+          );
+          affected = res?.changes ?? 0;
+        }
+      }
+      return;
+    }
+
+    if (action === "setProxyPool") {
+      const cleanPool = proxyPoolId && proxyPoolId !== "__none__" ? String(proxyPoolId) : null;
+      const updateSqlBody = cleanPool
+        ? `data = json_set(CASE WHEN json_type(data, '$.providerSpecificData') = 'object' THEN data ELSE json_set(data, '$.providerSpecificData', json('{}')) END, '$.providerSpecificData.proxyPoolId', ?), updatedAt = ?`
+        : `data = json_remove(data, '$.providerSpecificData.proxyPoolId'), updatedAt = ?`;
+      const baseParams = cleanPool ? [cleanPool, now] : [now];
+
+      if (cleanIds && cleanIds.length > 0) {
+        for (let i = 0; i < cleanIds.length; i += 500) {
+          const chunk = cleanIds.slice(i, i + 500);
+          const ph = chunk.map(() => "?").join(",");
+          const res = db.run(
+            `UPDATE providerConnections SET ${updateSqlBody} WHERE id IN (${ph})`,
+            [...baseParams, ...chunk]
+          );
+          affected += res?.changes ?? 0;
+        }
+      } else {
+        const scoped = buildScopedWhere();
+        if (scoped && scoped.whereSql) {
+          const res = db.run(
+            `UPDATE providerConnections SET ${updateSqlBody}${scoped.whereSql}`,
+            [...baseParams, ...scoped.params]
+          );
+          affected = res?.changes ?? 0;
+        }
+      }
+      return;
+    }
+
+    if (action === "applyOneToOnePools") {
+      const pools = Array.isArray(proxyPoolIds) ? proxyPoolIds.filter(Boolean) : [];
+      if (pools.length === 0) return;
+      let targetIds = cleanIds;
+      if (!targetIds || targetIds.length === 0) {
+        const scoped = buildScopedWhere();
+        if (!scoped || !scoped.whereSql) return;
+        targetIds = db
+          .all(`SELECT id FROM providerConnections${scoped.whereSql} ORDER BY COALESCE(priority, 999999) ASC, createdAt ASC`, scoped.params)
+          .map((r) => r.id);
+      }
+      const updateSql = `UPDATE providerConnections SET data = json_set(CASE WHEN json_type(data, '$.providerSpecificData') = 'object' THEN data ELSE json_set(data, '$.providerSpecificData', json('{}')) END, '$.providerSpecificData.proxyPoolId', ?), updatedAt = ? WHERE id = ?`;
+      for (let i = 0; i < targetIds.length; i++) {
+        const pool = pools[i % pools.length];
+        const res = db.run(updateSql, [pool, now, targetIds[i]]);
+        affected += res?.changes ?? 0;
+      }
+      return;
+    }
+
+    if (action === "delete") {
+      if (cleanIds && cleanIds.length > 0) {
+        for (let i = 0; i < cleanIds.length; i += 500) {
+          const chunk = cleanIds.slice(i, i + 500);
+          const ph = chunk.map(() => "?").join(",");
+          const res = db.run(`DELETE FROM providerConnections WHERE id IN (${ph})`, chunk);
+          affected += res?.changes ?? 0;
+        }
+      } else {
+        const scoped = buildScopedWhere();
+        if (scoped && scoped.whereSql) {
+          const res = db.run(`DELETE FROM providerConnections${scoped.whereSql}`, scoped.params);
+          affected = res?.changes ?? 0;
+        }
+      }
+    }
+  });
+
+  return { affected };
+}
+
 // Critical: OAuth refresh token race — atomic merge inside transaction
 export async function updateProviderConnection(id, data) {
   // Only invalidate route snapshot if structural routing fields change, preventing thrashing on volatile stats/pings
-  const isStructural = data.isActive !== undefined || data.priority !== undefined || data.provider !== undefined || data.apiKey !== undefined || data.accessToken !== undefined || data.refreshToken !== undefined;
+  const isStructural = data.isActive !== undefined || data.priority !== undefined || data.provider !== undefined || data.apiKey !== undefined || data.accessToken !== undefined || data.refreshToken !== undefined || data.providerSpecificData !== undefined;
   if (isStructural) invalidateConnectionSnapshot();
+  else invalidateStatsCache();
   const db = await getAdapter();
   let result;
   db.transaction(() => {
@@ -662,6 +1137,7 @@ export async function deleteProviderConnection(id) {
 }
 
 export async function deleteProviderConnectionsByProvider(providerId) {
+  invalidateConnectionSnapshot();
   const db = await getAdapter();
   const before = db.get(`SELECT COUNT(*) AS n FROM providerConnections WHERE provider = ?`, [providerId]);
   db.run(`DELETE FROM providerConnections WHERE provider = ?`, [providerId]);
@@ -669,6 +1145,7 @@ export async function deleteProviderConnectionsByProvider(providerId) {
 }
 
 export async function reorderProviderConnections(providerId) {
+  invalidateConnectionSnapshot();
   const db = await getAdapter();
   db.transaction(() => reorderInTx(db, providerId));
 }
@@ -713,6 +1190,7 @@ export async function pruneDeadProviderConnections(options = {}) {
       }
     }
   });
+  if (removed.length > 0) invalidateConnectionSnapshot();
 
   return { count: removed.length, removed };
 }
@@ -727,24 +1205,28 @@ export async function cleanupProviderConnections() {
     "consecutiveUseCount",
   ];
   let cleaned = 0;
-  db.transaction(() => {
-    const rows = db.all(`SELECT * FROM providerConnections`);
-    for (const row of rows) {
-      const conn = rowToConn(row);
-      let dirty = false;
-      for (const f of fieldsToCheck) {
-        if (conn[SEALED_RAW_KEY]?.[f]) continue;
-        if (conn[f] === null || conn[f] === undefined) {
-          if (f in conn) { delete conn[f]; cleaned++; dirty = true; }
-        }
+  const rows = db.all(`SELECT * FROM providerConnections`);
+  const dirtyConns = [];
+  for (const row of rows) {
+    const conn = rowToConn(row);
+    let dirty = false;
+    for (const f of fieldsToCheck) {
+      if (conn[SEALED_RAW_KEY]?.[f]) continue;
+      if (conn[f] === null || conn[f] === undefined) {
+        if (f in conn) { delete conn[f]; cleaned++; dirty = true; }
       }
-      if (conn.providerSpecificData && Object.keys(conn.providerSpecificData).length === 0) {
-        delete conn.providerSpecificData;
-        cleaned++;
-        dirty = true;
-      }
-      if (dirty) upsert(db, conn);
     }
-  });
+    if (conn.providerSpecificData && Object.keys(conn.providerSpecificData).length === 0) {
+      delete conn.providerSpecificData;
+      cleaned++;
+      dirty = true;
+    }
+    if (dirty) dirtyConns.push(conn);
+  }
+  if (dirtyConns.length > 0) {
+    db.transaction(() => {
+      for (const conn of dirtyConns) upsert(db, conn);
+    });
+  }
   return cleaned;
 }

@@ -48,6 +48,11 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_pc_provider ON providerConnections(provider)",
       "CREATE INDEX IF NOT EXISTS idx_pc_provider_active ON providerConnections(provider, isActive)",
       "CREATE INDEX IF NOT EXISTS idx_pc_priority ON providerConnections(provider, priority)",
+      "CREATE INDEX IF NOT EXISTS idx_pc_provider_auth_name ON providerConnections(provider, authType, name)",
+      "CREATE INDEX IF NOT EXISTS idx_pc_provider_prio_sort ON providerConnections(provider, COALESCE(priority, 999999), createdAt, id)",
+      "CREATE INDEX IF NOT EXISTS idx_pc_provider_test_status ON providerConnections(provider, json_extract(data, '$.testStatus'), isActive)",
+      "CREATE INDEX IF NOT EXISTS idx_pc_err_status_provider ON providerConnections(provider, authType, json_extract(data, '$.lastErrorAt')) WHERE json_extract(data, '$.testStatus') IN ('error', 'expired', 'unavailable', 'needs_reauth')",
+      "CREATE INDEX IF NOT EXISTS idx_pc_active_non_apikey ON providerConnections(authType) WHERE isActive = 1 AND authType != 'apikey'",
     ],
   },
   providerNodes: {

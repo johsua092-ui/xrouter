@@ -81,10 +81,13 @@ export default function UpdateBanner({ pollMs = POLL_MS }) {
       }
     };
 
-    check();
+    // Defer initial update check briefly so git/GitHub lookups don't compete
+    // with dashboard navigation and cold API requests right after startup.
+    const initialTimer = setTimeout(check, 3000);
     const id = setInterval(check, pollMs);
     return () => {
       alive = false;
+      clearTimeout(initialTimer);
       clearInterval(id);
     };
   }, [pollMs, isApiKeyUser]);

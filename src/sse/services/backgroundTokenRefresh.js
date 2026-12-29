@@ -75,8 +75,9 @@ export function selectConnectionsNeedingRefresh(connections, nowMs = Date.now())
 
 async function loadActiveConnections() {
   // Dynamic import avoids circular load with db / app graph at module eval time.
-  const { getProviderConnections } = await import("../../lib/db/repos/connectionsRepo.js");
-  return getProviderConnections({ isActive: true });
+  // Skip apikey rows completely so huge API-key pools are never loaded into RAM on background refresh ticks.
+  const { getActiveRefreshableConnections } = await import("../../lib/db/repos/connectionsRepo.js");
+  return getActiveRefreshableConnections();
 }
 
 async function refreshOne(connection) {

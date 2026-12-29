@@ -1,20 +1,23 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { memo, useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/connectionStatus";
 import PropTypes from "prop-types";
 import { Badge, Toggle, Tooltip } from "@/shared/components";
 import CooldownTimer from "./CooldownTimer";
 
-export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMoveUp, onMoveDown, onToggleActive, onUpdateProxy, onEdit, onDelete, oneByOneStatus = null, autoPing = null }) {
+function ConnectionRow({ connection, proxyPools, proxyPoolMap: sharedProxyPoolMap = null, isOAuth, isFirst, isLast, onMoveUp, onMoveDown, onToggleActive, onUpdateProxy, onEdit, onDelete, oneByOneStatus = null, autoPing = null }) {
   const [showProxyDropdown, setShowProxyDropdown] = useState(false);
   const [updatingProxy, setUpdatingProxy] = useState(false);
   const proxyDropdownRef = useRef(null);
   const proxyBtnRef = useRef(null);
   const [proxyDropdownStyle, setProxyDropdownStyle] = useState(null);
 
-  const proxyPoolMap = new Map((proxyPools || []).map((pool) => [pool.id, pool]));
+  const proxyPoolMap = useMemo(
+    () => sharedProxyPoolMap || new Map((proxyPools || []).map((pool) => [pool.id, pool])),
+    [sharedProxyPoolMap, proxyPools]
+  );
   const boundProxyPoolId = connection.providerSpecificData?.proxyPoolId || null;
   const boundProxyPool = boundProxyPoolId ? proxyPoolMap.get(boundProxyPoolId) : null;
   const hasLegacyProxy = connection.providerSpecificData?.connectionProxyEnabled === true && !!connection.providerSpecificData?.connectionProxyUrl;
@@ -130,31 +133,33 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
       ? connection.displayName.trim()
       : null;
 
-  // Use useState + useEffect for impure Date.now() to avoid calling during render
-  const [isCooldown, setIsCooldown] = useState(false);
+  const modelLockUntil = useMemo(() => {
+    let earliest = null;
+    for (const [k, v] of Object.entries(connection)) {
+      if (k.startsWith("modelLock_") && v) {
+        if (!earliest || v < earliest) earliest = v;
+      }
+    }
+    return earliest;
+  }, [connection]);
 
-  // Get earliest model lock timestamp (useEffect handles the Date.now() comparison)
-  const modelLockUntil = Object.entries(connection)
-    .filter(([k]) => k.startsWith("modelLock_"))
-    .map(([, v]) => v)
-    .filter(v => !!v)
-    .sort()[0] || null;
+  const [isCooldown, setIsCooldown] = useState(() =>
+    Boolean(modelLockUntil && new Date(modelLockUntil).getTime() > Date.now())
+  );
 
   useEffect(() => {
-    const checkCooldown = () => {
-      const until = Object.entries(connection)
-        .filter(([k]) => k.startsWith("modelLock_"))
-        .map(([, v]) => v)
-        .filter(v => v && new Date(v).getTime() > Date.now())
-        .sort()[0] || null;
-      setIsCooldown(!!until);
-    };
-
-    checkCooldown();
-    const interval = modelLockUntil ? setInterval(checkCooldown, 1000) : null;
-    return () => {
-      if (interval) clearInterval(interval);
-    };
+    if (!modelLockUntil) {
+      setIsCooldown(false);
+      return;
+    }
+    const msLeft = new Date(modelLockUntil).getTime() - Date.now();
+    if (msLeft <= 0) {
+      setIsCooldown(false);
+      return;
+    }
+    setIsCooldown(true);
+    const timer = setTimeout(() => setIsCooldown(false), msLeft + 50);
+    return () => clearTimeout(timer);
   }, [modelLockUntil]);
 
   // Determine effective status (override unavailable if cooldown expired)
@@ -370,4 +375,7 @@ ConnectionRow.propTypes = {
     scheduleSummary: PropTypes.string,
     onConfigure: PropTypes.func,
   }),
+  proxyPoolMap: PropTypes.instanceOf(Map),
 };
+
+export default memo(ConnectionRow);
