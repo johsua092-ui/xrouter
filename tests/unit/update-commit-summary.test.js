@@ -67,3 +67,62 @@ test("parseCommitEntry extracts short sha, subject, summary, author, and date", 
   assert.equal(singleLine.summary, "");
   assert.equal(singleLine.author, "johsua092-ui");
 });
+
+test("buildUpdateNotifications splits N commits behind into N distinct notifications and scopes modal to clicked commit", async () => {
+  const { buildUpdateNotifications, selectCommitForNotification } = await import(
+    "../../src/shared/utils/updateNotification.js"
+  );
+
+  const twoBehind = {
+    hasUpdate: true,
+    behindBy: 2,
+    currentRevision: "12c77a7",
+    latestVersion: "git-84f0f62",
+    pendingCommits: [
+      { sha: "84f0f62", subject: "feat(release): v0.3.2", summary: "## Summary 2", author: "naummi", date: "2026-12-31T06:13:57Z" },
+      { sha: "0062dca", subject: "feat(release): v0.3.1", summary: "## Summary 1", author: "naummi", date: "2026-12-29T13:58:39Z" },
+    ],
+  };
+
+  const entries = buildUpdateNotifications(twoBehind);
+  assert.equal(entries.length, 2);
+  // Oldest inserted first, newest inserted last so newest stays at top on DESC read
+  assert.equal(entries[0].dedupeKey, "commit:0062dca");
+  assert.equal(entries[0].title, "Update available");
+  assert.equal(entries[0].body, "feat(release): v0.3.1");
+  assert.equal(entries[0].link, "/dashboard/profile?commit=0062dca");
+
+  assert.equal(entries[1].dedupeKey, "commit:84f0f62");
+  assert.equal(entries[1].body, "feat(release): v0.3.2");
+  assert.equal(entries[1].link, "/dashboard/profile?commit=84f0f62");
+
+  // Clicking notification #1 shows ONLY commit 0062dca (never 84f0f62)
+  const pickedFirst = selectCommitForNotification(entries[0], twoBehind);
+  assert.equal(pickedFirst.isScopedCommit, true);
+  assert.equal(pickedFirst.commitsToRender.length, 1);
+  assert.equal(pickedFirst.commitsToRender[0].sha, "0062dca");
+  assert.equal(pickedFirst.commitsToRender[0].summary, "## Summary 1");
+
+  // Clicking notification #2 shows ONLY commit 84f0f62
+  const pickedSecond = selectCommitForNotification(entries[1], twoBehind);
+  assert.equal(pickedSecond.isScopedCommit, true);
+  assert.equal(pickedSecond.commitsToRender.length, 1);
+  assert.equal(pickedSecond.commitsToRender[0].sha, "84f0f62");
+  assert.equal(pickedSecond.commitsToRender[0].summary, "## Summary 2");
+
+  // 10 commits behind produces 10 separate commit notifications
+  const tenBehind = {
+    hasUpdate: true,
+    behindBy: 10,
+    pendingCommits: Array.from({ length: 10 }, (_, idx) => ({
+      sha: `000000${idx}`,
+      subject: `commit ${idx}`,
+      summary: `body ${idx}`,
+    })),
+  };
+  const tenEntries = buildUpdateNotifications(tenBehind);
+  assert.equal(tenEntries.length, 10);
+  const pickedSeventh = selectCommitForNotification(tenEntries[3], tenBehind);
+  assert.equal(pickedSeventh.commitsToRender.length, 1);
+  assert.equal(pickedSeventh.commitsToRender[0].sha, tenEntries[3].link.split("commit=")[1]);
+});
