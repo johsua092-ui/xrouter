@@ -462,12 +462,12 @@ export const PROVIDER_CAPABILITIES = {
     "gemini-neon":      { vision: true, tools: true, reasoning: true, thinkingFormat: "claude-budget", contextWindow: 200000, maxOutput: 32768 },
   },
   "agentastic": {
-    "agentastic:free":          { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 16384 },
-    "agentastic:fast":          { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", thinkingLevels: ["none", "low", "medium", "high", "xhigh", "max"], contextWindow: 1048576, maxOutput: 128000 },
-    "agentastic:muse-ember":    { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", thinkingLevels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"], contextWindow: 1048576, maxOutput: 524288 },
-    "agentastic:gpt-luna":      { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", thinkingLevels: ["none", "low", "medium", "high", "xhigh", "max"], contextWindow: 1050000, maxOutput: 128000 },
-    "agentastic:flash-lite":    { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: ["minimal", "low", "medium", "high"], contextWindow: 1048576, maxOutput: 65536 },
-    "agentastic:mistral-flash": { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: ["low", "high", "max"], contextWindow: 1048576, maxOutput: 262144 },
+    "agentastic:free":          { vision: true, tools: true, reasoning: true, thinkingFormat: "openai-responses", contextWindow: 1048576, maxOutput: 16384 },
+    "agentastic:fast":          { vision: true, tools: true, reasoning: true, thinkingFormat: "openai-responses", thinkingLevels: ["none", "low", "medium", "high", "xhigh", "max"], contextWindow: 1048576, maxOutput: 128000 },
+    "agentastic:muse-ember":    { vision: true, tools: true, reasoning: true, thinkingFormat: "openai-responses", thinkingLevels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"], contextWindow: 1048576, maxOutput: 524288 },
+    "agentastic:gpt-luna":      { vision: true, tools: true, reasoning: true, thinkingFormat: "openai-responses", thinkingLevels: ["none", "low", "medium", "high", "xhigh", "max"], contextWindow: 1050000, maxOutput: 128000 },
+    "agentastic:flash-lite":    { vision: true, tools: true, reasoning: true, thinkingFormat: "openai-responses", thinkingCanDisable: false, thinkingLevels: ["minimal", "low", "medium", "high"], contextWindow: 1048576, maxOutput: 65536 },
+    "agentastic:mistral-flash": { vision: true, tools: true, reasoning: true, thinkingFormat: "openai-responses", thinkingCanDisable: false, thinkingLevels: ["low", "high", "max"], contextWindow: 1048576, maxOutput: 262144 },
   },
   "codex": {
     "gpt-6.1-sol":               { vision: true, reasoning: true, search: true, thinkingFormat: "openai", contextWindow: 272000, maxOutput: 128000 },

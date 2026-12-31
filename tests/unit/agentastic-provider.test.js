@@ -104,6 +104,7 @@ test("Agentastic registry, alias isolation, models, capabilities, thinking level
   for (const m of models) {
     assert.equal(getModelTargetFormat("agt", m.id), FORMATS.OPENAI_RESPONSES);
     assert.deepEqual(getModelSupportedFormats("agt", m.id), [FORMATS.OPENAI_RESPONSES]);
+    assert.equal(PROVIDER_CAPABILITIES.agentastic?.[m.id]?.thinkingFormat, FORMATS.OPENAI_RESPONSES);
   }
 
   assert.equal(PROVIDER_CAPABILITIES.agentastic?.["agentastic:gpt-luna"]?.contextWindow, 1050000);
