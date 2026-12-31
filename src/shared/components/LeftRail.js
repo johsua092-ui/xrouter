@@ -375,16 +375,6 @@ export default function LeftRail() {
               onClick={() => setExpandedGroup(null)}
             />
           ))}
-          {!isApiKeyUser && (
-            <RailRow
-              href="/dashboard/vouchers"
-              icon="card_giftcard"
-              label="Vouchers & Market"
-              active={isActive("/dashboard/vouchers")}
-              open={open}
-              onClick={() => setExpandedGroup(null)}
-            />
-          )}
         </div>
 
         {/* Extensions & System */}

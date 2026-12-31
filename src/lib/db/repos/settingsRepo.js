@@ -1,5 +1,6 @@
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
+import { normalizeDisabledProviders } from "@/shared/utils/providerAvailability.js";
 import { CUSTOM_PLUGIN_KEYS } from "../../../shared/constants/pluginKeys.js";
 
 const DEFAULT_MITM_ROUTER_BASE = "http://localhost:20128";
@@ -82,6 +83,8 @@ const DEFAULT_SETTINGS = {
   autoPruneExpiredKeys: false,
   // Per-provider user header overrides applied at dispatch: { [providerId]: { headers: {..} } }
   providerOverrides: {},
+  // Canonical provider IDs disabled by operator (used for noAuth provider toggles)
+  disabledProviders: [],
 };
 
 const SETTINGS_CACHE_TTL_MS = 5000;
@@ -133,6 +136,7 @@ function legacyPromptConfig(system) {
 // Merge raw settings with defaults; backward-compat for missing keys
 export function mergeWithDefaults(raw) {
   const merged = { ...DEFAULT_SETTINGS, ...(raw || {}) };
+  merged.disabledProviders = normalizeDisabledProviders(merged.disabledProviders);
   for (const [key, defVal] of Object.entries(DEFAULT_SETTINGS)) {
     if (merged[key] === undefined) {
       if (

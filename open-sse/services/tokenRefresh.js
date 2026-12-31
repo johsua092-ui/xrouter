@@ -24,10 +24,12 @@ import {
   refreshZcodeToken,
   refreshJetBrainsToken,
   refreshChatgptToken,
+  refreshAgentasticToken,
   classifyOAuthRefreshError,
 } from "./tokenRefresh/providers.js";
 import { refreshAwsQuickToken } from "./tokenRefresh/aws-quick.js";
 import { refreshGoogleAiPlanToken } from "./googleAiPlanAuth.js";
+import { refreshFreecodeToken } from "./freecodeClient.js";
 
 // Re-export all provider refresh functions (preserves public API for all consumers)
 export {
@@ -54,6 +56,8 @@ export {
   refreshJetBrainsToken,
   refreshChatgptToken,
   refreshAwsQuickToken,
+  refreshFreecodeToken,
+  refreshAgentasticToken,
   classifyOAuthRefreshError,
 };
 
@@ -193,7 +197,12 @@ const REFRESH_HANDLERS = {
   grazie: (c, log) => refreshJetBrainsToken(c.refreshToken, c, log),
   junie: (c, log) => refreshJetBrainsToken(c.refreshToken, c, log),
   vertex: vertexRefreshHandler,
-  "vertex-partner": vertexRefreshHandler
+  "vertex-partner": vertexRefreshHandler,
+  freecode: (c, log) => refreshFreecodeToken(c.refreshToken, c, log),
+  fc: (c, log) => refreshFreecodeToken(c.refreshToken, c, log),
+  agentastic: (c, log) => refreshAgentasticToken(c.refreshToken, c, log),
+  agt: (c, log) => refreshAgentasticToken(c.refreshToken, c, log),
+  "agentastic-dev": (c, log) => refreshAgentasticToken(c.refreshToken, c, log),
 };
 
 export async function getAccessToken(provider, credentials, log) {

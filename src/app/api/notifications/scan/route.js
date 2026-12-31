@@ -42,11 +42,15 @@ export async function GET() {
       const title = info.behindBy
         ? `Update available: ${info.behindBy} commit${info.behindBy > 1 ? "s" : ""} behind`
         : `Update available: ${info.latestVersion}`;
+      const commitTitles = Array.isArray(info.pendingCommits) && info.pendingCommits.length > 0
+        ? info.pendingCommits.slice(0, 3).map((c) => c.subject).filter(Boolean).join("\n")
+        : "";
+      const body = commitTitles || info.commitMessage || info.releaseNotes?.[0] || "A newer release is on the repository.";
       await notify({
         kind: "update",
         severity: "info",
         title,
-        body: info.commitMessage || info.releaseNotes?.[0] || "A newer release is on the repository.",
+        body,
         link: "/dashboard/profile",
         dedupeKey,
       });

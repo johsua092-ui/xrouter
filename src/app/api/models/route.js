@@ -4,6 +4,7 @@ import { getDisabledModels } from "@/lib/disabledModelsDb";
 import { getSettings } from "@/lib/localDb";
 import { AI_MODELS } from "@/shared/constants/config";
 import { getProviderAlias, ALIAS_TO_ID } from "@/shared/constants/providers";
+import { isProviderDisabled } from "@/shared/utils/providerAvailability";
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { getSuggestedModelsNonBlocking } from "@/app/api/providers/suggested-models/filters.js";
@@ -19,6 +20,8 @@ export async function GET() {
     const modelAliases = await getModelAliases();
     const disabled = await getDisabledModels();
     const settings = await getSettings().catch(() => ({}));
+    const disabledProviders = Array.isArray(settings?.disabledProviders) ? settings.disabledProviders : [];
+    const availability = { disabledProviders, disabledModels: disabled };
     const customPlugins = settings?.customPlugins || {};
     const ivEnabled = Boolean(customPlugins.imageVision?.enabled);
     const ivModels = new Set(customPlugins.imageVision?.models || []);
@@ -37,8 +40,12 @@ export async function GET() {
 
     const models = AI_MODELS
       .filter((m) => {
+        if (isProviderDisabled(m.provider, availability)) return false;
         const alias = getProviderAlias(m.provider) || m.provider;
-        const list = disabled[alias] || disabled[m.provider] || [];
+        const list = [
+          ...(Array.isArray(disabled[alias]) ? disabled[alias] : []),
+          ...(Array.isArray(disabled[m.provider]) ? disabled[m.provider] : []),
+        ];
         return !list.includes(m.model);
       })
       .map((m) => {
@@ -93,7 +100,13 @@ export async function GET() {
     // Serve cached or fallback entries immediately (stale-while-revalidate) so
     // first provider page load never blocks waiting on upstream HTTP fetches.
     const liveFree = Object.entries(FREE_PROVIDER_REGISTRY)
-      .filter(([, p]) => p.noAuth && !p.hidden && p.modelsFetcher)
+      .filter(([id, p]) =>
+        p.noAuth &&
+        !p.hidden &&
+        p.modelsFetcher &&
+        !isProviderDisabled(id, availability) &&
+        !isProviderDisabled(p.alias || id, availability)
+      )
       .map(([id, p]) => [p.alias || id, p.modelsFetcher, getSuggestedModelsNonBlocking(p.modelsFetcher)]);
     const addedLive = [];
     for (const [alias, , liveModels] of liveFree) {
@@ -146,6 +159,10 @@ export async function GET() {
     // Custom models ride along; their stored caps override the name heuristic
     const customModels = (await getCustomModels()).filter((m) => {
       if (!m?.id || (m.kind || m.type || "llm") !== "llm") return false;
+      const providerId = ALIAS_TO_ID[m.providerAlias] || m.providerAlias;
+      if (isProviderDisabled(providerId, availability) || isProviderDisabled(m.providerAlias, availability)) {
+        return false;
+      }
       return !seenFull.has(`${m.providerAlias}/${m.id}`);
     });
     for (const m of customModels) {

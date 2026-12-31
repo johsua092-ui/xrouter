@@ -284,6 +284,7 @@ export default function GenericCliToolCard({
       modelAliases: aliasData?.aliases || {},
       customModels: customData?.models || [],
       disabledModels: disabledData?.disabled || {},
+      disabledProviders: providersData?.disabledProviders || [],
       liveModels,
     });
 

@@ -14,6 +14,28 @@ const FREEPI_FREE_MODEL_IDS = new Set(
 );
 
 const FREEPI_CREDIT_ERROR_RE = /insufficient|credit|daily_cap|hourly_ceiling|quota|balance|allowance|402/i;
+const FREECODE_NON_FATAL_403_RE = /desktop_client_required|client_update_required|starter_prompt|starter prompt|model_not_allowed|model_at_capacity|daily_limit|daily limit|quota|rate_limit/i;
+const FREECODE_ACCOUNT_GATE_RE = /desktop_client_required|client_update_required|starter_prompt|starter prompt/i;
+const FREECODE_DAILY_QUOTA_RE = /daily_limit|daily limit|daily_allowance|daily allowance|quota_exceeded|quota exceeded|insufficient_quota|usage_limit/i;
+const FREECODE_UPSTREAM_OUTAGE_RE = /queue timed out|envelope stream ended/i;
+
+export function isFreecodeNonFatalForbidden(status, errorText) {
+  return Number(status) === 403 && FREECODE_NON_FATAL_403_RE.test(String(errorText || ""));
+}
+
+export function isFreecodeAccountGate(errorText) {
+  return FREECODE_ACCOUNT_GATE_RE.test(String(errorText || ""));
+}
+
+export function isFreecodeDailyQuotaError(status, errorText) {
+  return Number(status) === 402 || FREECODE_DAILY_QUOTA_RE.test(String(errorText || ""));
+}
+
+export function isFreecodeUpstreamOutage(status, errorText) {
+  const code = Number(status);
+  return code === 502 || code === 503 || code === 504 || code === 524 || code === 529
+    || FREECODE_UPSTREAM_OUTAGE_RE.test(String(errorText || ""));
+}
 
 export function isFreePiFreeModel(provider, model) {
   const p = String(provider || "").trim().toLowerCase();

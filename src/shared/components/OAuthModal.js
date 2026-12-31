@@ -15,8 +15,8 @@ import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 // aws-quick: two-hop loopback flow (discovery → OIDC authorize); the proxy
 // handles both hops, plus a paste-back fallback for browsers that can't reach
 // this machine's 127.0.0.1 callback (see submitAwsQuickPaste below).
-const PROXY_OAUTH_PROVIDERS = new Set(["trae", "windsurf", "zed", "aws-quick", "google-ai-plan"]);
-const LOOPBACK_PASTE_PROVIDERS = new Set(["google-ai-plan"]);
+const PROXY_OAUTH_PROVIDERS = new Set(["trae", "windsurf", "zed", "aws-quick", "google-ai-plan", "alysis", "agentastic"]);
+const LOOPBACK_PASTE_PROVIDERS = new Set(["google-ai-plan", "alysis", "agentastic"]);
 
 // Providers offering a paste-token fallback (import-token flow).
 // UX warns if the IDE (which issues the token) is not installed.
@@ -445,6 +445,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         "minimax-code-global",
         "nous",
         "freepi",
+        "freecode",
         "opencode-go",
         "opencode-zen",
       ];
@@ -777,7 +778,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
     const POLL_INTERVAL_MS = 1500;
     // Google's consent/plan-upgrade screen can run past 5 minutes; its proxy
     // keeps the listener for 10, so poll at least that long.
-    const MAX_ATTEMPTS = pollProvider === "google-ai-plan" ? 400 : 200;
+    const MAX_ATTEMPTS = (pollProvider === "google-ai-plan" || pollProvider === "alysis" || pollProvider === "agentastic") ? 400 : 200;
     let attempts = 0;
 
     const tick = async () => {
@@ -830,7 +831,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
   useEffect(() => {
     if (!authData) return;
     callbackProcessedRef.current = false; // Reset when authData changes
-    if (authData.proxyProvider === "google-ai-plan") return; // The server owns this callback.
+    if (LOOPBACK_PASTE_PROVIDERS.has(authData.proxyProvider)) return; // The server owns this callback.
 
     // Handler for callback data - only process once
     const handleCallback = async (data) => {

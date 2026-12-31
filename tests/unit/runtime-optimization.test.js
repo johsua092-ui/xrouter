@@ -180,7 +180,7 @@ describe("Phase 1 & 2 Node.js runtime optimizations", () => {
       expect(typeof logMod.initConsoleLogCapture).toBe("function");
     });
 
-    it("caps kiloTlsClient sessions at 16, closes retired 429 sessions after stream drain, and sweeps idle TTL", async () => {
+    it("unifies opencodeTlsClient and zcodeTlsClient on bounded wreqSessionPool with .close() cleanup and idle TTL", async () => {
       const prevWreq = globalThis.__xrouter_wreq__;
       const closedIds = [];
       let nextId = 0;
@@ -190,76 +190,6 @@ describe("Phase 1 & 2 Node.js runtime optimizations", () => {
           return {
             id,
             async fetch(url) {
-              const status = String(url).includes("rate-limit") ? 429 : 200;
-              return new Response(`ok-${id}`, { status });
-            },
-            close() {
-              closedIds.push(id);
-            },
-          };
-        },
-      };
-
-      try {
-        vi.resetModules();
-        const kiloMod = await import("../../open-sse/services/kiloTlsClient.js");
-        kiloMod.__test__.clearAllSessions();
-        closedIds.length = 0;
-        expect(kiloMod.__test__.MAX_TLS_SESSIONS).toBe(16);
-
-        // Fill past 16 proxies and verify LRU cap closes evicted sessions
-        for (let i = 0; i < 18; i++) {
-          const r = await kiloMod.kiloTlsFetch("https://api.kilo.ai/v1/chat/completions", {}, {
-            proxy: `http://127.0.0.1:${8000 + i}`,
-          });
-          await r.text();
-        }
-        expect(kiloMod.__test__.getSessionCacheSize()).toBe(16);
-        expect(closedIds.length).toBeGreaterThanOrEqual(2);
-
-        // 429 response on cached proxy retires session and closes native handle once body drains
-        const closedBefore429 = closedIds.length;
-        const r429 = await kiloMod.kiloTlsFetch("https://api.kilo.ai/rate-limit", {}, {
-          proxy: "http://127.0.0.1:8017",
-        });
-        expect(r429.status).toBe(429);
-        expect(closedIds.length).toBe(closedBefore429); // Still reading body: must not close yet
-        await r429.text();
-        await Promise.resolve();
-        expect(closedIds.length).toBe(closedBefore429 + 1);
-        expect(kiloMod.__test__.getSessionCacheSize()).toBe(15);
-
-        // Idle TTL sweep closes remaining cached sessions and clears timer
-        const swept = kiloMod.__test__.sweepIdleTlsSessions(
-          Date.now() + kiloMod.__test__.SESSION_IDLE_TTL_MS + 1000
-        );
-        expect(swept).toBe(15);
-        expect(kiloMod.__test__.getSessionCacheSize()).toBe(0);
-      } finally {
-        if (prevWreq === undefined) delete globalThis.__xrouter_wreq__;
-        else globalThis.__xrouter_wreq__ = prevWreq;
-      }
-    });
-
-    it("unifies opencodeTlsClient, zcodeTlsClient, and VeniceExecutor on bounded wreqSessionPool with .close() cleanup and idle TTL", async () => {
-      const prevWreq = globalThis.__xrouter_wreq__;
-      const closedIds = [];
-      let nextId = 0;
-      globalThis.__xrouter_wreq__ = {
-        async createSession() {
-          const id = ++nextId;
-          return {
-            id,
-            async fetch(url) {
-              if (String(url).includes("client_attestation/mint")) {
-                return new Response(
-                  JSON.stringify({ tokens: ["tok-1", "tok-2"], expiresAt: Math.floor(Date.now() / 1000) + 300 }),
-                  { status: 200, headers: { "Content-Type": "application/json" } }
-                );
-              }
-              if (String(url).includes("venice.ai/api/inference/chat")) {
-                return new Response(JSON.stringify({ kind: "content", content: "ok" }) + "\n", { status: 200 });
-              }
               const status = String(url).includes("rate-limit") ? 429 : 200;
               return new Response(`ok-${id}`, { status });
             },
@@ -274,11 +204,9 @@ describe("Phase 1 & 2 Node.js runtime optimizations", () => {
         vi.resetModules();
         const opencodeMod = await import("../../open-sse/services/opencodeTlsClient.js");
         const zcodeMod = await import("../../open-sse/services/zcodeTlsClient.js");
-        const veniceMod = await import("../../open-sse/executors/venice.js");
 
         opencodeMod.__test__.clearAllSessions();
         zcodeMod.__test__.resetZcodeTlsSession();
-        veniceMod.__test__.clearAllSessions();
         closedIds.length = 0;
 
         // 1. OpenCode & ZCode bounded cap=16, 429 retire+close after body drain, and idle TTL sweep
@@ -307,32 +235,6 @@ describe("Phase 1 & 2 Node.js runtime optimizations", () => {
           expect(swept).toBe(15);
           expect(mod.__test__.getSessionCacheSize()).toBe(0);
         }
-
-        // 2. VeniceExecutor bounded cap=16, evictSession().close(), and idle TTL sweep
-        const venice = new veniceMod.VeniceExecutor();
-        expect(veniceMod.__test__.MAX_TLS_SESSIONS).toBe(16);
-        for (let i = 0; i < 17; i++) {
-          const out = await venice.execute({
-            model: "deepseek-v4-1-flash-uncensored",
-            body: { messages: [{ role: "user", content: "hi" }] },
-            stream: false,
-            proxyOptions: { connectionProxyUrl: `http://127.0.0.1:${9500 + i}`, connectionProxyEnabled: true },
-          });
-          expect(out.response.status).toBe(200);
-          await out.response.text();
-        }
-        expect(veniceMod.__test__.getSessionCacheSize()).toBe(16);
-        const beforeEvict = closedIds.length;
-        venice.evictSession("http://127.0.0.1:9516");
-        await Promise.resolve();
-        expect(closedIds.length).toBe(beforeEvict + 1);
-        expect(veniceMod.__test__.getSessionCacheSize()).toBe(15);
-
-        const sweptVenice = veniceMod.__test__.sweepIdleVeniceTlsSessions(
-          Date.now() + veniceMod.__test__.SESSION_IDLE_TTL_MS + 1000
-        );
-        expect(sweptVenice).toBe(15);
-        expect(veniceMod.__test__.getSessionCacheSize()).toBe(0);
       } finally {
         if (prevWreq === undefined) delete globalThis.__xrouter_wreq__;
         else globalThis.__xrouter_wreq__ = prevWreq;

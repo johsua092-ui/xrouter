@@ -5,11 +5,11 @@ import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { stripDsmlMarkup, createDsmlScrubber } from "../utils/dsmlToolCalls.js";
 
 // The upstream rejects requests from old clients: 426 upgrade_required with
-// "your free-pi-cli 0.6.25 is below the required minimum (0.6.28)". 0.6.28 is the
-// current min and latest; keep the version mutable so a 426 can lift it without a
+// "your free-pi-cli X is below the required minimum (Y)". 0.6.48 is the current
+// latest (min 0.6.45); keep the version mutable so a 426 can lift it without a
 // redeploy, and let operators pin it with FREEPI_CLI_VERSION.
 const VERSION_PATTERN = /below the required minimum \(([0-9]+\.[0-9]+\.[0-9]+)\)/i;
-let cliVersion = process.env.FREEPI_CLI_VERSION || "0.6.28";
+let cliVersion = process.env.FREEPI_CLI_VERSION || "0.6.48";
 
 export function getFreePiCliVersion() {
   return cliVersion;

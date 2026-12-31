@@ -404,6 +404,7 @@ const PROVIDER_MODELS_CONFIG = {
   atria: createOpenAIModelsConfig("https://api.atria-asi.ai/v1/models"),
   agnes: createOpenAIModelsConfig("https://apihub.agnes-ai.com/v1/models"),
   bai: createOpenAIModelsConfig("https://api.b.ai/v1/models"),
+  malibu: createOpenAIModelsConfig("https://api.malibu.tech/v1/models"),
   kimchi: {
     customResolver: async (connection) => {
       const result = await resolveKimchiModels({
@@ -437,16 +438,6 @@ const PROVIDER_MODELS_CONFIG = {
   // direct pattern: resolve with the connection's own credentials (never
   // exposed to the browser), return rich metadata, drop disabled entries.
   // Empty/failure yields an explicit warning, never a silent zero list.
-  ovh: {
-    customResolver: async () => ({
-      models: getStaticProviderModels("ovh"),
-    }),
-  },
-  venice: {
-    customResolver: async () => ({
-      models: getStaticProviderModels("venice"),
-    }),
-  },
   zed: {
     customResolver: async (connection) => {
       try {

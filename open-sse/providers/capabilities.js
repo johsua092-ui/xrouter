@@ -450,6 +450,25 @@ export const PROVIDER_CAPABILITIES = {
     "xpl-deepseek-v4.1-flash": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 50000 },
     "xpl-deepseek-v4.1-flash-1017": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 50000 },
   },
+  "alysis": {
+    "glm-5.3-flash":    { vision: false, tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
+    "gpt-6-luna":       { vision: false, tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
+    "claude-haiku-5-5": { vision: true, tools: true, reasoning: true, thinkingFormat: "claude-budget", contextWindow: 1000000, maxOutput: 128000 },
+    "deepseek-flash":   { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 128000 },
+  },
+  "freecode": {
+    "free":             { vision: true, tools: true, reasoning: true, thinkingFormat: "claude-budget", contextWindow: 1000000, maxOutput: 32768 },
+    "muse-ember":       { vision: true, tools: true, reasoning: true, thinkingFormat: "claude-budget", contextWindow: 200000, maxOutput: 32768 },
+    "gemini-neon":      { vision: true, tools: true, reasoning: true, thinkingFormat: "claude-budget", contextWindow: 200000, maxOutput: 32768 },
+  },
+  "agentastic": {
+    "agentastic:free":          { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 16384 },
+    "agentastic:fast":          { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", thinkingLevels: ["none", "low", "medium", "high", "xhigh", "max"], contextWindow: 1048576, maxOutput: 128000 },
+    "agentastic:muse-ember":    { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", thinkingLevels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"], contextWindow: 1048576, maxOutput: 524288 },
+    "agentastic:gpt-luna":      { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", thinkingLevels: ["none", "low", "medium", "high", "xhigh", "max"], contextWindow: 1050000, maxOutput: 128000 },
+    "agentastic:flash-lite":    { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: ["minimal", "low", "medium", "high"], contextWindow: 1048576, maxOutput: 65536 },
+    "agentastic:mistral-flash": { vision: true, tools: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, thinkingLevels: ["low", "high", "max"], contextWindow: 1048576, maxOutput: 262144 },
+  },
   "codex": {
     "gpt-6.1-sol":               { vision: true, reasoning: true, search: true, thinkingFormat: "openai", contextWindow: 272000, maxOutput: 128000 },
     "gpt-6.1-terra":             { vision: true, reasoning: true, search: true, thinkingFormat: "openai", contextWindow: 500000, maxOutput: 128000 },
@@ -574,6 +593,34 @@ export const PROVIDER_CAPABILITIES = {
     "poolside/laguna-xs-2.1:free":      { tools: true, reasoning: true, thinkingFormat: "nous", contextWindow: 262144, maxOutput: 32768 },
     "stealth/missingno":                { tools: true, reasoning: true, thinkingFormat: "nous", contextWindow: 262144, maxOutput: 131072 },
   },
+  // FreePI (`https://api.freepi.ai/client-version`) explicit vision/context/maxOutput limits
+  "freepi": {
+    "particle":              { vision: true },
+    "deepseek-v4.1-flash":   { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1048576, maxOutput: 32768 },
+    "glm-5.3-flash":         { vision: true, pdf: true, videoInput: true, reasoning: true, thinkingFormat: "zai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+    "amazon-ergo-1.0":       { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+    "claude-opus-5.6":       { vision: true, pdf: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive", contextWindow: 1000000, maxOutput: 128000 },
+    "claude-sonnet-5.6":     { vision: true, pdf: true, reasoning: true, search: true, thinkingFormat: "claude-adaptive", contextWindow: 1000000, maxOutput: 128000 },
+    "gemini-4-carbon":       { vision: true, audioInput: true, videoInput: true, search: true, reasoning: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 32768 },
+    "gemini-4-hydrogen":     { vision: true, audioInput: true, videoInput: true, search: true, reasoning: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 65536 },
+    "gemini-4-neon":         { vision: true, audioInput: true, videoInput: true, search: true, reasoning: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 65536 },
+    "glm-5.4":               { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "zai", thinkingEffortSupported: true, thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+    "gpt-6.2-astra":         { vision: true, search: true, reasoning: true, thinkingFormat: "openai", contextWindow: 231000, maxOutput: 128000 },
+    "gpt-6.3-astra":         { vision: true, search: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1050000, maxOutput: 128000 },
+    "gpt-oss-20b":           { reasoning: true, thinkingFormat: "openai", contextWindow: 131072, maxOutput: 32768 },
+    "hy4-flash":             { vision: true, contextWindow: 1048576, maxOutput: 32768 },
+    "inkling-2-mini":        { vision: true, reasoning: true, contextWindow: 1048576, maxOutput: 65536 },
+    "kimi-k3.1-pro":         { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 943718 },
+    "ling-3.1-flash":        { reasoning: true, contextWindow: 1048576, maxOutput: 262144 },
+    "mimo-v2.6-flash":       { vision: true, audioInput: true, videoInput: true, reasoning: true, thinkingFormat: "deepseek", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
+    "mistral-5-flash":       { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 262144 },
+    "mistral-5-nano":        { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 262144 },
+    "qwen3.5-35b-darkbloom": { vision: false, reasoning: true, thinkingFormat: "qwen", contextWindow: 262144, maxOutput: 32768 },
+    "qwen3.7-flash":         { vision: true, videoInput: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 217000, maxOutput: 131072 },
+    "qwen4-35b-a3b":         { vision: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 1048576, maxOutput: 32768 },
+    "solar-mini-4":          { contextWindow: 524288, maxOutput: 131072 },
+    "solar-pro-4":           { contextWindow: 524288, maxOutput: 131072 },
+  },
 };
 
 // Qoder CN serves the identical model catalog from the CN gateway, so it shares
@@ -588,6 +635,10 @@ PROVIDER_CAPABILITIES["zcode"] = {
 PROVIDER_CAPABILITIES.zc = PROVIDER_CAPABILITIES["zcode"];
 PROVIDER_CAPABILITIES["alicode-intl"] = PROVIDER_CAPABILITIES.alicode;
 PROVIDER_CAPABILITIES.gh = PROVIDER_CAPABILITIES.github;
+PROVIDER_CAPABILITIES.al = PROVIDER_CAPABILITIES.alysis;
+PROVIDER_CAPABILITIES.fc = PROVIDER_CAPABILITIES.freecode;
+PROVIDER_CAPABILITIES.agt = PROVIDER_CAPABILITIES.agentastic;
+PROVIDER_CAPABILITIES["agentastic-dev"] = PROVIDER_CAPABILITIES.agentastic;
 PROVIDER_CAPABILITIES.ocz = PROVIDER_CAPABILITIES["opencode-zen"];
 PROVIDER_CAPABILITIES.mm = PROVIDER_CAPABILITIES["minimax-code"];
 PROVIDER_CAPABILITIES.mmg = PROVIDER_CAPABILITIES["minimax-code"];
@@ -600,6 +651,8 @@ PROVIDER_CAPABILITIES.devin = PROVIDER_CAPABILITIES["devin-cli"];
 // The global mcode site serves the same catalog — share the capability table.
 PROVIDER_CAPABILITIES["minimax-cn"] = PROVIDER_CAPABILITIES.minimax;
 PROVIDER_CAPABILITIES["minimax-code-global"] = PROVIDER_CAPABILITIES["minimax-code"];
+PROVIDER_CAPABILITIES.fp = PROVIDER_CAPABILITIES.freepi;
+PROVIDER_CAPABILITIES["free-pi"] = PROVIDER_CAPABILITIES.freepi;
 
 /**
  * Pattern fallback — glob (* = wildcard), matched case-insensitively and

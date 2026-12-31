@@ -5,6 +5,13 @@ import PropTypes from "prop-types";
 import { Button, Badge, Input, Modal, Select, ProgressCard } from "@/shared/components";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 import { nextConnectionName, planBulkAdd } from "@/shared/utils/bulkAdd";
+import {
+  BULK_KEY_FILE_ACCEPT,
+  MAX_BULK_KEY_FILE_BYTES,
+  SUPPORTED_BULK_FORMATS_LABEL,
+  formatBulkEntriesAsLines,
+  parseBulkKeyFile,
+} from "@/shared/utils/bulkKeyFileParser";
 import AzureDeploymentPoolFields from "@/shared/components/AzureDeploymentPoolFields";
 import { parseAzureDeploymentNames } from "open-sse/providers/azureDeployment.js";
 
@@ -144,7 +151,12 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   const [bulkLineEstimate, setBulkLineEstimate] = useState(0);
   const [bulkResult, setBulkResult] = useState(null); // { success, duplicates, failed }
   const [bulkProgress, setBulkProgress] = useState(null); // { done, total } while bulk import runs
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [parsingFiles, setParsingFiles] = useState(false);
+  const [bulkFileError, setBulkFileError] = useState("");
+  const [uploadedFilesInfo, setUploadedFilesInfo] = useState([]);
   const bulkTextareaRef = useRef(null);
+  const fileInputRef = useRef(null);
   const wasOpenRef = useRef(false);
   const nameEditedRef = useRef(false);
   const existingNamesRef = useRef(Array.isArray(existingNames) ? existingNames : []);
@@ -182,6 +194,9 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
       setHasBulkInput(false);
       setBulkLineEstimate(0);
       setBulkResult(null);
+      setBulkFileError("");
+      setUploadedFilesInfo([]);
+      setIsDraggingFile(false);
       setMode("single");
       setGeminiPsid("");
       setGeminiPsidts("");
@@ -320,6 +335,116 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
     }
   };
 
+  const syncBulkTextareaMetrics = (val) => {
+    const text = String(val || "");
+    setHasBulkInput(text.trim().length > 0);
+    // Fast newline scan without allocating arrays on large pastes.
+    let linesCount = 0;
+    if (text.length > 0) {
+      linesCount = 1;
+      for (let idx = text.indexOf("\n"); idx !== -1; idx = text.indexOf("\n", idx + 1)) {
+        linesCount += 1;
+      }
+    }
+    setBulkLineEstimate(linesCount);
+  };
+
+  const handleClearBulk = () => {
+    if (bulkTextareaRef.current) bulkTextareaRef.current.value = "";
+    setUploadedFilesInfo([]);
+    setBulkFileError("");
+    setBulkResult(null);
+    syncBulkTextareaMetrics("");
+  };
+
+  const handleBulkFiles = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0 || saving || parsingFiles) return;
+
+    setParsingFiles(true);
+    setBulkFileError("");
+    setBulkResult(null);
+
+    try {
+      const formattedChunks = [];
+      const loadedMeta = [];
+      const fileErrors = [];
+
+      for (const file of files) {
+        if (file.size > MAX_BULK_KEY_FILE_BYTES) {
+          fileErrors.push(`${file.name}: exceeds 25 MB limit`);
+          continue;
+        }
+        try {
+          const lower = file.name.toLowerCase();
+          const isBinary = lower.endsWith(".xlsx") || lower.endsWith(".xls");
+          const parsed = isBinary
+            ? await parseBulkKeyFile({ name: file.name, buffer: await file.arrayBuffer() }, { isCloudflareAi })
+            : await parseBulkKeyFile({ name: file.name, text: await file.text() }, { isCloudflareAi });
+
+          if (!parsed.entries.length) {
+            fileErrors.push(`${file.name}: no API keys found`);
+            continue;
+          }
+
+          const linesText = formatBulkEntriesAsLines(parsed.entries, { isCloudflareAi });
+          if (linesText) {
+            formattedChunks.push(linesText);
+            loadedMeta.push({
+              name: file.name,
+              format: String(parsed.format || "txt").toUpperCase(),
+              count: parsed.entries.length,
+            });
+          }
+        } catch (err) {
+          fileErrors.push(`${file.name}: ${err?.message || "Failed to parse file"}`);
+        }
+      }
+
+      if (formattedChunks.length > 0 && bulkTextareaRef.current) {
+        const existing = bulkTextareaRef.current.value;
+        const appended = formattedChunks.join("\n");
+        const nextVal = existing.trim().length > 0
+          ? `${existing.replace(/\s+$/, "")}\n${appended}`
+          : appended;
+        bulkTextareaRef.current.value = nextVal;
+        syncBulkTextareaMetrics(nextVal);
+        setUploadedFilesInfo((prev) => [...prev, ...loadedMeta]);
+      }
+
+      if (fileErrors.length > 0) {
+        setBulkFileError(fileErrors.join(" | "));
+      }
+    } finally {
+      setParsingFiles(false);
+    }
+  };
+
+  const handleFileInputChange = (e) => {
+    if (e.target?.files?.length) {
+      handleBulkFiles(e.target.files);
+    }
+    if (e.target) e.target.value = "";
+  };
+
+  const handleBulkDragOver = (e) => {
+    e.preventDefault();
+    if (!isDraggingFile) setIsDraggingFile(true);
+  };
+
+  const handleBulkDragLeave = (e) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+  };
+
+  const handleBulkDrop = (e) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    if (e.dataTransfer?.files?.length) {
+      handleBulkFiles(e.dataTransfer.files);
+    }
+  };
+
   const handleBulkSubmit = async () => {
     const rawText = bulkTextareaRef.current?.value || "";
     const lines = rawText.split(/\r?\n/);
@@ -417,6 +542,9 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
     // Block closing while a bulk import loop is running so a partial batch
     // is never left behind an unmounted modal.
     if (saving && bulkProgress) return;
+    setBulkFileError("");
+    setUploadedFilesInfo([]);
+    setIsDraggingFile(false);
     setGeminiPsid("");
     setGeminiPsidts("");
     setGeminiPsidcc("");
@@ -430,42 +558,154 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
       <div className="flex flex-col gap-4">
         {/* Mode switcher */}
         <div className="flex gap-2">
-          <Button size="sm" variant={mode === "single" ? "primary" : "ghost"} onClick={() => { setMode("single"); setBulkResult(null); }}>Single</Button>
-          <Button size="sm" variant={mode === "bulk" ? "primary" : "ghost"} onClick={() => { setMode("bulk"); setBulkResult(null); }}>Bulk Add</Button>
+          <Button
+            size="sm"
+            variant={mode === "single" ? "primary" : "ghost"}
+            onClick={() => {
+              setMode("single");
+              setBulkResult(null);
+              setBulkFileError("");
+              setUploadedFilesInfo([]);
+              setHasBulkInput(false);
+              setBulkLineEstimate(0);
+            }}
+          >
+            Single
+          </Button>
+          <Button
+            size="sm"
+            variant={mode === "bulk" ? "primary" : "ghost"}
+            onClick={() => {
+              setMode("bulk");
+              setBulkResult(null);
+              setBulkFileError("");
+            }}
+          >
+            Bulk / Upload
+          </Button>
         </div>
 
         {mode === "bulk" && (
           <div className="flex flex-col gap-3">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={BULK_KEY_FILE_ACCEPT}
+              multiple
+              className="hidden"
+              onChange={handleFileInputChange}
+            />
+            <div
+              onDragOver={handleBulkDragOver}
+              onDragLeave={handleBulkDragLeave}
+              onDrop={handleBulkDrop}
+              className={`rounded-lg border border-dashed p-3 transition-colors ${
+                isDraggingFile
+                  ? "border-primary bg-primary/10 ring-2 ring-primary/30"
+                  : "border-border bg-surface-2 hover:border-primary/50"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <span className="material-symbols-outlined text-[20px] text-primary shrink-0" aria-hidden="true">
+                    upload_file
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-text-main">
+                      Drop API key file(s) here or browse
+                    </p>
+                    <p className="text-[11px] text-text-muted truncate" title={SUPPORTED_BULK_FORMATS_LABEL}>
+                      {SUPPORTED_BULK_FORMATS_LABEL}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  icon="upload_file"
+                  loading={parsingFiles}
+                  disabled={saving || parsingFiles}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {parsingFiles ? "Reading..." : "Upload File"}
+                </Button>
+              </div>
+            </div>
+
+            {uploadedFilesInfo.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface-2 px-2.5 py-1.5 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span className="material-symbols-outlined text-[14px] text-success shrink-0" aria-hidden="true">
+                    check_circle
+                  </span>
+                  {uploadedFilesInfo.map((f, idx) => (
+                    <span key={`${f.name}-${idx}`} className="inline-flex items-center gap-1 text-text-main">
+                      <span className="truncate max-w-[160px] font-medium" title={f.name}>{f.name}</span>
+                      <Badge variant="default" size="sm">{f.format}</Badge>
+                      <span className="text-text-muted">({f.count.toLocaleString()})</span>
+                    </span>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClearBulk}
+                  disabled={saving || parsingFiles}
+                  className="text-[11px] text-text-muted hover:text-text-main underline shrink-0"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+
+            {bulkFileError && (
+              <div role="alert" className="rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg break-words">
+                {bulkFileError}
+              </div>
+            )}
+
             <p className="text-xs text-text-muted">
               {isCloudflareAi
-                ? <>One key per line. Format: <code>name|apiKey|accountId</code> or just <code>apiKey</code> (auto-named by index).</>
+                ? <>Or paste one key per line: <code>name|apiKey|accountId</code> or <code>apiKey</code> (auto-named by index).</>
                 : provider === "qoder" || provider === "qoder-cn"
-                  ? <>One PAT per line. Format: <code>name|pt-...</code> or just <code>pt-...</code> (auto-named by index).</>
-                  : <>One key per line. Format: <code>name|apiKey</code> or just <code>apiKey</code> (auto-named by index).</>
+                  ? <>Or paste one PAT per line: <code>name|pt-...</code> or <code>pt-...</code> (auto-named by index).</>
+                  : <>Or paste one key per line: <code>name|apiKey</code> or <code>apiKey</code> (auto-named by index).</>
               }
             </p>
-            <textarea
-              ref={bulkTextareaRef}
-              defaultValue=""
-              className="w-full rounded border border-accent/30 bg-sidebar p-2 text-sm font-mono resize-y min-h-[140px] focus:outline-none focus:ring-1 focus:ring-primary"
-              placeholder={bulkPlaceholder}
-              onInput={(e) => {
-                const val = e.currentTarget.value;
-                setHasBulkInput(val.trim().length > 0);
-                // Fast newline scan without allocating arrays on large pastes.
-                let linesCount = 0;
-                if (val.length > 0) {
-                  linesCount = 1;
-                  for (let idx = val.indexOf("\n"); idx !== -1; idx = val.indexOf("\n", idx + 1)) {
-                    linesCount += 1;
-                  }
-                }
-                setBulkLineEstimate(linesCount);
-              }}
-            />
+            <div
+              onDragOver={handleBulkDragOver}
+              onDragLeave={handleBulkDragLeave}
+              onDrop={handleBulkDrop}
+              className={`rounded border transition-colors ${
+                isDraggingFile
+                  ? "border-primary ring-2 ring-primary/30"
+                  : "border-accent/30"
+              }`}
+            >
+              <textarea
+                ref={bulkTextareaRef}
+                defaultValue=""
+                disabled={saving || parsingFiles}
+                className="w-full rounded bg-sidebar p-2 text-sm font-mono resize-y min-h-[140px] focus:outline-none focus:ring-1 focus:ring-primary"
+                placeholder={bulkPlaceholder}
+                onInput={(e) => {
+                  syncBulkTextareaMetrics(e.currentTarget.value);
+                }}
+              />
+            </div>
             {bulkLineEstimate > 0 && (
-              <div className="text-[11px] text-text-muted">
-                ~{bulkLineEstimate.toLocaleString()} lines detected (uploaded in batches of 500)
+              <div className="flex items-center justify-between text-[11px] text-text-muted">
+                <span>~{bulkLineEstimate.toLocaleString()} lines detected (uploaded in batches of 750)</span>
+                {uploadedFilesInfo.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearBulk}
+                    disabled={saving || parsingFiles}
+                    className="underline hover:text-text-main"
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
             )}
             {bulkResult && (
@@ -477,7 +717,7 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
               </div>
             )}
             <div className="flex gap-2">
-              <Button onClick={handleBulkSubmit} fullWidth disabled={saving || !hasBulkInput}>
+              <Button onClick={handleBulkSubmit} fullWidth disabled={saving || parsingFiles || !hasBulkInput}>
                 Add All Keys
               </Button>
               <Button onClick={handleClose} variant="ghost" fullWidth disabled={!!bulkProgress}>Cancel</Button>

@@ -38,6 +38,9 @@ import nous from "./nous.js";
 import freepi from "./freepi.js";
 import jetbrains from "./jetbrains.js";
 import opencodeConsole from "./opencode-console.js";
+import alysis from "./alysis.js";
+import freecode from "./freecode.js";
+import agentastic from "./agentastic.js";
 
 // Provider configurations
 const PROVIDERS = {
@@ -74,6 +77,9 @@ const PROVIDERS = {
   nous,
   freepi,
   jetbrains,
+  alysis,
+  freecode,
+  agentastic,
   // Go and Zen bill through the same OpenCode Console account.
   "opencode-go": opencodeConsole,
   "opencode-zen": opencodeConsole,

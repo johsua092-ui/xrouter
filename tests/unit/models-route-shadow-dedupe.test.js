@@ -22,9 +22,14 @@ vi.mock("@/models", () => ({
 vi.mock("@/lib/disabledModelsDb", () => ({
   getDisabledModels: vi.fn(async () => ({})),
 }));
+vi.mock("@/lib/localDb", () => ({
+  getSettings: vi.fn(async () => ({ disabledProviders: [] })),
+  getCombos: vi.fn(async () => []),
+}));
 
 import { GET } from "@/app/api/models/route.js";
 import { getCustomModels } from "@/models";
+import { getSettings } from "@/lib/localDb";
 
 function jsonRes(obj) {
   return { json: async () => obj };
@@ -71,5 +76,15 @@ describe("/api/models — custom-model shadow dedupe", () => {
     // would miss it entirely and fall to the 200k context floor.
     expect(kept.caps.contextWindow).toBe(1000000);
     expect(kept.caps.maxOutput).toBe(200000);
+  });
+
+  it("excludes static and custom models for providers listed in settings.disabledProviders", async () => {
+    vi.mocked(getSettings).mockResolvedValueOnce({ disabledProviders: ["opencode"] });
+    vi.mocked(getCustomModels).mockResolvedValueOnce([
+      { providerAlias: "oc", id: "custom-free-model", type: "llm", name: "custom-free-model", caps: {} },
+    ]);
+
+    const models = await fetchModels();
+    expect(models.some((m) => m.provider === "opencode" || m.provider === "oc")).toBe(false);
   });
 });

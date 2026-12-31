@@ -20,6 +20,7 @@ import {
   getProviderAlias,
 } from "@/shared/constants/providers";
 import { getDeactivatedProviderIds } from "@/shared/utils/connectionStatus";
+import { filterEnabledNoAuthProviderIds, isProviderDisabled } from "@/shared/utils/providerAvailability";
 
 // Provider order: OAuth first, then Free Tier, then API Key, then Web Cookie (matches dashboard/providers)
 export const PROVIDER_ORDER = [
@@ -152,6 +153,7 @@ export function buildModelGroups({
   providerNodes = [],
   customModels = [],
   disabledModels = {},
+  disabledProviders = [],
   liveModels = {},
   providers = ALL_PROVIDERS,
 } = {}) {
@@ -161,6 +163,8 @@ export function buildModelGroups({
   const customModelsSafe = asArray(customModels);
   const modelAliasesSafe = modelAliases || {};
   const disabledModelsSafe = disabledModels || {};
+  const disabledProvidersSafe = asArray(disabledProviders);
+  const availability = { disabledProviders: disabledProvidersSafe, disabledModels: disabledModelsSafe };
   const allProviders = providers || ALL_PROVIDERS;
   // Paused providers (every connection of theirs is inactive) drop out; providers
   // with no connection row at all stay, e.g. keyless local endpoints.
@@ -177,10 +181,13 @@ export function buildModelGroups({
   // Get all active provider IDs from connections (filtered by kindFilter if set)
   const activeConnectionIds = filteredActiveProviders.map((p) => p.provider);
 
-  // No-auth providers: filter by kindFilter as well
-  const noAuthIds = (kindFilter
-    ? NO_AUTH_PROVIDER_IDS.filter((id) => (AI_PROVIDERS[id]?.serviceKinds || ["llm"]).includes(kindFilter))
-    : NO_AUTH_PROVIDER_IDS).filter((id) => !deactivatedProviderIds.has(id));
+  // No-auth providers: filter by kindFilter and availability as well
+  const noAuthIds = filterEnabledNoAuthProviderIds(
+    kindFilter
+      ? NO_AUTH_PROVIDER_IDS.filter((id) => (AI_PROVIDERS[id]?.serviceKinds || ["llm"]).includes(kindFilter))
+      : NO_AUTH_PROVIDER_IDS,
+    availability,
+  ).filter((id) => !deactivatedProviderIds.has(id));
 
   // Compatible nodes (OpenAI/Anthropic Compatible) that already have user-added
   // custom models should be selectable even without an API-key connection.
@@ -200,7 +207,7 @@ export function buildModelGroups({
     ...activeConnectionIds,  // Only connected providers
     ...noAuthIds,            // No-auth providers (kind-filtered)
     ...compatibleNodeIds,    // Compatible nodes with user-added models
-  ].filter((id) => !deactivatedProviderIds.has(id)));
+  ].filter((id) => !deactivatedProviderIds.has(id) && !isProviderDisabled(id, availability)));
 
   // Sort by PROVIDER_ORDER
   const sortedProviderIds = [...providerIdsToShow].sort((a, b) => {

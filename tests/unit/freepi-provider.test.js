@@ -103,7 +103,7 @@ test("FreePI Provider Integration Tests", async (t) => {
     "x-client-version must be a version string"
   );
   const [maj, min, pat] = headers["x-client-version"].split(".").map(Number);
-  assert.ok(maj > 0 || min > 6 || (min === 6 && pat >= 28), "must satisfy the upstream minimum 0.6.28");
+  assert.ok(maj > 0 || min > 6 || (min === 6 && pat >= 45), "must satisfy the upstream minimum 0.6.45");
   assert.ok(headers["x-session-id"], "headers must include x-session-id");
   assert.ok(headers["x-turn-id"], "headers must include x-turn-id");
   assert.equal(headers["x-ad-context"], "none", "headers must include x-ad-context: none");
@@ -596,8 +596,8 @@ test("FreePI client version stays ahead of the upstream minimum", async (t) => {
 
   await t.test("the shipped version is not the rejected 0.6.25", () => {
     const [major, minor, patch] = getFreePiCliVersion().split(".").map(Number);
-    assert.ok(major > 0 || minor > 6 || (minor === 6 && patch >= 28),
-      `0.6.28 is the upstream minimum, got ${getFreePiCliVersion()}`);
+    assert.ok(major > 0 || minor > 6 || (minor === 6 && patch >= 45),
+      `0.6.45 is the upstream minimum, got ${getFreePiCliVersion()}`);
   });
 
   await t.test("the required version is parsed out of a 426 body", () => {
@@ -872,12 +872,14 @@ test("FreePI free_unlimited models ignore account-wide billing locks and credit 
   } = await import("../../open-sse/services/accountFallback.js");
   const futureIso = new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
-  await t.test("savant-1.4 and core unlimited models are recognized across aliases", () => {
-    for (const model of ["particle", "fp/particle", "deepseek-v4.1-flash", "glm-5.3-flash", "savant-1.4"]) {
+  await t.test("particle unlimited model is recognized across aliases while usage_x models are not", () => {
+    for (const model of ["particle", "fp/particle", "freepi/particle"]) {
       assert.equal(isFreePiFreeModel("freepi", model), true, `${model} must be tagged free`);
       assert.equal(isFreePiFreeModel("fp", model), true, `${model} must match fp alias`);
     }
-    assert.equal(isFreePiFreeModel("freepi", "qwen3.7-flash"), false, "usage_x model is not free_unlimited");
+    for (const usageModel of ["deepseek-v4.1-flash", "glm-5.3-flash", "qwen3.7-flash"]) {
+      assert.equal(isFreePiFreeModel("freepi", usageModel), false, `${usageModel} is usage_x, not free_unlimited`);
+    }
     assert.equal(isFreePiFreeModel("freepi", "deepseek-v4-pro"), false, "premium model is not free_unlimited");
     assert.equal(isFreePiFreeModel("openai", "particle"), false, "non-freepi provider must not match");
   });
@@ -892,7 +894,7 @@ test("FreePI free_unlimited models ignore account-wide billing locks and credit 
     };
     assert.equal(isFreePiFreeBypass(conn, "freepi", "particle"), true);
     assert.equal(isModelLockActive(conn, "particle", "freepi"), false, "particle must ignore modelLock___all on 402");
-    assert.equal(isModelLockActive(conn, "savant-1.4", "fp"), false, "savant-1.4 must ignore modelLock___all on 402");
+    assert.equal(isModelLockActive(conn, "particle", "fp"), false, "particle must ignore modelLock___all across fp alias");
     assert.equal(isModelLockActive(conn, "qwen3.7-flash", "freepi"), true, "credit models stay locked on modelLock___all");
   });
 

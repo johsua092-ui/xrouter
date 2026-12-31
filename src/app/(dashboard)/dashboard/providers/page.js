@@ -29,6 +29,7 @@ import { useHeaderSearchStore } from "@/store/headerSearchStore";
 import ModelAvailabilityBadge from "./components/ModelAvailabilityBadge";
 import AddCompatibleModal from "./components/AddCompatibleModal";
 import { STATUS_FILTER_OPTIONS, matchesStatusFilter, sortProviderCards } from "./utils";
+import { isProviderDisabled, toggleDisabledProvider } from "@/shared/utils/providerAvailability";
 
 function getStatusDisplay(connected, error, errorCode) {
   const parts = [];
@@ -106,6 +107,7 @@ const APIKEY_INITIAL_VISIBLE = 20;
 
 export default function ProvidersPage() {
   const [summaryRows, setSummaryRows] = useState([]);
+  const [disabledProviders, setDisabledProviders] = useState([]);
   const [providerNodes, setProviderNodes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAllApikey, setShowAllApikey] = useState(false);
@@ -146,8 +148,10 @@ export default function ProvidersPage() {
         ]);
         const summaryData = await summaryRes.json();
         const nodesData = await nodesRes.json();
-        if (summaryRes.ok)
+        if (summaryRes.ok) {
           setSummaryRows(summaryData.summary || []);
+          setDisabledProviders(summaryData.disabledProviders || []);
+        }
         if (nodesRes.ok) setProviderNodes(nodesData.nodes || []);
       } catch (error) {
         console.log("Error fetching data:", error);
@@ -158,7 +162,7 @@ export default function ProvidersPage() {
     fetchData();
   }, []);
 
-  const getProviderStats = (providerId, authType) => {
+  const getProviderStats = (providerId, authType, isNoAuth = false) => {
     const authTypes = Array.isArray(authType) ? authType : [authType];
     const rows = summaryRows.filter(
       (r) => r.provider === providerId && authTypes.includes(r.authType),
@@ -184,7 +188,9 @@ export default function ProvidersPage() {
       }
     }
 
-    const allDisabled = total > 0 && disabledTotal === total;
+    const allDisabled = isNoAuth
+      ? isProviderDisabled(providerId, { disabledProviders })
+      : total > 0 && disabledTotal === total;
     const errorCode = latestErrRow ? getConnectionErrorTag(latestErrRow) : null;
     const errorTime = latestErrRow?.lastErrorAt
       ? getRelativeTime(latestErrRow.lastErrorAt)
@@ -196,8 +202,19 @@ export default function ProvidersPage() {
   const matchStatus = (stats, isNoAuth) =>
     matchesStatusFilter(statusFilter, stats, isNoAuth);
 
-  // Toggle all connections for a provider on/off in 1 atomic bulk PATCH request.
-  const handleToggleProvider = async (providerId, authType, newActive) => {
+  // Toggle all connections for a provider on/off in 1 atomic bulk PATCH request,
+  // or update settings.disabledProviders for credential-free noAuth providers.
+  const handleToggleProvider = async (providerId, authType, newActive, isNoAuth = false) => {
+    if (isNoAuth) {
+      const nextDisabled = toggleDisabledProvider(disabledProviders, providerId, newActive);
+      setDisabledProviders(nextDisabled);
+      await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ disabledProviders: nextDisabled }),
+      }).catch((err) => console.log("Error toggling noAuth provider:", err));
+      return;
+    }
     const authTypes = Array.isArray(authType) ? authType : [authType];
     setSummaryRows((prev) =>
       prev.map((r) =>
@@ -294,7 +311,7 @@ export default function ProvidersPage() {
         (!llmOnly || (info.serviceKinds ?? ["llm"]).includes("llm")))
       .map(([key, info]) => {
         const authTypes = getAuthTypes(info, key);
-        return { key, info, authTypes, cardType, stats: getProviderStats(key, authTypes) };
+        return { key, info, authTypes, cardType, stats: getProviderStats(key, authTypes, Boolean(info.noAuth)) };
       })
       .filter(({ info, stats }) => matchStatus(stats, info.noAuth));
 
@@ -599,7 +616,7 @@ export default function ProvidersPage() {
                 provider={info}
                 stats={stats}
                 authType="oauth"
-                onToggle={(active) => handleToggleProvider(key, authTypes, active)}
+                onToggle={(active) => handleToggleProvider(key, authTypes, active, Boolean(info.noAuth))}
               />
             ))}
           </div>
@@ -645,7 +662,7 @@ export default function ProvidersPage() {
                 provider={info}
                 stats={stats}
                 authType="free"
-                onToggle={(active) => handleToggleProvider(key, authTypes, active)}
+                onToggle={(active) => handleToggleProvider(key, authTypes, active, Boolean(info.noAuth))}
               />
             ))}
             {freeTierEntries.map(({ key, info, stats, authTypes }) => (
@@ -655,7 +672,7 @@ export default function ProvidersPage() {
                 provider={info}
                 stats={stats}
                 authType={Array.isArray(authTypes) ? (authTypes[0] ?? "apikey") : authTypes}
-                onToggle={(active) => handleToggleProvider(key, authTypes, active)}
+                onToggle={(active) => handleToggleProvider(key, authTypes, active, Boolean(info.noAuth))}
               />
             ))}
           </div>
@@ -681,7 +698,7 @@ export default function ProvidersPage() {
                 provider={info}
                 stats={stats}
                 authType="cookie"
-                onToggle={(active) => handleToggleProvider(key, authTypes, active)}
+                onToggle={(active) => handleToggleProvider(key, authTypes, active, Boolean(info.noAuth))}
               />
             ))}
           </div>
@@ -727,7 +744,7 @@ export default function ProvidersPage() {
                 provider={info}
                 stats={stats}
                 authType="apikey"
-                onToggle={(active) => handleToggleProvider(key, authTypes, active)}
+                onToggle={(active) => handleToggleProvider(key, authTypes, active, Boolean(info.noAuth))}
               />
             ))}
           </div>
@@ -931,7 +948,7 @@ function ProviderCard({
           </div>
 
           {/* Toggle */}
-          {stats.total > 0 && (
+          {(stats.total > 0 || isNoAuth) && (
             <div
               className="shrink-0"
               onClick={(e) => {

@@ -1103,8 +1103,22 @@ export async function bulkUpdateProviderConnections({
 
 // Critical: OAuth refresh token race — atomic merge inside transaction
 export async function updateProviderConnection(id, data) {
-  // Only invalidate route snapshot if structural routing fields change, preventing thrashing on volatile stats/pings
-  const isStructural = data.isActive !== undefined || data.priority !== undefined || data.provider !== undefined || data.apiKey !== undefined || data.accessToken !== undefined || data.refreshToken !== undefined || data.providerSpecificData !== undefined;
+  // Only invalidate route snapshot when structural routing or lock/health fields change, preventing thrashing on volatile stats/pings
+  const hasHealthOrLockChange =
+    data.testStatus !== undefined ||
+    data.errorCode !== undefined ||
+    data.rateLimitedUntil !== undefined ||
+    data.backoffLevel !== undefined ||
+    Object.keys(data).some((k) => k.startsWith(MODEL_LOCK_PREFIX));
+  const isStructural =
+    data.isActive !== undefined ||
+    data.priority !== undefined ||
+    data.provider !== undefined ||
+    data.apiKey !== undefined ||
+    data.accessToken !== undefined ||
+    data.refreshToken !== undefined ||
+    data.providerSpecificData !== undefined ||
+    hasHealthOrLockChange;
   if (isStructural) invalidateConnectionSnapshot();
   else invalidateStatsCache();
   const db = await getAdapter();

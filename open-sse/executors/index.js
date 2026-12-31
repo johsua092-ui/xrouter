@@ -53,11 +53,11 @@ const loadLazy = (file, exportName, cacheKey, args = []) => ({
       case "./devin-cli.js": return import("./devin-cli.js");
       case "./zcode.js": return import("./zcode.js");
       case "./adcode.js": return import("./adcode.js");
-      case "./venice.js": return import("./venice.js");
+      case "./alysis.js": return import("./alysis.js");
+      case "./freecode.js": return import("./freecode.js");
+      case "./agentastic.js": return import("./agentastic.js");
       case "./aws-quick.js": return import("./aws-quick.js");
       case "./jetbrains.js": return import("./jetbrains.js");
-      case "./gptme.js": return import("./gptme.js");
-      case "./kilo-free.js": return import("./kilo-free.js");
       default: throw new Error(`Unknown executor module: ${file}`);
     }
   },
@@ -82,11 +82,11 @@ const geminiWebEntry = loadLazy("./gemini-web.js", "GeminiWebExecutor", "gemini-
 const kimiWebEntry = loadLazy("./kimi-web.js", "KimiWebExecutor", "kimi-web");
 const chatgptWebEntry = loadLazy("./chatgpt-web.js", "ChatGptWebExecutor", "chatgpt-web");
 const adcodeEntry = loadLazy("./adcode.js", "AdcodeExecutor", "adcode");
-const veniceEntry = loadLazy("./venice.js", "VeniceExecutor", "venice");
+const alysisEntry = loadLazy("./alysis.js", "AlysisExecutor", "alysis");
+const freecodeEntry = loadLazy("./freecode.js", "FreecodeExecutor", "freecode");
+const agentasticEntry = loadLazy("./agentastic.js", "AgentasticExecutor", "agentastic");
 const awsQuickEntry = loadLazy("./aws-quick.js", "AwsQuickExecutor", "aws-quick");
 const jetbrainsEntry = loadLazy("./jetbrains.js", "JetBrainsExecutor", "jetbrains");
-const gptmeEntry = loadLazy("./gptme.js", "GptMeExecutor", "gptme");
-const kiloFreeEntry = loadLazy("./kilo-free.js", "KiloFreeExecutor", "kilo-free");
 
 const executorFactories = {
   antigravity: loadLazy("./antigravity.js", "AntigravityExecutor", "antigravity"),
@@ -150,21 +150,24 @@ const executorFactories = {
   "glm-cn": loadLazy("./zcode.js", "ZCodeExecutor", "glm-cn", ["glm-cn"]),
   adcode: adcodeEntry,
   adc: adcodeEntry,
+  alysis: alysisEntry,
+  al: alysisEntry,
+  "alysis-code": alysisEntry,
+  aly: alysisEntry,
+  freecode: freecodeEntry,
+  fc: freecodeEntry,
+  "free-code": freecodeEntry,
+  agentastic: agentasticEntry,
+  agt: agentasticEntry,
+  "agentastic-dev": agentasticEntry,
   freepi: freepiEntry,
   fp: freepiEntry,
-  venice: veniceEntry,
-  "venice-ai": veniceEntry,
-  veniceai: veniceEntry,
   "aws-quick": awsQuickEntry,
   aq: awsQuickEntry,
   jetbrains: jetbrainsEntry,
   jb: jetbrainsEntry,
   grazie: jetbrainsEntry,
   junie: jetbrainsEntry,
-  gptme: gptmeEntry,
-  gm: gptmeEntry,
-  "kilo-free": kiloFreeEntry,
-  kf: kiloFreeEntry,
 };
 
 const executorCache = new Map();

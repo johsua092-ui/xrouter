@@ -303,9 +303,6 @@ export class DefaultExecutor extends BaseExecutor {
       return `${this.config.baseUrl}${this.config.urlSuffix}`;
     }
     const url = this.config.baseUrl;
-    if (this.provider === "ovh" && !url.endsWith("/chat/completions")) {
-      return `${url.replace(/\/$/, "")}/chat/completions`;
-    }
     if (url?.includes("{accountId}")) {
       const accountId = credentials?.providerSpecificData?.accountId;
       if (!accountId) throw new Error(`${this.provider} requires accountId in providerSpecificData`);
@@ -329,7 +326,7 @@ export class DefaultExecutor extends BaseExecutor {
   }
 
   buildHeaders(credentials, stream = true, url, model, body = null) {
-    if (this.provider === "ovh" || this.config?.noAuth || this.config?.authType === "none") {
+    if (this.config?.noAuth || this.config?.authType === "none") {
       const headers = { "Content-Type": "application/json", ...this.config.headers };
       delete headers["Authorization"];
       delete headers["authorization"];
