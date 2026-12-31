@@ -10,6 +10,7 @@ import Button from "./Button";
 import { useSessionStore } from "@/store/sessionStore";
 import { useTaskStore } from "@/store/taskStore";
 import { revealBackgroundedTasks } from "./LongTaskBanner";
+import { selectCommitForNotification } from "@/shared/utils/updateNotification";
 
 const POLL_MS = 60000;
 
@@ -292,6 +293,11 @@ export default function NotificationBell() {
   if (!isAdmin) return null;
 
   const visible = items.filter((n) => !n.cleared);
+  const {
+    matchedCommit: modalCommit,
+    commitsToRender: modalCommits,
+    isScopedCommit,
+  } = selectCommitForNotification(selectedUpdateNotif, updateInfo);
 
   return (
     <div className="relative z-[60]" ref={ref}>
@@ -490,20 +496,26 @@ export default function NotificationBell() {
               {updateInfo && (
                 <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted font-mono">
                   {updateInfo.currentRevision && <span>Current: {updateInfo.currentRevision}</span>}
-                  {updateInfo.latestVersion && (
-                    <span>Target: {String(updateInfo.latestVersion).replace(/^git-/i, "")}</span>
-                  )}
-                  {Number.isFinite(updateInfo.behindBy) && updateInfo.behindBy > 0 && (
-                    <span className="text-primary font-semibold">
-                      ({updateInfo.behindBy} commit{updateInfo.behindBy > 1 ? "s" : ""} behind)
-                    </span>
+                  {isScopedCommit && modalCommit?.sha ? (
+                    <span>Commit: {modalCommit.sha}</span>
+                  ) : (
+                    <>
+                      {updateInfo.latestVersion && (
+                        <span>Target: {String(updateInfo.latestVersion).replace(/^git-/i, "")}</span>
+                      )}
+                      {Number.isFinite(updateInfo.behindBy) && updateInfo.behindBy > 0 && (
+                        <span className="text-primary font-semibold">
+                          ({updateInfo.behindBy} commit{updateInfo.behindBy > 1 ? "s" : ""} behind)
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
               )}
 
-              {Array.isArray(updateInfo?.pendingCommits) && updateInfo.pendingCommits.length > 0 ? (
+              {Array.isArray(modalCommits) && modalCommits.length > 0 ? (
                 <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1 custom-scrollbar">
-                  {updateInfo.pendingCommits.map((commit, idx) => (
+                  {modalCommits.map((commit, idx) => (
                     <div
                       key={`${commit.sha || idx}-${commit.subject}`}
                       className="rounded-lg border border-border-subtle bg-surface-2 p-2.5"

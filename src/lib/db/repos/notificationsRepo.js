@@ -84,7 +84,7 @@ export async function listNotifications({ limit = DEFAULT_LIMIT } = {}) {
   const safeLimit = Math.min(Math.max(Number(limit) || DEFAULT_LIMIT, 1), 200);
   const rows = db.all(
     `SELECT id, kind, severity, title, body, link, createdAt, readAt, clearedAt
-     FROM notifications WHERE clearedAt IS NULL ORDER BY createdAt DESC LIMIT ?`,
+     FROM notifications WHERE clearedAt IS NULL ORDER BY createdAt DESC, rowid DESC LIMIT ?`,
     [safeLimit]
   );
   const unread = db.get(
@@ -148,6 +148,30 @@ export async function clearNotificationByKind(kind, dedupeKey) {
       now,
       String(kind),
     ]);
+  }
+  return { ok: true };
+}
+
+/** Clear active `kind` rows whose `dedupeKey` is no longer in `activeRawKeys`. */
+export async function pruneNotificationsByKind(kind, activeRawKeys = []) {
+  const db = await getAdapter();
+  ensureTable(db);
+  const allowed = new Set(
+    (Array.isArray(activeRawKeys) ? activeRawKeys : []).map((k) => `${String(kind)}:${String(k)}`),
+  );
+  const rows = db.all(
+    `SELECT id, dedupeKey FROM notifications WHERE kind = ? AND clearedAt IS NULL`,
+    [String(kind)],
+  );
+  const now = new Date().toISOString();
+  for (const row of rows) {
+    if (!row?.dedupeKey || !allowed.has(row.dedupeKey)) {
+      db.run(`UPDATE notifications SET clearedAt = ?, readAt = COALESCE(readAt, ?) WHERE id = ?`, [
+        now,
+        now,
+        row.id,
+      ]);
+    }
   }
   return { ok: true };
 }

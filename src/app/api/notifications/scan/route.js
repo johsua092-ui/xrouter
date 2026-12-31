@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import { getDashboardAuthSession } from "@/lib/auth/dashboardSession";
 import { getUpdateInfo } from "@/lib/updateCheck";
 import { getApiKeys } from "@/lib/db/repos/apiKeysRepo.js";
-import { notify, clearNotificationByKind } from "@/lib/db/repos/notificationsRepo.js";
+import { notify, clearNotificationByKind, pruneNotificationsByKind } from "@/lib/db/repos/notificationsRepo.js";
+import { buildUpdateNotifications } from "@/shared/utils/updateNotification.js";
 
 export const dynamic = "force-dynamic";
 
@@ -38,23 +39,15 @@ export async function GET() {
     // --- update available ---
     const info = await getUpdateInfo();
     if (info.hasUpdate) {
-      const dedupeKey = `update:${info.latestVersion || info.currentRevision || info.currentVersion}`;
-      const title = info.behindBy
-        ? `Update available: ${info.behindBy} commit${info.behindBy > 1 ? "s" : ""} behind`
-        : `Update available: ${info.latestVersion}`;
-      const commitTitles = Array.isArray(info.pendingCommits) && info.pendingCommits.length > 0
-        ? info.pendingCommits.slice(0, 3).map((c) => c.subject).filter(Boolean).join("\n")
-        : "";
-      const body = commitTitles || info.commitMessage || info.releaseNotes?.[0] || "A newer release is on the repository.";
-      await notify({
-        kind: "update",
-        severity: "info",
-        title,
-        body,
-        link: "/dashboard/profile",
-        dedupeKey,
-      });
-      created.push("update");
+      const entries = buildUpdateNotifications(info);
+      for (const entry of entries) {
+        await notify(entry);
+      }
+      await pruneNotificationsByKind(
+        "update",
+        entries.map((entry) => entry.dedupeKey),
+      );
+      if (entries.length > 0) created.push("update");
     } else {
       // Running latest version: clear all update notifications so stale version alerts don't persist
       await clearNotificationByKind("update");
