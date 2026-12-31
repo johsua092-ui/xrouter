@@ -171,6 +171,136 @@ export function createSSEStream(options = {}) {
     }
   };
 
+  const recordRawTranslateMetrics = (parsed) => {
+    const flags = { hadText: false, hadThinking: false, hadToolCalls: false };
+
+    if (!upstreamError && (parsed.error || parsed.response?.error || parsed.type === "response.failed")) {
+      const errObj = parsed.error || parsed.response?.error;
+      upstreamError = typeof errObj === "string"
+        ? errObj
+        : errObj?.message || errObj?.code || (errObj ? JSON.stringify(errObj) : "response.failed");
+    }
+
+    // Claude format
+    if (parsed.delta?.text) {
+      totalContentLength += parsed.delta.text.length;
+      accumulatedContent += parsed.delta.text;
+      flags.hadText = true;
+    }
+    if (parsed.delta?.thinking) {
+      totalContentLength += parsed.delta.thinking.length;
+      accumulatedThinking += parsed.delta.thinking;
+      flags.hadThinking = true;
+    }
+    if (parsed.type === "content_block_start" && parsed.content_block?.type === "tool_use") {
+      hasToolCalls = true;
+      flags.hadToolCalls = true;
+      totalContentLength += (parsed.content_block.name?.length || 0);
+    }
+    if (parsed.type === "content_block_delta" && parsed.delta?.partial_json) {
+      hasToolCalls = true;
+      flags.hadToolCalls = true;
+      totalContentLength += parsed.delta.partial_json.length;
+    }
+
+    // OpenAI Chat format
+    if (parsed.choices?.[0]?.delta?.content) {
+      totalContentLength += parsed.choices[0].delta.content.length;
+      accumulatedContent += parsed.choices[0].delta.content;
+      flags.hadText = true;
+    }
+    if (parsed.choices?.[0]?.delta?.reasoning_content) {
+      totalContentLength += parsed.choices[0].delta.reasoning_content.length;
+      accumulatedThinking += parsed.choices[0].delta.reasoning_content;
+      flags.hadThinking = true;
+    }
+    if (Array.isArray(parsed.choices?.[0]?.delta?.tool_calls) && parsed.choices[0].delta.tool_calls.length > 0) {
+      hasToolCalls = true;
+      flags.hadToolCalls = true;
+      totalContentLength += JSON.stringify(parsed.choices[0].delta.tool_calls).length;
+    }
+
+    // OpenAI Responses API format (delta is a string on *.delta events)
+    if (typeof parsed.type === "string") {
+      if (parsed.type === "response.output_text.delta" && typeof parsed.delta === "string" && parsed.delta) {
+        totalContentLength += parsed.delta.length;
+        accumulatedContent += parsed.delta;
+        flags.hadText = true;
+      } else if (parsed.type === "response.output_text.done" && !state?.hasTextDelta && !accumulatedContent && typeof parsed.text === "string" && parsed.text) {
+        totalContentLength += parsed.text.length;
+        accumulatedContent += parsed.text;
+        flags.hadText = true;
+      } else if ((parsed.type === "response.reasoning_summary_text.delta" || parsed.type === "response.reasoning_text.delta") && typeof parsed.delta === "string" && parsed.delta) {
+        totalContentLength += parsed.delta.length;
+        accumulatedThinking += parsed.delta;
+        flags.hadThinking = true;
+      } else if ((parsed.type === "response.output_item.added" || parsed.type === "response.output_item.done") &&
+        (parsed.item?.type === "function_call" || parsed.item?.type === "custom_tool_call")) {
+        hasToolCalls = true;
+        flags.hadToolCalls = true;
+        if (parsed.type === "response.output_item.added" && parsed.item?.name) {
+          totalContentLength += parsed.item.name.length;
+        }
+      } else if ((parsed.type === "response.function_call_arguments.delta" || parsed.type === "response.custom_tool_call_input.delta") && typeof parsed.delta === "string") {
+        hasToolCalls = true;
+        flags.hadToolCalls = true;
+        totalContentLength += parsed.delta.length;
+      }
+    }
+
+    // Gemini format
+    if (parsed.candidates?.[0]?.content?.parts) {
+      for (const part of parsed.candidates[0].content.parts) {
+        if (part.text && typeof part.text === "string") {
+          totalContentLength += part.text.length;
+          if (part.thought === true) {
+            accumulatedThinking += part.text;
+            flags.hadThinking = true;
+          } else {
+            accumulatedContent += part.text;
+            flags.hadText = true;
+          }
+        }
+        if (part.functionCall) {
+          hasToolCalls = true;
+          flags.hadToolCalls = true;
+          totalContentLength += JSON.stringify(part.functionCall).length;
+        }
+      }
+    }
+
+    return flags;
+  };
+
+  const recordTranslatedOutputMetrics = (items, rawFlags) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      const delta = item.choices?.[0]?.delta;
+      if (delta) {
+        if (!rawFlags.hadToolCalls && Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
+          hasToolCalls = true;
+          totalContentLength += JSON.stringify(delta.tool_calls).length;
+        }
+        if (!rawFlags.hadText && typeof delta.content === "string" && delta.content) {
+          totalContentLength += delta.content.length;
+          accumulatedContent += delta.content;
+        }
+        if (!rawFlags.hadThinking && typeof delta.reasoning_content === "string" && delta.reasoning_content) {
+          totalContentLength += delta.reasoning_content.length;
+          accumulatedThinking += delta.reasoning_content;
+        }
+      }
+      if (!rawFlags.hadToolCalls && item.type === "content_block_start" && item.content_block?.type === "tool_use") {
+        hasToolCalls = true;
+        totalContentLength += (item.content_block.name?.length || 0);
+      } else if (!rawFlags.hadToolCalls && item.type === "content_block_delta" && item.delta?.partial_json) {
+        hasToolCalls = true;
+        totalContentLength += item.delta.partial_json.length;
+      }
+    }
+  };
+
   return new TransformStream({
     transform(chunk, controller) {
       if (!ttftAt) ttftAt = Date.now();
@@ -428,42 +558,7 @@ export function createSSEStream(options = {}) {
           continue;
         }
 
-        // Claude format - content
-        if (parsed.delta?.text) {
-          totalContentLength += parsed.delta.text.length;
-          accumulatedContent += parsed.delta.text;
-        }
-        // Claude format - thinking
-        if (parsed.delta?.thinking) {
-          totalContentLength += parsed.delta.thinking.length;
-          accumulatedThinking += parsed.delta.thinking;
-        }
-        
-        // OpenAI format - content
-        if (parsed.choices?.[0]?.delta?.content) {
-          totalContentLength += parsed.choices[0].delta.content.length;
-          accumulatedContent += parsed.choices[0].delta.content;
-        }
-        // OpenAI format - reasoning
-        if (parsed.choices?.[0]?.delta?.reasoning_content) {
-          totalContentLength += parsed.choices[0].delta.reasoning_content.length;
-          accumulatedThinking += parsed.choices[0].delta.reasoning_content;
-        }
-        
-        // Gemini format
-        if (parsed.candidates?.[0]?.content?.parts) {
-          for (const part of parsed.candidates[0].content.parts) {
-            if (part.text && typeof part.text === "string") {
-              totalContentLength += part.text.length;
-              // Check if this is thinking content
-              if (part.thought === true) {
-                accumulatedThinking += part.text;
-              } else {
-                accumulatedContent += part.text;
-              }
-            }
-          }
-        }
+        const rawFlags = recordRawTranslateMetrics(parsed);
 
         // Extract usage
         const extracted = extractUsage(parsed);
@@ -487,6 +582,7 @@ export function createSSEStream(options = {}) {
 
         // Translate: targetFormat -> openai -> sourceFormat
         const translated = translateResponse(targetFormat, sourceFormat, parsed, state);
+        recordTranslatedOutputMetrics(translated, rawFlags);
 
         // Log OpenAI intermediate chunks (if available)
         if (translated?._openaiIntermediate) {
@@ -577,12 +673,14 @@ export function createSSEStream(options = {}) {
           // counts — so it has to go through.
           const isDoneSentinel = parsed?.done && targetFormat !== FORMATS.OLLAMA;
           if (parsed && !isDoneSentinel) {
+            const rawFlags = recordRawTranslateMetrics(parsed);
             // Same accumulation the transform loop does, so finalizeStream() can
             // log a tail chunk's tokens instead of falling back to null.
             const extracted = extractUsage(parsed);
             if (extracted) state.usage = mergeUsage(state.usage, extracted);
 
             const translated = translateResponse(targetFormat, sourceFormat, parsed, state);
+            recordTranslatedOutputMetrics(translated, rawFlags);
 
             if (translated?._openaiIntermediate) {
               for (const item of translated._openaiIntermediate) {
