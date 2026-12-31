@@ -22,6 +22,60 @@ export const QUOTA_SORT_OPTIONS = [
 ];
 
 // ─── Pure helpers ─────────────────────────────────────────────────────────────
+/**
+ * Shared progress bar, status dot, and pill badge classes modeled on the
+ * /dashboard/endpoint live quota bar (track + 3-stop gradient fill).
+ */
+export function getQuotaBarStyle(remainingPercentage, { unlimited = false, isCreditBalance = false } = {}) {
+  if (unlimited) {
+    return {
+      dotClass: "bg-emerald-400 animate-pulse",
+      badgeClass: "bg-success-bg text-success border-success-border",
+      trackClass: "h-1.5 w-full rounded-full bg-surface-3 overflow-hidden border border-border-subtle relative",
+      fillClass: "h-full bg-gradient-to-r from-emerald-500/20 via-emerald-400 to-emerald-500/20 w-full animate-pulse",
+    };
+  }
+
+  if (isCreditBalance) {
+    return {
+      dotClass: "bg-info",
+      badgeClass: "bg-info-bg text-info border-info-border",
+      trackClass: "h-2 w-full rounded-full bg-surface-3 overflow-hidden border border-border-subtle relative p-[1px]",
+      fillClass: "h-full rounded-full transition-all duration-700 ease-out shadow-xs bg-gradient-to-r from-blue-500 via-cyan-400 to-blue-500",
+    };
+  }
+
+  const pct = Number.isFinite(Number(remainingPercentage)) ? Number(remainingPercentage) : 0;
+  const trackClass = "h-2 w-full rounded-full bg-surface-3 overflow-hidden border border-border-subtle relative p-[1px]";
+  const fillBase = "h-full rounded-full transition-all duration-700 ease-out shadow-xs";
+
+  if (pct > 70) {
+    return {
+      dotClass: "bg-emerald-400",
+      badgeClass: "bg-surface-2 text-emerald-600 dark:text-emerald-400 border-border-subtle",
+      trackClass,
+      fillClass: `${fillBase} bg-gradient-to-r from-brand-500 via-emerald-400 to-brand-500`,
+    };
+  }
+
+  if (pct >= 30) {
+    return {
+      dotClass: "bg-warning animate-pulse",
+      badgeClass: "bg-warning-bg text-warning border-warning-border",
+      trackClass,
+      fillClass: `${fillBase} bg-gradient-to-r from-amber-500 via-orange-400 to-amber-500`,
+    };
+  }
+
+  const isExhausted = pct <= 0;
+  return {
+    dotClass: isExhausted ? "bg-danger animate-ping" : "bg-danger animate-pulse",
+    badgeClass: isExhausted ? "bg-danger-bg text-danger border-danger/30 font-bold" : "bg-danger-bg text-danger border-danger/30",
+    trackClass,
+    fillClass: `${fillBase} bg-gradient-to-r from-danger via-rose-500 to-danger${isExhausted ? " animate-pulse" : ""}`,
+  };
+}
+
 export function getConnectionLabel(connection) {
   return connection.name?.trim()
     || connection.email?.trim()

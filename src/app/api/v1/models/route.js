@@ -11,6 +11,7 @@ import { apiKeyGateFailure } from "@/sse/services/auth.js";
 import { isValidApiKey } from "@/sse/services/auth.js";
 import { getAllowedModelsOfKey, matchesAllowedModels } from "@/lib/db/repos/apiKeysRepo.js";
 import { getDisabledModels } from "@/lib/disabledModelsDb";
+import { isProviderDisabled as checkAvailabilityDisabled } from "@/shared/utils/providerAvailability";
 import { buildStudioTargetIndex } from "@/shared/utils/studioModelVisibility";
 import { resolveKiroModels } from "open-sse/services/kiroModels.js";
 import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
@@ -447,11 +448,19 @@ export async function buildModelsList(kindFilter, options = {}) {
   } catch (e) {
     console.log("Could not fetch disabled models");
   }
-  const isProviderDisabled = (alias) =>
-    Array.isArray(disabledByAlias[alias]) && disabledByAlias[alias].includes("*");
+  let disabledProviders = [];
+  try {
+    const settings = typeof getSettings === "function" ? await getSettings() : {};
+    disabledProviders = Array.isArray(settings?.disabledProviders) ? settings.disabledProviders : [];
+  } catch (e) {
+    console.log("Could not fetch settings for disabled providers");
+  }
+  const availability = { disabledProviders, disabledModels: disabledByAlias };
+  const isProviderDisabled = (idOrAlias) => checkAvailabilityDisabled(idOrAlias, availability);
   const isDisabled = (alias, modelId) =>
-    Array.isArray(disabledByAlias[alias]) &&
-    (disabledByAlias[alias].includes("*") || disabledByAlias[alias].includes(modelId));
+    isProviderDisabled(alias) ||
+    (Array.isArray(disabledByAlias[alias]) &&
+      (disabledByAlias[alias].includes("*") || disabledByAlias[alias].includes(modelId)));
 
   // A studio name hides the model it points at, everywhere it would be listed.
   const studioTargets = buildStudioTargetIndex(studioModels);
@@ -463,9 +472,9 @@ export async function buildModelsList(kindFilter, options = {}) {
     }
   }
 
-  // Include no-auth free providers (e.g. opencode) so their models are exposed in /v1/models
+  // Include enabled no-auth free providers (e.g. opencode) so their models are exposed in /v1/models
   for (const [id, provider] of Object.entries(FREE_PROVIDERS || {})) {
-    if (provider?.noAuth && !activeConnectionByProvider.has(id)) {
+    if (provider?.noAuth && !activeConnectionByProvider.has(id) && !isProviderDisabled(id)) {
       activeConnectionByProvider.set(id, {
         id: "noauth",
         provider: id,
@@ -541,6 +550,7 @@ export async function buildModelsList(kindFilter, options = {}) {
     for (const [alias, providerModels] of Object.entries(PROVIDER_MODELS)) {
       const providerId = aliasToProviderId[alias] || alias;
       if (!providerMatchesKinds(providerId, kindFilter)) continue;
+      if (isProviderDisabled(providerId) || isProviderDisabled(alias)) continue;
       for (const model of providerModels) {
         if (!kindFilter.includes(modelKind(model))) continue;
         if (isDisabled(alias, model.id) || isDisabled(providerId, model.id)) continue;
@@ -559,7 +569,7 @@ export async function buildModelsList(kindFilter, options = {}) {
       // Custom models without active connection are LLM-only by current schema
       if (!kindFilter.includes(LLM_KIND)) continue;
       const providerAlias = customModel.providerAlias;
-      if (!providerAlias) continue;
+      if (!providerAlias || isProviderDisabled(providerAlias)) continue;
 
       const modelId = String(customModel.id).trim();
       if (!modelId) continue;
@@ -780,6 +790,7 @@ export async function buildModelsList(kindFilter, options = {}) {
   for (const providerId of NO_AUTH_PROVIDER_IDS) {
     if (activeConnectionByProvider.has(providerId)) continue;
     if (!providerMatchesKinds(providerId, kindFilter)) continue;
+    if (isProviderDisabled(providerId)) continue;
     const alias = getProviderAlias(providerId);
     const providerModels = PROVIDER_MODELS[PROVIDER_ID_TO_ALIAS[providerId] || providerId] || [];
     for (const model of providerModels) {

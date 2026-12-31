@@ -1820,7 +1820,7 @@ export default function ProviderDetailPage() {
                 alt={providerInfo.name}
                 width={48}
                 height={48}
-                className={`max-h-12 max-w-12 rounded-lg object-contain ${/kilo-free/i.test(getHeaderIconPath() || "") ? "p-1.5 dark:invert" : ""}`.trim()}
+                className="max-h-12 max-w-12 rounded-lg object-contain"
                 sizes="48px"
                 onError={() => {
                   markProviderIconMissing(providerInfo.id);

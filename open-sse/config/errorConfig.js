@@ -115,10 +115,39 @@ export const ERROR_RULES = [
   // The generic 403 rule locked all three accounts and turned a one-account flag
   // into a 503 for the model. Keep the account, rotate to another one.
   { provider: "freepi", text: "intrusion_blocked", cooldownMs: 0, lock: false, retryOther: true },
+  // --- Freecode specific rules ---
+  // Version/onboarding gates are not revoked credentials: avoid long dead-auth lockouts or auto-prune.
+  { provider: "freecode", text: "desktop_client_required", cooldownMs: 15 * 1000 },
+  { provider: "freecode", text: "client_update_required", cooldownMs: 15 * 1000 },
+  { provider: "freecode", text: "starter_prompt", cooldownMs: COOLDOWN.long },
+  { provider: "freecode", text: "starter prompt", cooldownMs: COOLDOWN.long },
+  { provider: "freecode", text: "daily_limit", cooldownMs: COOLDOWN.long },
+  { provider: "freecode", text: "daily limit", cooldownMs: COOLDOWN.long },
+  { provider: "freecode", text: "model_at_capacity", backoff: true },
+  { provider: "freecode", text: "model_rate_limited", backoff: true },
   { provider: "codex", text: "model is not supported when using codex with a chatgpt account", cooldownMs: MAX_RATE_LIMIT_COOLDOWN_MS },
   // Intl gateway blocks affect the account/IP, so let the connection back off.
   { provider: "codebuddy-intl", text: "request illegal", backoff: true },
   { provider: "codebuddy-intl", text: "conversation id missing", backoff: true },
+  // --- Alysis Code specific rules ---
+  // Admission control backpressure must never penalize or lock a healthy Alysis account.
+  { provider: "alysis", text: "queue_overflow", cooldownMs: 0, lock: false },
+  { provider: "alysis", text: "queue_timeout", cooldownMs: 0, lock: false },
+  // Upstream Anthropic key balance exhaustion happens server-side on Alysis backend;
+  // keep cooldown short and model-scoped without escalating the account's shared backoffLevel.
+  { provider: "alysis", text: "account_restricted", cooldownMs: COOLDOWN.billing },
+  { provider: "alysis", text: "free_outside_program", cooldownMs: COOLDOWN.long },
+  { provider: "alysis", text: "model_not_found", cooldownMs: 0, lock: false },
+  { provider: "alysis", text: "credit balance is too low", cooldownMs: 15 * 1000 },
+  { provider: "alysis", text: "hosted request limit", cooldownMs: 2 * 1000 },
+  { provider: "alysis", text: "too many requests", cooldownMs: 2 * 1000 },
+  // --- Agentastic specific rules ---
+  // Admission control, entitlement mismatches, and oversized prompts must never penalize healthy accounts.
+  { provider: "agentastic", text: "queue_overflow", cooldownMs: 0, lock: false },
+  { provider: "agentastic", text: "queue_timeout", cooldownMs: 0, lock: false },
+  { provider: "agentastic", text: "model_not_entitled", cooldownMs: 0, lock: false },
+  { provider: "agentastic", text: "context_length_exceeded", cooldownMs: 0, lock: false },
+  { provider: "agentastic", text: "concurrency_limit_exceeded", cooldownMs: 1 * 1000 },
   { text: "no credentials",           cooldownMs: COOLDOWN.long },
   { text: "request not allowed",      cooldownMs: COOLDOWN.short },
   { text: "improperly formed request", cooldownMs: COOLDOWN.long },

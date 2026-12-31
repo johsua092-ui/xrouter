@@ -25,12 +25,17 @@ const EVENT_FRAME_FORMAT = {
   [CLAUDE_EVENT.MESSAGE_STOP]: FORMATS.CLAUDE,
   [CLAUDE_EVENT.ERROR]: FORMATS.CLAUDE,
   [RESPONSES_EVENT.CREATED]: FORMATS.OPENAI_RESPONSES,
+  "response.in_progress": FORMATS.OPENAI_RESPONSES,
   [RESPONSES_EVENT.OUTPUT_ITEM_ADDED]: FORMATS.OPENAI_RESPONSES,
   [RESPONSES_EVENT.OUTPUT_TEXT_DELTA]: FORMATS.OPENAI_RESPONSES,
+  "response.output_text.done": FORMATS.OPENAI_RESPONSES,
   [RESPONSES_EVENT.REASONING_SUMMARY_TEXT_DELTA]: FORMATS.OPENAI_RESPONSES,
+  [RESPONSES_EVENT.REASONING_TEXT_DELTA]: FORMATS.OPENAI_RESPONSES,
+  "response.reasoning_summary_text.done": FORMATS.OPENAI_RESPONSES,
   [RESPONSES_EVENT.FUNCTION_CALL_ARGS_DELTA]: FORMATS.OPENAI_RESPONSES,
   [RESPONSES_EVENT.OUTPUT_ITEM_DONE]: FORMATS.OPENAI_RESPONSES,
   [RESPONSES_EVENT.COMPLETED]: FORMATS.OPENAI_RESPONSES,
+  "response.incomplete": FORMATS.OPENAI_RESPONSES,
   [RESPONSES_EVENT.FAILED]: FORMATS.OPENAI_RESPONSES,
   [RESPONSES_EVENT.DONE]: FORMATS.OPENAI_RESPONSES,
 };
@@ -178,6 +183,11 @@ function translateFramesToChunks(frames, eventFormat, fallbackModel) {
       /* a frame this translator cannot read is picked up by the harvest fallback */
     }
   }
+  try {
+    for (const flushed of [].concat(translateResponse(eventFormat, FORMATS.OPENAI, null, state) || [])) {
+      if (flushed && typeof flushed === "object") chunks.push(flushed);
+    }
+  } catch {}
   return chunks;
 }
 
@@ -221,7 +231,7 @@ function harvestCompletion(frames, fallbackModel) {
       }
       if (part.functionCall?.name) pushToolCall(`fn${part.functionCall.name}${toolCalls.size}`, { name: part.functionCall.name, input: part.functionCall.args });
     }
-    for (const item of [].concat(frame.output || frame.response?.output || [])) {
+    for (const item of [].concat(frame.output || frame.response?.output || (frame.item ? [frame.item] : []))) {
       if (!item || typeof item !== "object") continue;
       if (item.type === RESPONSES_ITEM.OUTPUT_TEXT) text += item.text || "";
       else if (item.type === RESPONSES_ITEM.MESSAGE) {
@@ -284,6 +294,15 @@ function harvestCompletion(frames, fallbackModel) {
 
 /** Accumulate OpenAI chat.completion.chunk frames into one completion. */
 function accumulateOpenAIChunks(chunks, fallbackModel) {
+  if (!Array.isArray(chunks) || chunks.length === 0) {
+    return {
+      id: `chatcmpl-${Date.now()}`,
+      object: "chat.completion",
+      created: Math.floor(Date.now() / 1000),
+      model: fallbackModel || MODEL_FALLBACK,
+      choices: [{ index: 0, message: { role: "assistant", content: "" }, finish_reason: "stop" }],
+    };
+  }
   const first = chunks[0];
   const contentParts = [];
   const reasoningParts = [];

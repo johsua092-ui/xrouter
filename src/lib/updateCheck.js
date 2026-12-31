@@ -118,15 +118,65 @@ function readGitRevision() {
   });
 }
 
+function normalizeCommitMarkdownLine(line) {
+  return String(line || "")
+    .replace(/\s+$/, "")
+    .replace(/\\([A-Za-z0-9_.:/()-]+)\\/g, "`$1`")
+    .replace(/\\([`*_{}[\]()#+\-.!])/g, "$1")
+    .replace(/^(\s*)•\s+/, "$1- ");
+}
+
+function stripMarkdownPreview(md) {
+  return String(md || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^(\s*)[-*•]\s+/gm, "$1• ")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseCommitEntry(c) {
+  const sha = String(c?.sha || "").slice(0, 7);
+  const rawMessage = String(c?.commit?.message || "").trim();
+  const rawLines = rawMessage.split(/\r?\n/);
+  const firstNonEmptyIdx = rawLines.findIndex((l) => l.trim().length > 0);
+  const subject = firstNonEmptyIdx >= 0 ? rawLines[firstNonEmptyIdx].trim() : "";
+  const bodyLines = [];
+  for (const rawLine of firstNonEmptyIdx >= 0 ? rawLines.slice(firstNonEmptyIdx + 1) : []) {
+    const normalized = normalizeCommitMarkdownLine(rawLine);
+    const trimmed = normalized.trim();
+    if (/^(?:#{1,6}\s+)?summary\s*:?$/i.test(trimmed)) continue;
+    if (!trimmed) {
+      if (bodyLines.length > 0 && bodyLines[bodyLines.length - 1] !== "") {
+        bodyLines.push("");
+      }
+      continue;
+    }
+    bodyLines.push(normalized);
+  }
+  while (bodyLines.length > 0 && bodyLines[bodyLines.length - 1] === "") {
+    bodyLines.pop();
+  }
+  const summary = bodyLines.join("\n");
+  const date = c?.commit?.committer?.date || c?.commit?.author?.date || "";
+  const author = c?.commit?.author?.name || c?.author?.login || "";
+  return { sha, subject, summary, date, author };
+}
+
 // Which commit master points at right now.
 async function fetchRemoteHead() {
   const data = await githubJson(`/repos/${GITHUB_CONFIG.apiRepo}/commits/${GITHUB_CONFIG.branch}?per_page=1`);
   const sha = data?.sha;
   if (!sha) return null;
+  const parsed = parseCommitEntry(data);
   return {
     sha,
-    message: String(data?.commit?.message || "").split("\n")[0],
-    date: data?.commit?.committer?.date || data?.commit?.author?.date || "",
+    message: parsed.subject,
+    summary: parsed.summary,
+    date: parsed.date,
+    author: parsed.author,
   };
 }
 
@@ -242,9 +292,12 @@ function compareReleases(remote, local) {
 // ahead_by is exactly "how far behind the repository we are". An unknown or
 // unpublished local sha answers null, and the caller falls back to comparing shas.
 async function fetchPending(localSha) {
-  const data = await githubJson(`/repos/${GITHUB_CONFIG.apiRepo}/compare/${localSha}...${GITHUB_CONFIG.branch}?per_page=1`);
+  const data = await githubJson(`/repos/${GITHUB_CONFIG.apiRepo}/compare/${localSha}...${GITHUB_CONFIG.branch}?per_page=10`);
   if (!data || !["behind", "ahead", "diverged", "identical"].includes(data.status)) return null;
-  return { status: data.status, pendingBy: Number(data.ahead_by) || 0 };
+  const commits = Array.isArray(data.commits)
+    ? data.commits.slice(-10).reverse().map(parseCommitEntry).filter((c) => c.subject)
+    : [];
+  return { status: data.status, pendingBy: Number(data.ahead_by) || 0, commits };
 }
 
 export async function getUpdateInfo(currentVersion) {
@@ -269,11 +322,13 @@ export async function getUpdateInfo(currentVersion) {
 
   // git signal: commits this checkout is missing. Unavailable without a revision.
   let behindBy = null;
+  let pendingCommits = [];
   if (localSha && head) {
     if (localSha === head.sha) behindBy = 0;
     else {
       const compare = await fetchPending(localSha);
       behindBy = compare ? compare.pendingBy : null;
+      pendingCommits = compare?.commits || [];
     }
   }
   // A published build carries APP_REVISION from its own checkout, which is a
@@ -293,6 +348,18 @@ export async function getUpdateInfo(currentVersion) {
 
   const hasUpdate = gitSaysUpdate || releaseSaysUpdate;
   const known = Boolean(head || effectiveRelease);
+  const commitNotes = (pendingCommits.length > 0
+    ? pendingCommits
+    : (head?.message ? [{ sha: head.sha.slice(0, 7), subject: head.message, summary: head.summary || "", date: head.date, author: head.author || "" }] : [])
+  ).map((c) => {
+    const preview = stripMarkdownPreview(c.summary);
+    return preview ? `${c.subject} — ${preview}` : c.subject;
+  });
+
+  const releaseNotes = gitSaysUpdate && releaseOrder <= 0 && commitNotes.length > 0
+    ? commitNotes
+    : (effectiveRelease?.notes || commitNotes);
+
   const info = {
     lookupFailed: !known,
     hasUpdate: known && hasUpdate,
@@ -302,9 +369,15 @@ export async function getUpdateInfo(currentVersion) {
       ? `git-${head.sha.slice(0, 7)}`
       : (effectiveRelease?.version || (head ? `git-${head.sha.slice(0, 7)}` : "")),
     currentRelease: localRelease || null,
-    releaseNotes: effectiveRelease?.notes || (head?.message ? [head.message] : []),
+    releaseNotes,
+    pendingCommits: gitSaysUpdate
+      ? (pendingCommits.length > 0
+          ? pendingCommits
+          : (head?.message ? [{ sha: head.sha.slice(0, 7), subject: head.message, summary: head.summary || "", date: head.date, author: head.author || "" }] : []))
+      : [],
     latestRevision: head?.sha || null,
     commitMessage: head?.message || "",
+    commitSummary: head?.summary || "",
     publishedAt: head?.date || "",
     revisionKnown: Boolean(localSha),
     releaseKnown: Boolean(localRelease),
@@ -321,4 +394,4 @@ export async function getUpdateInfo(currentVersion) {
   return { ...info, currentVersion, checkedAt: cache.fetchedAt };
 }
 
-export const __test__ = { compareReleases, parseChangelogRelease };
+export const __test__ = { compareReleases, parseChangelogRelease, parseCommitEntry };

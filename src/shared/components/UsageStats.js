@@ -3,6 +3,7 @@
 import { memo, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
+import { isProviderDisabled } from "@/shared/utils/providerAvailability";
 
 // Keep providers without serviceKinds (default LLM) or with "llm" in serviceKinds
 function isLLMProvider(id) {
@@ -369,6 +370,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
     ])
       .then(([d, nodesData, allStats]) => {
         if (controller.signal.aborted) return;
+        const availability = { disabledProviders: d?.disabledProviders || [] };
         const usedProviders = new Set(Object.keys(allStats?.byProvider || {}));
         // Build node name lookup for custom providers
         const nodeNameMap = {};
@@ -382,6 +384,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           if (c.isActive === false) return false;
           if (!AI_PROVIDERS[c.provider] && !nodeNameMap[c.provider]) return false;
           if (!isLLMProvider(c.provider)) return false;
+          if (isProviderDisabled(c.provider, availability)) return false;
           if (seen.has(c.provider)) return false;
           seen.add(c.provider);
           return true;
@@ -394,7 +397,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         // traffic. Listing every free noAuth provider by default made unused
         // ones (Devin CLI, …) read as live nodes in the map.
         const noAuthProviders = Object.values(FREE_PROVIDERS)
-          .filter((p) => p.noAuth && !seen.has(p.id) && isLLMProvider(p.id) && usedProviders.has(p.id))
+          .filter((p) => p.noAuth && !seen.has(p.id) && isLLMProvider(p.id) && usedProviders.has(p.id) && !isProviderDisabled(p.id, availability))
           .map((p) => ({ provider: p.id, name: p.name }));
         setProviders([...unique, ...noAuthProviders]);
       })

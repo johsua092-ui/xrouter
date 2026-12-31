@@ -21,6 +21,7 @@ const db = vi.hoisted(() => ({
   getCombos: vi.fn(async () => []),
   getCustomModels: vi.fn(async () => []),
   getModelAliases: vi.fn(async () => ({})),
+  getSettings: vi.fn(async () => ({ disabledProviders: [] })),
 }));
 
 const disabledDb = vi.hoisted(() => ({
@@ -39,9 +40,10 @@ const {
 const { matchPattern } = await import("../../open-sse/providers/pricing.js");
 const { getCapabilitiesForModel } = await import("../../open-sse/providers/capabilities.js");
 const { getThinkingLevels } = await import("../../open-sse/providers/thinkingLevels.js");
-const { buildModelsList, resetOpencodeModelsCache, fetchOpencodeLiveModels } = await import(
+const { buildModelsList, clearModelsCache, resetOpencodeModelsCache, fetchOpencodeLiveModels } = await import(
   "../../src/app/api/v1/models/route.js"
 );
+const { buildModelGroups } = await import("../../src/shared/utils/selectableModels.js");
 
 afterAll(() => {
   globalThis._dbAdapter?.instance?.close?.();
@@ -52,6 +54,7 @@ afterAll(() => {
 describe("issue #6201: /v1/models hot-path and opencode caching", () => {
   beforeEach(() => {
     invalidateCatalog();
+    clearModelsCache();
     resetOpencodeModelsCache();
     db.getProviderConnections.mockResolvedValue([
       {
@@ -62,6 +65,7 @@ describe("issue #6201: /v1/models hot-path and opencode caching", () => {
       },
     ]);
     disabledDb.getDisabledModels.mockResolvedValue({});
+    db.getSettings.mockResolvedValue({ disabledProviders: [] });
   });
 
   it("throttles fs.statSync in catalogOverride within the TTL window and re-stats after invalidateCatalog", () => {
@@ -123,6 +127,30 @@ describe("issue #6201: /v1/models hot-path and opencode caching", () => {
     }
   });
 
+  it("skips opencode models and selectableModels groups when settings.disabledProviders includes 'opencode'", async () => {
+    db.getSettings.mockResolvedValue({ disabledProviders: ["opencode"] });
+    const fetchMock = vi.fn(async () => {
+      throw new Error("should not fetch disabled opencode provider");
+    });
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock;
+    try {
+      const models = await buildModelsList(["llm"]);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(models.some((m) => m.owned_by === "opencode" || m.owned_by === "oc")).toBe(false);
+      expect(models.some((m) => m.id.endsWith("/claude-haiku-5-5"))).toBe(true);
+
+      const groups = buildModelGroups({
+        connections: [{ id: 1, provider: "claude", isActive: true }],
+        disabledProviders: ["opencode"],
+      });
+      expect(groups.opencode).toBeUndefined();
+      expect(groups.claude).toBeDefined();
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
   it("skips opencode live fetch and models when disabled with wildcard '*'", async () => {
     disabledDb.getDisabledModels.mockResolvedValue({ opencode: ["*"] });
     const fetchMock = vi.fn(async () => {
@@ -140,6 +168,30 @@ describe("issue #6201: /v1/models hot-path and opencode caching", () => {
     }
   });
 
+  it("skips opencode models and selectableModels groups when settings.disabledProviders includes 'opencode'", async () => {
+    db.getSettings.mockResolvedValue({ disabledProviders: ["opencode"] });
+    const fetchMock = vi.fn(async () => {
+      throw new Error("should not fetch disabled opencode provider");
+    });
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock;
+    try {
+      const models = await buildModelsList(["llm"]);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(models.some((m) => m.owned_by === "opencode" || m.owned_by === "oc")).toBe(false);
+      expect(models.some((m) => m.id.endsWith("/claude-haiku-5-5"))).toBe(true);
+
+      const groups = buildModelGroups({
+        connections: [{ id: 1, provider: "claude", isActive: true }],
+        disabledProviders: ["opencode"],
+      });
+      expect(groups.opencode).toBeUndefined();
+      expect(groups.claude).toBeDefined();
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
   it("applies failure backoff when opencode live fetch fails so subsequent calls do not hang", async () => {
     const fetchMock = vi.fn(async () => {
       throw new Error("network timeout");
@@ -150,6 +202,30 @@ describe("issue #6201: /v1/models hot-path and opencode caching", () => {
       await fetchOpencodeLiveModels();
       await fetchOpencodeLiveModels();
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it("skips opencode models and selectableModels groups when settings.disabledProviders includes 'opencode'", async () => {
+    db.getSettings.mockResolvedValue({ disabledProviders: ["opencode"] });
+    const fetchMock = vi.fn(async () => {
+      throw new Error("should not fetch disabled opencode provider");
+    });
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock;
+    try {
+      const models = await buildModelsList(["llm"]);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(models.some((m) => m.owned_by === "opencode" || m.owned_by === "oc")).toBe(false);
+      expect(models.some((m) => m.id.endsWith("/claude-haiku-5-5"))).toBe(true);
+
+      const groups = buildModelGroups({
+        connections: [{ id: 1, provider: "claude", isActive: true }],
+        disabledProviders: ["opencode"],
+      });
+      expect(groups.opencode).toBeUndefined();
+      expect(groups.claude).toBeDefined();
     } finally {
       globalThis.fetch = prevFetch;
     }

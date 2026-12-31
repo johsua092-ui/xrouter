@@ -1,9 +1,24 @@
 import { getProviderConnections, getProviderConnectionById, validateApiKey, updateProviderConnection, getSettings, getProxyPools } from "@/lib/localDb";
 import { resolveConnectionProxyConfig, pickProxyPoolId, quarantineProxy, isProxyQuarantined } from "@/lib/network/connectionProxy";
-import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getEarliestModelLockUntil, isFreePiCreditOrCapError, isFreePiFreeBypass, MODEL_LOCK_PREFIX, MODEL_LOCK_ALL } from "open-sse/services/accountFallback.js";
+import {
+  formatRetryAfter,
+  checkFallbackError,
+  isModelLockActive,
+  buildModelLockUpdate,
+  getEarliestModelLockUntil,
+  isFreePiCreditOrCapError,
+  isFreePiFreeBypass,
+  isFreecodeNonFatalForbidden,
+  isFreecodeAccountGate,
+  isFreecodeDailyQuotaError,
+  isFreecodeUpstreamOutage,
+  MODEL_LOCK_PREFIX,
+  MODEL_LOCK_ALL,
+} from "open-sse/services/accountFallback.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
 import { getAzureDeploymentPool } from "open-sse/providers/azureDeployment.js";
 import { resolveProviderId, FREE_PROVIDERS, FREE_TIER_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers.js";
+import { isProviderDisabled } from "@/shared/utils/providerAvailability.js";
 import { getAntigravityQuotaCache, getAntigravityModelQuota } from "./antigravityQuota.js";
 import { resolveAgyTransport } from "open-sse/executors/agyCliExecutor.js";
 import { isFreePiApiKeyConnection, isFreePiApiKeySupportedModel } from "open-sse/executors/freepi.js";
@@ -125,8 +140,6 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
     // Inject a virtual connection for no-auth free providers (with optional proxy pool from settings)
     const isNoAuth =
       providerId === "opencode" ||
-      providerId === "ovh" ||
-      providerId === "venice" ||
       Boolean(FREE_PROVIDERS[providerId]?.noAuth) ||
       Boolean(FREE_TIER_PROVIDERS[providerId]?.noAuth) ||
       Boolean(AI_PROVIDERS[providerId]?.noAuth);
@@ -134,6 +147,10 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
     if (isNoAuth) {
       if (excludeSet.has("noauth") || excludeSet.has("noauth-direct")) return null;
       const settings = await getSettings();
+      if (isProviderDisabled(providerId, { disabledProviders: settings?.disabledProviders })) {
+        log.warn("AUTH", `Provider disabled: ${providerId}`);
+        return null;
+      }
       const override = (settings.providerStrategies || {})[providerId] || {};
       const strategy = override.rotateStrategy || "none";
       const hasProxyConfigured = Boolean(override.proxyPoolId && override.proxyPoolId !== "__none__") || strategy !== "none";
@@ -227,7 +244,7 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
             connectionNoProxy: resolvedProxy.connectionNoProxy,
             connectionProxyPoolId: resolvedProxy.proxyPoolId || pickedId || null,
             vercelRelayUrl: resolvedProxy.vercelRelayUrl || "",
-            strictProxy: resolvedProxy.strictProxy === true || providerId === "kilo-free",
+            strictProxy: resolvedProxy.strictProxy === true,
             },
             };
     }
@@ -372,6 +389,24 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
                 }
               } catch (_) {}
             }
+          } else if (resolveProviderId(providerId) === "alysis" && availableConnections.length > 1) {
+            try {
+              const { getAlysisQueuePressure, resolveAlysisKey } = await import("open-sse/executors/alysis.js");
+              const pressure = getAlysisQueuePressure(resolveAlysisKey(affinityConn));
+              if (!pressure.idle && availableConnections.some((c) => c.id !== affinityConn.id && getAlysisQueuePressure(resolveAlysisKey(c)).idle)) {
+                // Busy Alysis account while another is idle: spread parallel calls across accounts
+                useAffinity = false;
+              }
+            } catch (_) {}
+          } else if (resolveProviderId(providerId) === "agentastic" && availableConnections.length > 1) {
+            try {
+              const { getAgentasticQueuePressure, resolveAgentasticKey } = await import("open-sse/executors/agentastic.js");
+              const pressure = getAgentasticQueuePressure(resolveAgentasticKey(affinityConn));
+              if (!pressure.idle && availableConnections.some((c) => c.id !== affinityConn.id && getAgentasticQueuePressure(resolveAgentasticKey(c)).idle)) {
+                // Busy Agentastic account while another is idle: spread parallel calls across accounts
+                useAffinity = false;
+              }
+            } catch (_) {}
           }
 
           if (useAffinity) {
@@ -386,6 +421,16 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
               try {
                 const { reserveFreePiSlot } = await import("open-sse/executors/freepi.js");
                 reserveFreePiSlot(connection.accessToken || connection.apiKey || "");
+              } catch (_) {}
+            } else if (resolveProviderId(providerId) === "alysis") {
+              try {
+                const { reserveAlysisSlot, resolveAlysisKey } = await import("open-sse/executors/alysis.js");
+                reserveAlysisSlot(resolveAlysisKey(connection));
+              } catch (_) {}
+            } else if (resolveProviderId(providerId) === "agentastic") {
+              try {
+                const { reserveAgentasticSlot, resolveAgentasticKey } = await import("open-sse/executors/agentastic.js");
+                reserveAgentasticSlot(resolveAgentasticKey(connection));
               } catch (_) {}
             }
           }
@@ -417,9 +462,47 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
 
     const hasFreePiCliConnections =
       resolveProviderId(providerId) === "freepi" && availableConnections.some((c) => c.authType !== "apikey");
+    const isAlysisProvider = resolveProviderId(providerId) === "alysis";
+    const isAgentasticProvider = resolveProviderId(providerId) === "agentastic";
 
     if (connection) {
       // skip strategy
+    } else if (isAlysisProvider) {
+      const { getAlysisQueuePressure, reserveAlysisSlot, resolveAlysisKey } = await import("open-sse/executors/alysis.js");
+      let best = null;
+      let bestScore = Infinity;
+      for (const candidate of availableConnections) {
+        const pressure = getAlysisQueuePressure(resolveAlysisKey(candidate));
+        const score = pressure.total * 100_000 + pressure.cooldownRemainingMs;
+        if (score < bestScore) {
+          best = candidate;
+          bestScore = score;
+        }
+      }
+      connection = best || availableConnections[0];
+      reserveAlysisSlot(resolveAlysisKey(connection));
+      if (bestScore > 0) {
+        log.info("AUTH", `${provider} | all accounts busy/cooling (score ${bestScore}) → least-loaded ${connection.id?.slice(0, 8)}`);
+      }
+      touchConnection(connection);
+    } else if (isAgentasticProvider) {
+      const { getAgentasticQueuePressure, reserveAgentasticSlot, resolveAgentasticKey } = await import("open-sse/executors/agentastic.js");
+      let best = null;
+      let bestScore = Infinity;
+      for (const candidate of availableConnections) {
+        const pressure = getAgentasticQueuePressure(resolveAgentasticKey(candidate));
+        const score = pressure.total * 100_000 + pressure.cooldownRemainingMs;
+        if (score < bestScore) {
+          best = candidate;
+          bestScore = score;
+        }
+      }
+      connection = best || availableConnections[0];
+      reserveAgentasticSlot(resolveAgentasticKey(connection));
+      if (bestScore > 0) {
+        log.info("AUTH", `${provider} | all accounts busy/cooling (score ${bestScore}) → least-loaded ${connection.id?.slice(0, 8)}`);
+      }
+      touchConnection(connection);
     } else if (hasFreePiCliConnections && (strategy === "least-loaded" || strategy === "round-robin" || availableConnections.length > 1)) {
       // A stored round-robin setting is never honoured for FreePI: the upstream pins a
       // conversation to the account that started it, so rotating accounts makes the next
@@ -652,18 +735,22 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   const reason = typeof errorText === "string" ? errorText.slice(0, 200) : "Provider error";
   const resolvedProvider = resolveProviderId(provider);
   const freePiCreditError = resolvedProvider === "freepi" && isFreePiCreditOrCapError(status, errorText);
+  const freecodeNonFatal403 = resolvedProvider === "freecode" && isFreecodeNonFatalForbidden(status, errorText);
+  const freecodeAccountGate = resolvedProvider === "freecode" && isFreecodeAccountGate(errorText);
+  const freecodeDailyQuota = resolvedProvider === "freecode" && isFreecodeDailyQuotaError(status, errorText);
+  const freecodeUpstreamOutage = resolvedProvider === "freecode" && isFreecodeUpstreamOutage(status, errorText);
   // Billing exhaustion (402) is account-wide, not model-scoped: lock EVERY
   // model on the connection (modelLock___all) so rotation cannot serve the same
   // credential under a different model name. FreePI is the exception: its
   // free_unlimited models still succeed with 0 daily credits, so scope credit/cap locks to the model.
-  const isAccountWideBilling = status === 402 && !(freePiCreditError && model);
+  const isAccountWideBilling = status === 402 && !(freePiCreditError && model) && !(freecodeDailyQuota && model);
   const lockUpdate = buildModelLockUpdate(githubResetAtMs || isAccountWideBilling ? null : model, cooldownMs);
   const connName = conn?.displayName || conn?.name || conn?.email || connectionId.slice(0, 8);
   const settings = await getSettings();
 
   // If an account is permanently dead (401 invalid key, 403 forbidden/banned, 402 out of credits/insufficient balance),
   // auto-delete it immediately when autoDeleteDeadKeys is enabled.
-  const isDeadAuth = status === 401 || (status === 403 && !freePiCreditError);
+  const isDeadAuth = status === 401 || (status === 403 && !freePiCreditError && !freecodeNonFatal403);
   const rawOutOfCredits = status === 402 || (typeof errorText === "string" && (
     errorText.toLowerCase().includes("insufficient_quota") ||
     errorText.toLowerCase().includes("quota exceeded") ||
@@ -673,7 +760,7 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
     errorText.toLowerCase().includes("invalid_api_key")
   ));
 
-  const isOutOfCredits = !freePiCreditError && rawOutOfCredits;
+  const isOutOfCredits = !freePiCreditError && !freecodeDailyQuota && rawOutOfCredits;
 
   if (settings.autoDeleteDeadKeys === true || settings.autoPruneDeadConnections === true) {
     if (isDeadAuth || isOutOfCredits) {
@@ -696,7 +783,14 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   // - 401 / 403 (dead or revoked authentication)
   // - 402 / out of credits (insufficient balance across the whole account)
   // - Global rate limits without a model or with githubResetAtMs (account-level lock)
-  const isModelScoped = Boolean(model) && !githubResetAtMs && !isDeadAuth && !isOutOfCredits;
+  // - Freecode client/onboarding gates and repeated 502/503/504/524/529 outages
+  const isModelScoped =
+    Boolean(model) &&
+    !githubResetAtMs &&
+    !isDeadAuth &&
+    !isOutOfCredits &&
+    !freecodeAccountGate &&
+    !freecodeUpstreamOutage;
 
   // Trip circuit breaker on actual connection/server-level errors (not per-model rate limits or model restrictions)
   if (shouldFallback && connectionId && connectionId !== "noauth") {

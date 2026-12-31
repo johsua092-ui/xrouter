@@ -1,0 +1,76 @@
+// Metadata only: safe for client bundles (no node builtins or runtime secrets).
+export default {
+  id: "freecode",
+  priority: 157,
+  alias: "fc",
+  aliases: ["freecode", "free-code"],
+  uiAlias: "fc",
+  category: "oauth",
+  hasFree: true,
+  noAuth: false,
+  display: {
+    name: "Freecode",
+    icon: "terminal",
+    color: "#10B981",
+    textIcon: "FC",
+    website: "https://freecode.sh",
+    notice: {
+      signupUrl: "https://freecode.sh",
+    },
+    deprecated: true,
+    deprecationNotice: "RISK_NOTICE",
+  },
+  authType: "oauth",
+  hasOAuth: true,
+  authModes: ["oauth"],
+  authHint:
+    "Sign in via Freecode Device Code OAuth (DPoP ES256). First-time accounts must open freecode.sh and send 1 starter prompt on the web before approving device authorization.",
+  features: {
+    usage: true,
+  },
+  oauth: {
+    clientId: "freecode-cli",
+    authorizeUrl: "https://auth.freecode.sh/api/auth/oauth2/authorize",
+    tokenUrl: "https://auth.freecode.sh/api/auth/oauth2/token",
+    deviceCodeUrl: "https://auth.freecode.sh/api/auth/device/code",
+    refreshUrl: "https://auth.freecode.sh/api/auth/oauth2/token",
+    scope: "openid profile email offline_access freecode:inference",
+  },
+  transport: {
+    baseUrl: "https://api.freecode.sh/api/workspace/inference/v1/messages",
+    modelsUrl: "https://api.freecode.sh/api/workspace/funded-models",
+    validateUrl: "https://api.freecode.sh/api/auth/get-session",
+    format: "claude",
+    forceStream: true,
+    usage: {
+      url: "https://api.freecode.sh/api/workspace/usage",
+    },
+  },
+  models: [
+    {
+      id: "free",
+      name: "DeepSeek 4.1 Flash 12-14",
+      contextLength: 1000000,
+      maxOutput: 32768,
+      tools: true,
+      reasoning: true,
+    },
+    {
+      id: "muse-ember",
+      name: "Muse Ember 1.1",
+      contextLength: 200000,
+      maxOutput: 32768,
+      tools: true,
+      reasoning: true,
+    },
+    {
+      id: "gemini-neon",
+      name: "Gemini Helium",
+      contextLength: 200000,
+      maxOutput: 32768,
+      tools: true,
+      reasoning: true,
+    },
+  ],
+  passthroughModels: true,
+};

@@ -124,6 +124,73 @@ const OAUTH_TEST_CONFIG = {
       return { valid: true, message: usage?.plan || "ADCode connection verified" };
     },
   },
+  alysis: {
+    checkExpiry: false,
+    refreshable: false,
+    customTest: async (connection, effectiveProxy) => {
+      const { probeAlysisGateway } = await import("open-sse/services/usage/alysis.js");
+      const probed = await probeAlysisGateway(connection, effectiveProxy);
+      if (!probed.valid) {
+        return { valid: false, error: probed.error };
+      }
+      return { valid: true, message: probed.message || "Alysis Code connection verified" };
+    },
+  },
+  agentastic: {
+    checkExpiry: true,
+    refreshable: true,
+    customTest: async (connection, effectiveProxy) => {
+      const { getAgentasticUsage } = await import("open-sse/services/usage/agentastic.js");
+      const { refreshAgentasticToken } = await import("open-sse/executors/agentastic.js");
+      let usage = await getAgentasticUsage(connection, effectiveProxy);
+      if (!usage?.message) {
+        return { valid: true, message: usage?.plan || "Agentastic connection verified", refreshed: false, newTokens: null };
+      }
+      if (connection?.refreshToken) {
+        const refreshed = await refreshAgentasticToken(connection.refreshToken, connection, console, effectiveProxy);
+        if (refreshed?.accessToken) {
+          const nextConn = {
+            ...connection,
+            accessToken: refreshed.accessToken,
+            refreshToken: refreshed.refreshToken || connection.refreshToken,
+          };
+          usage = await getAgentasticUsage(nextConn, effectiveProxy);
+          if (!usage?.message) {
+            return {
+              valid: true,
+              message: usage?.plan || "Agentastic connection verified",
+              refreshed: true,
+              newTokens: {
+                accessToken: refreshed.accessToken,
+                refreshToken: refreshed.refreshToken,
+                expiresIn: refreshed.expiresIn,
+                ...(refreshed.providerSpecificData ? { providerSpecificData: refreshed.providerSpecificData } : {}),
+              },
+            };
+          }
+        }
+      }
+      return { valid: false, error: usage?.message || "Agentastic connection test failed", refreshed: false };
+    },
+  },
+  freecode: {
+    checkExpiry: true,
+    refreshable: true,
+    customTest: async (connection, effectiveProxy) => {
+      const { readFreecodeSession } = await import("open-sse/services/freecodeClient.js");
+      const token = connection?.accessToken || connection?.apiKey;
+      const dpopPrivateJwk = connection?.providerSpecificData?.dpopPrivateJwk;
+      if (!token || !dpopPrivateJwk) {
+        return { valid: false, error: "Missing Freecode OAuth token or DPoP key" };
+      }
+      try {
+        const user = await readFreecodeSession(token, dpopPrivateJwk, effectiveProxy);
+        return { valid: true, message: user?.email ? `Freecode verified (${user.email})` : "Freecode connection verified" };
+      } catch (err) {
+        return { valid: false, error: err?.message || "Freecode session check failed" };
+      }
+    },
+  },
   claude: { checkExpiry: true, refreshable: true },
   codex: {
     url: "https://chatgpt.com/backend-api/codex/responses",
@@ -1094,7 +1161,8 @@ async function testApiKeyConnection(connection, effectiveProxy = null) {
         return { valid, error: valid ? null : "Invalid API key" };
       }
       case "volcengine-ark":
-      case "byteplus": {
+      case "byteplus":
+      case "malibu": {
         const res = await fetchWithConnectionProxy(PROVIDERS[connection.provider]?.baseUrl, {
           method: "POST",
           headers: { "Authorization": `Bearer ${connection.apiKey}`, "content-type": "application/json" },
@@ -1288,6 +1356,24 @@ case "llm7": {
           },
         }, effectiveProxy);
         return { valid: res.ok, error: res.ok ? null : "Invalid API key", refreshed: false };
+      }
+      case "alysis": {
+        const { probeAlysisGateway } = await import("open-sse/services/usage/alysis.js");
+        const probed = await probeAlysisGateway(connection, effectiveProxy);
+        return {
+          valid: probed.valid,
+          error: probed.error || null,
+          refreshed: false,
+        };
+      }
+      case "agentastic": {
+        const { getAgentasticUsage } = await import("open-sse/services/usage/agentastic.js");
+        const usage = await getAgentasticUsage(connection, effectiveProxy);
+        return {
+          valid: !usage?.message,
+          error: usage?.message || null,
+          refreshed: false,
+        };
       }
       case "gemini-web": {
         const {

@@ -1143,5 +1143,84 @@ export async function refreshChatgptToken(credentials, log) {
   }
 }
 
+export const AGENTASTIC_AUTH_BASE = "https://auth.agentastic.ai/auth/v1";
+export const AGENTASTIC_TOKEN_URL = `${AGENTASTIC_AUTH_BASE}/token`;
+export const AGENTASTIC_SUPABASE_ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFkYWlqdmV3cm5sbGJ2dWlsYXZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDcwMTkyMDIsImV4cCI6MjA2MjU5NTIwMn0.UZiNOfW1I8D5AIqdp6GXyouxHdVKRsehc38vr4J2ZrU";
+export const AGENTASTIC_USER_AGENT = "agentastic-cli/0.28.1";
+
+/**
+ * Refresh an Agentastic Supabase session via refresh_token grant.
+ */
+export async function refreshAgentasticToken(refreshToken, credentials = null, log = null, proxyOptions = null) {
+  if (!refreshToken || typeof refreshToken !== "string" || !refreshToken.trim()) return null;
+  const cleanRt = refreshToken.trim();
+
+  return dedupRefresh("agentastic", cleanRt, async () => {
+    try {
+      const response = await proxyAwareFetch(
+        `${AGENTASTIC_TOKEN_URL}?grant_type=refresh_token`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            apikey: AGENTASTIC_SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${AGENTASTIC_SUPABASE_ANON_KEY}`,
+            "User-Agent": AGENTASTIC_USER_AGENT,
+          },
+          body: JSON.stringify({ refresh_token: cleanRt }),
+          signal: AbortSignal.timeout(15_000),
+        },
+        proxyOptions,
+      );
+
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => "");
+        const failure = classifyOAuthRefreshError(errorText, response.status);
+        const lowerErr = String(errorText).toLowerCase();
+        const isPermanent =
+          failure.permanent ||
+          failure.code === "refresh_token_already_used" ||
+          lowerErr.includes("already used") ||
+          lowerErr.includes("refresh_token_not_found");
+        if (isPermanent) {
+          log?.warn?.("TOKEN_REFRESH", "Agentastic refresh rejected permanently", {
+            status: response.status,
+            code: failure.code,
+          });
+          return { error: "unrecoverable_refresh_error", code: failure.code };
+        }
+        log?.error?.("TOKEN_REFRESH", "Failed to refresh Agentastic token", {
+          status: response.status,
+          error: errorText.slice(0, 200),
+          code: failure.code,
+        });
+        return null;
+      }
+
+      const tokens = await response.json();
+      if (!tokens?.access_token) return null;
+
+      return {
+        accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token || cleanRt,
+        expiresIn: tokens.expires_in,
+        ...(tokens.user?.id
+          ? {
+              providerSpecificData: {
+                ...(credentials?.providerSpecificData || {}),
+                userId: tokens.user.id,
+              },
+            }
+          : {}),
+      };
+    } catch (error) {
+      log?.error?.("TOKEN_REFRESH", `Network error refreshing Agentastic token: ${error.message}`);
+      return null;
+    }
+  }, log);
+}
+
 
 

@@ -1,36 +1,7 @@
 "use client";
 
 import { cn } from "@/shared/utils/cn";
-import { formatResetTime } from "./utils";
-
-// Calculate color based on remaining percentage
-const getColorClasses = (remainingPercentage) => {
-  if (remainingPercentage > 70) {
-    return {
-      text: "text-success",
-      bg: "bg-success-solid",
-      bgLight: "bg-success-bg",
-      icon: "check_circle"
-    };
-  }
-
-  if (remainingPercentage >= 30) {
-    return {
-      text: "text-warning",
-      bg: "bg-warning-solid",
-      bgLight: "bg-warning-bg",
-      icon: "error"
-    };
-  }
-
-  // 0-29% including 0% (out of quota) - show red
-  return {
-    text: "text-danger",
-    bg: "bg-danger-solid",
-    bgLight: "bg-danger-bg",
-    icon: "cancel"
-  };
-};
+import { formatResetTime, getQuotaBarStyle } from "./utils";
 
 // Format reset time display
 const formatResetTimeDisplay = (resetTime) => {
@@ -72,7 +43,6 @@ export default function QuotaProgressBar({
   resetTime = null,
   recurring = true,
 }) {
-  const colors = getColorClasses(percentage);
   const countdown = formatResetTime(resetTime);
   const resetDisplay = formatResetTimeDisplay(resetTime);
 
@@ -82,36 +52,36 @@ export default function QuotaProgressBar({
 
   // percentage is already remaining percentage (from ProviderLimitCard)
   const remaining = percentage;
+  const barStyle = getQuotaBarStyle(remaining, { unlimited });
 
   return (
     <div className="rounded-md border border-border-subtle bg-bg/40 p-3 transition-colors hover:border-brand-500/20">
       {/* Label and percentage */}
       <div className="flex items-center justify-between gap-3">
-        <span className="truncate text-sm font-semibold tracking-tight text-text-main">
-          {label}
+        <span className="flex items-center gap-1.5 min-w-0 text-sm font-semibold tracking-tight text-text-main">
+          <span className={cn("size-1.5 rounded-full shrink-0", barStyle.dotClass)} />
+          <span className="truncate">{label}</span>
         </span>
         <span
           className={cn(
-            "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums",
-            unlimited ? "bg-green-500/10 text-green-600 dark:text-green-400" : colors.bgLight,
-            unlimited ? "" : colors.text
+            "shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+            barStyle.badgeClass
           )}
         >
-          {unlimited ? "Unlimited" : `${remaining}%`}
+          {unlimited ? "∞ Unlimited" : `${remaining}%`}
         </span>
       </div>
 
-      {/* Progress bar */}
-      {!unlimited && (
-        <div
-          className={cn(
-            "mt-2 h-1.5 overflow-hidden rounded-full",
-            colors.bgLight
-          )}
-        >
+      {/* Progress bar (matching /dashboard/endpoint style) */}
+      {unlimited ? (
+        <div className={cn("mt-2", barStyle.trackClass)}>
+          <div className={barStyle.fillClass} />
+        </div>
+      ) : (
+        <div className={cn("mt-2", barStyle.trackClass)}>
           <div
-            className={cn("h-full rounded-full transition-all duration-500", colors.bg)}
-            style={{ width: `${Math.min(remaining, 100)}%` }}
+            className={barStyle.fillClass}
+            style={{ width: `${remaining > 0 ? Math.min(remaining, 100) : 0}%` }}
           />
         </div>
       )}

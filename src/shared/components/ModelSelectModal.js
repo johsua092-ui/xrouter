@@ -15,6 +15,7 @@ import { resolveProviderName, findOwningGroupId, humanizeCompatId } from "@/shar
 import { formatContextWindow } from "@/shared/utils/contextWindow";
 import { parseSearchQuery, matchesSearch } from "@/shared/utils/modelSearchFilter";
 import { getDeactivatedProviderIds } from "@/shared/utils/connectionStatus";
+import { filterEnabledNoAuthProviderIds, isProviderDisabled } from "@/shared/utils/providerAvailability";
 
 // Same matching rules the server applies to allowedModels: exact name, `prefix*`
 // and `*suffix`, case-insensitive. Mirrored here so a scoped session only ever sees
@@ -156,6 +157,7 @@ export default function ModelSelectModal({
   const [providerNodes, setProviderNodes] = useState([]);
   const [customModels, setCustomModels] = useState([]);
   const [disabledModels, setDisabledModels] = useState({});
+  const [disabledProviders, setDisabledProviders] = useState([]);
    const [studioModels, setStudioModels] = useState([]);
   // Cursor and Cline expose the usable catalog per account, so the static catalog is
   // kept only as a fallback: it goes stale quickly and entitlements differ per account.
@@ -268,6 +270,20 @@ export default function ModelSelectModal({
     if (isOpen) fetchDisabledModels();
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    fetch("/api/providers?summary=1", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled) setDisabledProviders(Array.isArray(data?.disabledProviders) ? data.disabledProviders : []);
+      })
+      .catch(() => {
+        if (!cancelled) setDisabledProviders([]);
+      });
+    return () => { cancelled = true; };
+  }, [isOpen]);
+
   const fetchStudioModels = async () => {
     try {
       const res = await fetch("/api/model-editor");
@@ -309,17 +325,21 @@ export default function ModelSelectModal({
 
     // Get all active provider IDs from connections (filtered by kindFilter if set)
     const activeConnectionIds = filteredActiveProviders.map(p => p.provider);
+    const availability = { disabledProviders, disabledModels };
 
-    // No-auth providers: filter by kindFilter as well
-    const noAuthIds = kindFilter
-      ? NO_AUTH_PROVIDER_IDS.filter((id) => (AI_PROVIDERS[id]?.serviceKinds || ["llm"]).includes(kindFilter))
-      : NO_AUTH_PROVIDER_IDS;
+    // No-auth providers: filter by kindFilter and availability as well
+    const noAuthIds = filterEnabledNoAuthProviderIds(
+      kindFilter
+        ? NO_AUTH_PROVIDER_IDS.filter((id) => (AI_PROVIDERS[id]?.serviceKinds || ["llm"]).includes(kindFilter))
+        : NO_AUTH_PROVIDER_IDS,
+      availability,
+    );
 
     // Only show connected providers (including both standard and custom)
     const providerIdsToShow = new Set([
       ...activeConnectionIds,  // Only connected providers
       ...noAuthIds,            // No-auth providers (kind-filtered)
-    ]);
+    ].filter((id) => !isProviderDisabled(id, availability)));
 
     // Sort by PROVIDER_ORDER
     const sortedProviderIds = [...providerIdsToShow].sort((a, b) => {
@@ -563,6 +583,7 @@ export default function ModelSelectModal({
       for (const m of ungroupedCustom) {
         if (groupedModelIds.has(m.id)) continue;
         const modelAlias = m.providerAlias || "";
+        if (isProviderDisabled(modelAlias, availability)) continue;
         // An orphaned compat node id would resolve to a ghost
         // "OpenAI Compatible (xxxx)" heading via humanizeCompatId, so the
         // model is hidden instead of opening that group.
@@ -610,6 +631,10 @@ export default function ModelSelectModal({
 
     // Filter out disabled models per provider (disabled keyed by storage alias OR providerId)
     Object.entries(groups).forEach(([providerId, group]) => {
+      if (isProviderDisabled(providerId, availability)) {
+        delete groups[providerId];
+        return;
+      }
       const aliasKey = getProviderAlias(providerId);
       const disabledIds = new Set([
         ...(disabledModels[aliasKey] || []),

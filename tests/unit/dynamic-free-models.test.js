@@ -75,4 +75,18 @@ describe("fetchSuggestedModelsServer", () => {
     ]).map((m) => m.id);
     expect(ids).toEqual(["a-free", "b:free", "big-pickle"]);
   });
+
+  it("excludes unavailable models and preserves contextLength/free status for freepi", () => {
+    const filter = FILTERS["freepi"];
+    const items = filter([
+      { id: "particle", display_name: "Particle-1", free: true },
+      { id: "ling-3.0-flash", display_name: "Ling 3.0 Flash", free: false, unavailable: true },
+      { id: "gpt-6.3-astra", display_name: "GPT-6.3 Astra", free: false, context_window: 1050000 },
+    ]);
+    expect(items).toEqual([
+      { id: "particle", name: "Particle-1", isFree: true },
+      { id: "gpt-6.3-astra", name: "GPT-6.3 Astra", contextLength: 1050000, isFree: false },
+    ]);
+    expect(FALLBACK_SUGGESTIONS.freepi.filter((m) => m.isFree).map((m) => m.id)).toEqual(["particle"]);
+  });
 });

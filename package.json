@@ -1,6 +1,6 @@
 {
   "name": "xrouter-app",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "X Router web dashboard",
   "private": true,
   "contributors": [
@@ -16,7 +16,8 @@
   "scripts": {
     "dev": "cross-env NEXT_DIST_DIR=.next-dev next dev --port 20128 --hostname 127.0.0.1",
     "dev:webpack": "cross-env NEXT_DIST_DIR=.next-dev next dev --port 20128 --hostname 127.0.0.1",
-    "build": "next build --webpack",
+    "build": "next build",
+    "build:webpack": "next build --webpack && node scripts/copy-standalone-assets.mjs",
     "build:go": "node scripts/build-bridge.mjs",
     "build:go:raw": "go build -trimpath -ldflags=\"-s -w\" -o bin/xrouter ./cmd/xrouter && (which upx >/dev/null 2>&1 && upx --best --lzma bin/xrouter || true)",
     "start": "node --expose-gc --max-old-space-size=512 custom-server.js",
@@ -106,5 +107,10 @@
     },
     "semver@6": "^6.3.2",
     "semver@7": "^7.8.6"
+  },
+  "allowScripts": {
+    "@prisma/client": true,
+    "better-sqlite3": true,
+    "sharp": true
   }
 }

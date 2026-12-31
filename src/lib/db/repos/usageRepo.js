@@ -1312,52 +1312,129 @@ export async function getChartData(period = "7d", filterApiKey = null, allowedMo
   }
 }
 
+function computeHourlySparksTotals(db, period, filterApiKey, modelAllowed) {
+  const bucketCount = 24;
+  const bucketMs = 3600000;
+  const now = Date.now();
+  let startTime;
+  let endTime;
+  let inclusiveEnd = false;
+
+  if (period === "today") {
+    const startOfDay = new Date(now);
+    startOfDay.setHours(0, 0, 0, 0);
+    startTime = startOfDay.getTime();
+    endTime = startTime + bucketCount * bucketMs;
+  } else {
+    endTime = now;
+    startTime = endTime - bucketCount * bucketMs;
+    inclusiveEnd = true;
+  }
+
+  const totals = {
+    requests: new Array(bucketCount).fill(0),
+    input: new Array(bucketCount).fill(0),
+    output: new Array(bucketCount).fill(0),
+    cost: new Array(bucketCount).fill(0),
+    cached: new Array(bucketCount).fill(0),
+  };
+
+  const upperComparator = inclusiveEnd ? "<=" : "<";
+  const keyClause = filterApiKey ? " AND apiKey = ?" : "";
+  const sql = `SELECT CAST((ROUND(unixepoch(timestamp, 'subsec') * 1000.0) - ?) AS INTEGER) / 3600000 AS bucketIdx,
+                      model,
+                      COUNT(*) AS requests,
+                      SUM(COALESCE(
+                        promptTokens,
+                        CASE WHEN json_valid(tokens) THEN COALESCE(CAST(json_extract(tokens, '$.prompt_tokens') AS INTEGER), CAST(json_extract(tokens, '$.input_tokens') AS INTEGER), 0) ELSE 0 END
+                      )) AS promptTokens,
+                      SUM(COALESCE(
+                        completionTokens,
+                        CASE WHEN json_valid(tokens) THEN COALESCE(CAST(json_extract(tokens, '$.completion_tokens') AS INTEGER), CAST(json_extract(tokens, '$.output_tokens') AS INTEGER), 0) ELSE 0 END
+                      )) AS completionTokens,
+                      SUM(
+                        CASE WHEN json_valid(tokens) THEN COALESCE(CAST(json_extract(tokens, '$.cached_tokens') AS INTEGER), CAST(json_extract(tokens, '$.cache_read_input_tokens') AS INTEGER), 0) ELSE 0 END
+                      ) AS cachedTokens,
+                      SUM(COALESCE(cost, 0)) AS cost
+               FROM usageHistory
+               WHERE timestamp >= ? AND timestamp ${upperComparator} ?${keyClause}
+               GROUP BY bucketIdx, model`;
+  const params = [startTime, new Date(startTime).toISOString(), new Date(endTime).toISOString()];
+  if (filterApiKey) params.push(filterApiKey);
+
+  const rows = db.all(sql, params);
+  for (const r of rows) {
+    if (!modelAllowed(r.model)) continue;
+    const rawIdx = Number(r.bucketIdx);
+    if (!Number.isInteger(rawIdx) || rawIdx < 0) continue;
+    if (!inclusiveEnd && rawIdx >= bucketCount) continue;
+    const idx = Math.min(rawIdx, bucketCount - 1);
+
+    totals.requests[idx] += Number(r.requests) || 0;
+    totals.input[idx] += Number(r.promptTokens) || 0;
+    totals.output[idx] += Number(r.completionTokens) || 0;
+    totals.cost[idx] += Number(r.cost) || 0;
+    totals.cached[idx] += Number(r.cachedTokens) || 0;
+  }
+
+  return { bucketCount, totals };
+}
+
 /**
- * Compact per-day totals for the Overview sparklines (#16) plus a session-
- * scoped activity pulse for the heatmap (#15).
+ * Compact per-hour (today / 24h) or per-day (7d+) totals for the Overview
+ * sparklines (#16) plus a session-scoped activity pulse for the heatmap (#15).
  */
 function computeSparks(db, period = "30d", filterApiKey = null, allowedModels = "*") {
   const patterns = parseAllowedModels(allowedModels);
   const modelAllowed = (model) => matchesModelPatterns(patterns, model);
 
+  const isHourly = period === "today" || period === "24h";
   const DAYS = { today: 1, "24h": 1, "7d": 7, "30d": 30, "60d": 60, all: 60 }[period] || 30;
+  let totals;
+  let buckets = DAYS;
 
-  const totals = { requests: [], input: [], output: [], cost: [], cached: [] };
-  const rows = loadDaysInRangeParsed(db, DAYS);
-  const byKey = {};
-  for (const r of rows) byKey[r.dateKey] = r.day;
+  if (isHourly) {
+    const hourly = computeHourlySparksTotals(db, period, filterApiKey, modelAllowed);
+    totals = hourly.totals;
+    buckets = hourly.bucketCount;
+  } else {
+    totals = { requests: [], input: [], output: [], cost: [], cached: [] };
+    const rows = loadDaysInRangeParsed(db, DAYS);
+    const byKey = {};
+    for (const r of rows) byKey[r.dateKey] = r.day;
 
-  for (let i = DAYS - 1; i >= 0; i -= 1) {
-    const key = offsetKey(i);
-    const day = byKey[key];
-    if (!day) {
-      totals.requests.push(0); totals.input.push(0); totals.output.push(0);
-      totals.cost.push(0); totals.cached.push(0);
-      continue;
+    for (let i = DAYS - 1; i >= 0; i -= 1) {
+      const key = offsetKey(i);
+      const day = byKey[key];
+      if (!day) {
+        totals.requests.push(0); totals.input.push(0); totals.output.push(0);
+        totals.cost.push(0); totals.cached.push(0);
+        continue;
+      }
+      const dayCached = Object.values(day.byModel || {}).reduce(
+        (sum, m) => sum + (Number(m.cachedTokens) || 0), 0,
+      );
+      if (patterns === null && !filterApiKey) {
+        totals.requests.push(Number(day.requests) || 0);
+        totals.input.push(Number(day.promptTokens) || 0);
+        totals.output.push(Number(day.completionTokens) || 0);
+        totals.cost.push(Number(day.cost) || 0);
+        totals.cached.push(dayCached);
+        continue;
+      }
+      let req = 0, pin = 0, pout = 0, cost = 0, cached = 0;
+      for (const [mk, m] of Object.entries(day.byModel || {})) {
+        const rawModel = m.rawModel || String(mk).split("|")[0];
+        if (!modelAllowed(rawModel)) continue;
+        req += Number(m.requests) || 0;
+        pin += Number(m.promptTokens) || 0;
+        pout += Number(m.completionTokens) || 0;
+        cost += Number(m.cost) || 0;
+        cached += Number(m.cachedTokens) || 0;
+      }
+      totals.requests.push(req); totals.input.push(pin); totals.output.push(pout);
+      totals.cost.push(cost); totals.cached.push(cached);
     }
-    const dayCached = Object.values(day.byModel || {}).reduce(
-      (sum, m) => sum + (Number(m.cachedTokens) || 0), 0,
-    );
-    if (patterns === null && !filterApiKey) {
-      totals.requests.push(Number(day.requests) || 0);
-      totals.input.push(Number(day.promptTokens) || 0);
-      totals.output.push(Number(day.completionTokens) || 0);
-      totals.cost.push(Number(day.cost) || 0);
-      totals.cached.push(dayCached);
-      continue;
-    }
-    let req = 0, pin = 0, pout = 0, cost = 0, cached = 0;
-    for (const [mk, m] of Object.entries(day.byModel || {})) {
-      const rawModel = m.rawModel || String(mk).split("|")[0];
-      if (!modelAllowed(rawModel)) continue;
-      req += Number(m.requests) || 0;
-      pin += Number(m.promptTokens) || 0;
-      pout += Number(m.completionTokens) || 0;
-      cost += Number(m.cost) || 0;
-      cached += Number(m.cachedTokens) || 0;
-    }
-    totals.requests.push(req); totals.input.push(pin); totals.output.push(pout);
-    totals.cost.push(cost); totals.cached.push(cached);
   }
 
   const keyRows = filterApiKey
@@ -1368,7 +1445,7 @@ function computeSparks(db, period = "30d", filterApiKey = null, allowedModels = 
     : db.all(`SELECT timestamp FROM usageHistory ORDER BY id DESC LIMIT 500`);
   const heatTimestamps = keyRows.map((r) => r.timestamp);
 
-  return { days: DAYS, totals, heatTimestamps };
+  return { days: DAYS, granularity: isHourly ? "hour" : "day", buckets, totals, heatTimestamps };
 }
 
 export async function getSparks(period = "30d", filterApiKey = null, allowedModels = "*") {

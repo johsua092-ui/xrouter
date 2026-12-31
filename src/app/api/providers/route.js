@@ -6,6 +6,8 @@ import {
   getProviderNodes,
   getProxyPoolById,
 } from "@/models";
+import { getSettings } from "@/lib/localDb";
+import { normalizeDisabledProviders } from "@/shared/utils/providerAvailability";
 import {
   getExistingConnectionNames,
   getProviderConnectionsPage,
@@ -60,8 +62,12 @@ export async function GET(request) {
     const rawProvider = searchParams?.get("provider")?.trim() || "";
 
     if (summaryMode) {
-      const summary = await getProviderConnectionSummary();
-      return NextResponse.json({ summary });
+      const [summary, settings] = await Promise.all([
+        getProviderConnectionSummary(),
+        typeof getSettings === "function" ? getSettings().catch(() => ({})) : Promise.resolve({}),
+      ]);
+      const disabledProviders = normalizeDisabledProviders(settings?.disabledProviders);
+      return NextResponse.json({ summary, disabledProviders });
     }
 
     const providerList = rawProvider
@@ -154,7 +160,13 @@ export async function GET(request) {
       return sanitizeConnectionResponse(c, { name });
     });
 
-    return NextResponse.json({ connections: safeConnections });
+    let disabledProviders = [];
+    try {
+      const settings = typeof getSettings === "function" ? await getSettings() : {};
+      disabledProviders = normalizeDisabledProviders(settings?.disabledProviders);
+    } catch {}
+
+    return NextResponse.json({ connections: safeConnections, disabledProviders });
   } catch (error) {
     console.log("Error fetching providers:", error);
     return NextResponse.json({ error: "Failed to fetch providers" }, { status: 500 });

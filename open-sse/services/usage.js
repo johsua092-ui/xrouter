@@ -33,6 +33,9 @@ import { getAwsQuickUsage } from "./usage/aws-quick.js";
 import { getJetBrainsUsage } from "./usage/jetbrains.js";
 import { getChatGptWebUsage } from "./usage/chatgpt-web.js";
 import { getAdcodeUsage } from "./usage/adcode.js";
+import { getAlysisUsage } from "./usage/alysis.js";
+import { getFreecodeUsage } from "./usage/freecode.js";
+import { getAgentasticUsage } from "./usage/agentastic.js";
 import {
   getIflowUsage,
   getOllamaUsage,
@@ -108,6 +111,16 @@ const USAGE_HANDLERS = {
   "chatgpt-cookie": (c) => getChatGptWebUsage(c, c.proxyOptions),
   adcode: (c) => getAdcodeUsage(c, c.proxyOptions),
   adc: (c) => getAdcodeUsage(c, c.proxyOptions),
+  alysis: (c) => getAlysisUsage(c, c.proxyOptions, { force: c.force }),
+  al: (c) => getAlysisUsage(c, c.proxyOptions, { force: c.force }),
+  "alysis-code": (c) => getAlysisUsage(c, c.proxyOptions, { force: c.force }),
+  aly: (c) => getAlysisUsage(c, c.proxyOptions, { force: c.force }),
+  freecode: (c) => getFreecodeUsage(c, c.proxyOptions),
+  fc: (c) => getFreecodeUsage(c, c.proxyOptions),
+  "free-code": (c) => getFreecodeUsage(c, c.proxyOptions),
+  agentastic: (c) => getAgentasticUsage(c, c.proxyOptions),
+  agt: (c) => getAgentasticUsage(c, c.proxyOptions),
+  "agentastic-dev": (c) => getAgentasticUsage(c, c.proxyOptions),
   // OpenAI publishes no quota endpoint for Sign in with ChatGPT third-party clients.
   chatgpt: () => ({
     message: "OpenAI exposes no quota API for Sign in with ChatGPT. Check plan usage at https://chatgpt.com/settings/usage.",

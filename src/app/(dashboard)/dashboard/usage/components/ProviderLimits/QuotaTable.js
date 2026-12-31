@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { formatResetTime, getRemainingPercentage } from "./utils";
+import { formatResetTime, getQuotaBarStyle, getRemainingPercentage } from "./utils";
 
 const PAGE_SIZE = 10;
 
@@ -40,34 +40,8 @@ function formatResetTimeDisplay(resetTime) {
 }
 
 /**
- * Get color classes based on remaining percentage
+ * Sort quotas according to the selected sort mode
  */
-function getColorClasses(remainingPercentage) {
-  if (remainingPercentage > 70) {
-    return {
-      text: "text-green-600 dark:text-green-400",
-      bg: "bg-green-500",
-      bgLight: "bg-green-500/10",
-      emoji: "",
-    };
-  }
-
-  if (remainingPercentage >= 30) {
-    return {
-      text: "text-yellow-600 dark:text-yellow-400",
-      bg: "bg-yellow-500",
-      bgLight: "bg-yellow-500/10",
-      emoji: "",
-    };
-  }
-
-  return {
-    text: "text-red-600 dark:text-red-400",
-    bg: "bg-red-500",
-    bgLight: "bg-red-500/10",
-    emoji: "",
-  };
-}
 
 function sortQuotas(quotas, sortMode) {
   if (sortMode === "remaining-asc") {
@@ -177,9 +151,10 @@ export default function QuotaTable({
             const remTokens = Math.max(0, quota.total - (quota.used || 0));
             displayRemaining = `${(remTokens / 1000000).toFixed(1)}M tok (${remPercent}%)`;
           }
-          const colors = isCreditBalance
-            ? { text: "text-blue-600 dark:text-blue-400", bg: "bg-blue-500", bgLight: "bg-blue-500/10", emoji: "" }
-            : getColorClasses(remPercent);
+          const barStyle = getQuotaBarStyle(remPercent, {
+            unlimited: isUnlimited,
+            isCreditBalance,
+          });
           // Qoder flags open-ended plans with `neverExpires` (its API reports a
           // year-9999 sentinel). Return "-"/"Never expires" rather than an empty
           // countdown: the render below branches on `countdown !== "-"`, so an
@@ -231,24 +206,30 @@ export default function QuotaTable({
             >
               <div className="flex flex-col gap-2">
                 {/* Name row */}
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="text-[11px] shrink-0">{colors.emoji}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className={`size-1.5 rounded-full shrink-0 ${barStyle.dotClass}`} />
                     <span className={`${nameText} font-medium text-text-main truncate`}>
                       {quota.name}
                     </span>
                   </div>
-                  <span className={`shrink-0 text-xs font-semibold tabular-nums ${colors.text}`}>
-                    {isUnlimited ? "Unlimited" : displayRemaining}
+                  <span
+                    className={`shrink-0 font-semibold text-[10px] px-1.5 py-0.5 rounded border tabular-nums ${barStyle.badgeClass}`}
+                  >
+                    {isUnlimited ? "∞ Unlimited" : displayRemaining}
                   </span>
                 </div>
 
-                {/* Progress bar */}
-                {!isUnlimited && !isCreditBalance && (
-                  <div className={`h-1.5 rounded-full overflow-hidden ${colors.bgLight}`}>
+                {/* Progress bar (matching /dashboard/endpoint style) */}
+                {isUnlimited ? (
+                  <div className={barStyle.trackClass}>
+                    <div className={barStyle.fillClass} />
+                  </div>
+                ) : !isCreditBalance && (
+                  <div className={barStyle.trackClass}>
                     <div
-                      className={`h-full rounded-full transition-all duration-500 ${colors.bg}`}
-                      style={{ width: `${Math.min(remPercent, 100)}%` }}
+                      className={barStyle.fillClass}
+                      style={{ width: `${remPercent > 0 ? Math.min(remPercent, 100) : 0}%` }}
                     />
                   </div>
                 )}

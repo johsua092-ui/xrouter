@@ -85,6 +85,10 @@ export default function OverviewCards({ stats, trends = null }) {
 
   const t = trends?.totals || {};
   const days = trends?.days || 0;
+  const isHourly = trends?.granularity === "hour";
+  const windowLabel = isHourly
+    ? `per hour over the last ${trends?.buckets || 24} hours`
+    : `per day over the last ${days} days`;
 
   return (
     <div className="grid min-w-0 grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
@@ -94,7 +98,7 @@ export default function OverviewCards({ stats, trends = null }) {
         title={fmt(stats.totalRequests)}
         icon="call_made"
         trend={t.requests}
-        trendLabel={`Requests per day over the last ${days} days`}
+        trendLabel={`Requests ${windowLabel}`}
       />
 
       <TrendCard
@@ -104,7 +108,7 @@ export default function OverviewCards({ stats, trends = null }) {
         icon="arrow_downward"
         tone="text-primary"
         trend={t.input}
-        trendLabel={`Input tokens per day over the last ${days} days`}
+        trendLabel={`Input tokens ${windowLabel}`}
       />
 
       <TrendCard
@@ -123,7 +127,7 @@ export default function OverviewCards({ stats, trends = null }) {
           )
         }
         trend={t.cached}
-        trendLabel={`Cached tokens per day over the last ${days} days`}
+        trendLabel={`Cached tokens ${windowLabel}`}
       />
 
       <TrendCard
@@ -133,7 +137,7 @@ export default function OverviewCards({ stats, trends = null }) {
         icon="arrow_upward"
         tone="text-success"
         trend={t.output}
-        trendLabel={`Output tokens per day over the last ${days} days`}
+        trendLabel={`Output tokens ${windowLabel}`}
       />
 
       <TrendCard
@@ -144,7 +148,7 @@ export default function OverviewCards({ stats, trends = null }) {
         tone="text-warning"
         footnote={<span className="text-[10px] text-text-muted font-mono truncate">est. billing</span>}
         trend={t.cost}
-        trendLabel={`Estimated cost per day over the last ${days} days`}
+        trendLabel={`Estimated cost ${windowLabel}`}
         className="col-span-2 sm:col-span-1"
       />
     </div>

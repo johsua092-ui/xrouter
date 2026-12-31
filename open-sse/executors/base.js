@@ -64,7 +64,7 @@ export class BaseExecutor {
       ...this.config.headers
     };
 
-    if (this.provider === "ovh" || this.config.authType === "none" || this.config.noAuth) {
+    if (this.config.authType === "none" || this.config.noAuth) {
       delete headers["Authorization"];
       delete headers["authorization"];
       return headers;
@@ -82,7 +82,7 @@ export class BaseExecutor {
       }
     } else {
       // Standard Bearer token auth for other providers (skip if provider is noAuth)
-      const isNoAuth = this.config.authType === "none" || this.config.noAuth || this.provider === "ovh";
+      const isNoAuth = this.config.authType === "none" || this.config.noAuth;
       if (!isNoAuth) {
         if (credentials.accessToken && credentials.accessToken !== "public") {
           headers["Authorization"] = `Bearer ${credentials.accessToken}`;

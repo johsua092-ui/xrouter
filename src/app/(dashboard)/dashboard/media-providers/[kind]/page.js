@@ -7,6 +7,7 @@ import { Card, Badge, Button, Toggle, AddCustomEmbeddingModal } from "@/shared/c
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { getCustomLogo } from "@/shared/utils/providerLogo";
 import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS, getProvidersByKind } from "@/shared/constants/providers";
+import { isProviderDisabled, toggleDisabledProvider } from "@/shared/utils/providerAvailability";
 
 // Kinds that support combos (currently disabled for image/tts — temporarily hidden).
 // webSearch/webFetch handled by /web page.
@@ -20,7 +21,7 @@ function getEffectiveStatus(conn) {
   return conn.testStatus === "unavailable" && !isCooldown ? "active" : conn.testStatus;
 }
 
-function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) {
+function MediaProviderCard({ provider, kind, connections, disabledProviders = [], isCustom, onToggle }) {
   const providerInfo = AI_PROVIDERS[provider.id];
   const isNoAuth = !!providerInfo?.noAuth;
 
@@ -28,17 +29,19 @@ function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) 
   const connected = providerConns.filter((c) => { const s = getEffectiveStatus(c); return s === "active" || s === "success"; }).length;
   const error = providerConns.filter((c) => { const s = getEffectiveStatus(c); return s === "error" || s === "expired" || s === "unavailable"; }).length;
   const total = providerConns.length;
-  const allDisabled = total > 0 && providerConns.every((c) => c.isActive === false);
+  const allDisabled = isNoAuth
+    ? isProviderDisabled(provider.id, { disabledProviders })
+    : total > 0 && providerConns.every((c) => c.isActive === false);
 
   const handleToggleClick = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (onToggle) onToggle(provider.id, allDisabled);
+    if (onToggle) onToggle(provider.id, allDisabled, isNoAuth);
   };
 
   const renderStatus = () => {
-    if (isNoAuth) return <Badge variant="success" size="sm">Ready</Badge>;
     if (allDisabled) return <Badge variant="default" size="sm">Disabled</Badge>;
+    if (isNoAuth) return <Badge variant="success" size="sm">Ready</Badge>;
     if (total === 0) return <span className="text-xs text-text-muted">No connections</span>;
     return (
       <>
@@ -78,7 +81,7 @@ function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) 
               </div>
             </div>
           </div>
-          {total > 0 && (
+          {(total > 0 || isNoAuth) && (
             <div
               className="shrink-0 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
               onClick={handleToggleClick}
@@ -142,6 +145,7 @@ export default function MediaProviderKindPage() {
   const { kind } = useParams();
   const router = useRouter();
   const [connections, setConnections] = useState([]);
+  const [disabledProviders, setDisabledProviders] = useState([]);
   const [customNodes, setCustomNodes] = useState([]);
   const [combos, setCombos] = useState([]);
   const [showAddCustomEmbedding, setShowAddCustomEmbedding] = useState(false);
@@ -161,7 +165,10 @@ export default function MediaProviderKindPage() {
     if (!kindConfig) return;
     fetch("/api/providers", { cache: "no-store" })
       .then((r) => r.json())
-      .then((d) => setConnections(d.connections || []))
+      .then((d) => {
+        setConnections(d.connections || []);
+        setDisabledProviders(d.disabledProviders || []);
+      })
       .catch(() => {});
     if (isEmbedding) {
       fetch("/api/provider-nodes", { cache: "no-store" })
@@ -193,7 +200,17 @@ export default function MediaProviderKindPage() {
 
   const allProviders = [...providers, ...customProviders];
 
-  const handleToggleProvider = async (providerId, newActive) => {
+  const handleToggleProvider = async (providerId, newActive, isNoAuth = false) => {
+    if (isNoAuth || AI_PROVIDERS[providerId]?.noAuth) {
+      const nextDisabled = toggleDisabledProvider(disabledProviders, providerId, newActive);
+      setDisabledProviders(nextDisabled);
+      await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ disabledProviders: nextDisabled }),
+      });
+      return;
+    }
     const providerConns = connections.filter((c) => c.provider === providerId);
     setConnections((prev) =>
       prev.map((c) => (c.provider === providerId ? { ...c, isActive: newActive } : c))
@@ -260,6 +277,7 @@ export default function MediaProviderKindPage() {
               provider={provider}
               kind={kind}
               connections={connections}
+              disabledProviders={disabledProviders}
               onToggle={handleToggleProvider}
             />
           ))}
@@ -269,6 +287,7 @@ export default function MediaProviderKindPage() {
               provider={provider}
               kind={kind}
               connections={connections}
+              disabledProviders={disabledProviders}
               isCustom
               onToggle={handleToggleProvider}
             />

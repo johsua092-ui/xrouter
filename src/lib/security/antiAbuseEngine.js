@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import sharp from "sharp";
 import { getClientIp } from "@/lib/auth/loginLimiter";
 import { DATA_DIR } from "@/lib/dataDir";
 
@@ -285,6 +284,7 @@ export async function generateVisualCaptcha() {
 
   let captchaImage = "";
   try {
+    const { default: sharp } = await import("sharp");
     const pngBuf = await sharp(Buffer.from(svg))
       .png({ compressionLevel: 6 })
       .toBuffer();

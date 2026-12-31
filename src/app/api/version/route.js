@@ -18,6 +18,8 @@ export async function GET() {
       releaseNotes: Array.isArray(info.releaseNotes) ? info.releaseNotes : [],
       releaseKnown: info.releaseKnown !== false,
       commitMessage: info.commitMessage || "",
+      commitSummary: info.commitSummary || "",
+      pendingCommits: Array.isArray(info.pendingCommits) ? info.pendingCommits : [],
       publishedAt: info.publishedAt || "",
       behindBy: Number.isFinite(info.behindBy) ? info.behindBy : null,
       hasUpdate: info.hasUpdate === true,

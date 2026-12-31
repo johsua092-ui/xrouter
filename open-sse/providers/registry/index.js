@@ -121,7 +121,6 @@ import p122 from "./topaz.js";
 import p123 from "./tortoise.js";
 import p124 from "./trae.js";
 import p125 from "./v1m.js";
-import p126 from "./venice.js";
 import p127 from "./vercel-ai-gateway.js";
 import p128 from "./vertex-partner.js";
 import p129 from "./vertex.js";
@@ -142,16 +141,17 @@ import p146 from "./minimax-code.js";
 import p147 from "./minimax-code-global.js";
 import p149 from "./dothoosh.js";
 import p154 from "./zcode.js";
-import p155 from "./ovh.js";
 import p156 from "./freepi.js";
 import p158 from "./aws-quick.js";
 import p159 from "./jetbrains.js";
-import p160 from "./gptme.js";
-import p161 from "./kilo-free.js";
 import p162 from "./desearch.js";
 import p163 from "./google-ai-plan.js";
 import p164 from "./chatgpt.js";
 import p165 from "./adcode.js";
+import p166 from "./alysis.js";
+import p167 from "./freecode.js";
+import p168 from "./malibu.js";
+import p169 from "./agentastic.js";
 
 export default [
   p0,
@@ -277,7 +277,6 @@ export default [
   p123,
   p124,
   p125,
-  p126,
   p127,
   p128,
   p129,
@@ -298,14 +297,15 @@ export default [
   p147,
   p149,
   p154,
-  p155,
   p156,
   p158,
   p159,
-  p160,
-  p161,
   p162,
   p163,
   p164,
   p165,
+  p166,
+  p167,
+  p168,
+  p169,
 ];

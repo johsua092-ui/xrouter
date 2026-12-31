@@ -64,3 +64,16 @@ export function opencodeFamilyFormats(modelId) {
   const base = modelId.replace(/\([^()]+\)\s*$/, "").trim();
   return OPENCODE_FAMILIES.find((f) => f.match.test(base)) || null;
 }
+
+export function alysisFamilyFormats(modelId) {
+  if (!modelId || typeof modelId !== "string") return null;
+  const clean = modelId.replace(/\([^()]+\)\s*$/, "").trim().toLowerCase();
+  const base = clean.includes("/") ? clean.split("/").pop() : clean;
+  if (base.includes("claude") || base.startsWith("anthropic")) {
+    return { supportedFormats: [FORMATS.CLAUDE], targetFormat: FORMATS.CLAUDE };
+  }
+  if (base.includes("luna") || /^gpt-\d/.test(base)) {
+    return { supportedFormats: [FORMATS.OPENAI_RESPONSES], targetFormat: FORMATS.OPENAI_RESPONSES };
+  }
+  return { supportedFormats: [FORMATS.OPENAI], targetFormat: FORMATS.OPENAI };
+}

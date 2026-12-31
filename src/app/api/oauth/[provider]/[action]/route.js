@@ -67,6 +67,18 @@ import {
   getChatGptClientId,
   rememberChatGptClientId,
   clearChatGptSession,
+  startAlysisProxy,
+  stopAlysisProxy,
+  registerAlysisSession,
+  getAlysisSessionStatus,
+  clearAlysisSession,
+  completeAlysisSession,
+  startAgentasticProxy,
+  stopAgentasticProxy,
+  registerAgentasticSession,
+  getAgentasticSessionStatus,
+  clearAgentasticSession,
+  completeAgentasticSession,
 } from "@/lib/oauth/utils/server";
 import { detectIdeInstalled } from "@/lib/oauth/utils/ideDetect";
 import { ZED_HOSTED_CONFIG } from "@/lib/oauth/constants/oauth";
@@ -286,6 +298,14 @@ export async function GET(request, { params }) {
         const result = await startGoogleAiPlanProxy();
         return NextResponse.json(result);
       }
+      if (provider === "alysis") {
+        const result = await startAlysisProxy();
+        return NextResponse.json(result);
+      }
+      if (provider === "agentastic") {
+        const result = await startAgentasticProxy();
+        return NextResponse.json(result);
+      }
       if (provider === "chatgpt") {
         const result = await startChatGptProxy();
         let serverSide = false;
@@ -353,13 +373,15 @@ export async function GET(request, { params }) {
       else if (provider === "aws-quick") session = getAwsQuickSessionStatus(state);
       else if (provider === "jetbrains") session = getJetbrainsSessionStatus(state);
       else if (provider === "google-ai-plan") session = getGoogleAiPlanSessionStatus(state);
+      else if (provider === "alysis") session = getAlysisSessionStatus(state);
+      else if (provider === "agentastic") session = getAgentasticSessionStatus(state);
       else if (provider === "chatgpt") session = getChatGptSessionStatus(state);
       else return NextResponse.json({ error: "Poll only supported for codex/xai/chatgpt/trae/windsurf/zed/xiaomi-mimo/aws-quick/jetbrains/google-ai-plan" }, { status: 400 });
       if (!session) return NextResponse.json({ status: "unknown" });
       if (session.status === "done" || session.status === "error") {
         // The proxy already persisted (or failed) the exchange — only the id,
         // status and error are useful to the modal, never the verifier.
-        const payload = provider === "google-ai-plan" || provider === "chatgpt"
+        const payload = provider === "google-ai-plan" || provider === "chatgpt" || provider === "alysis" || provider === "agentastic"
           ? { status: session.status, connectionId: session.connectionId, email: session.email, error: session.error }
           : { ...session };
         if (provider === "aws-quick") {
@@ -388,6 +410,8 @@ export async function GET(request, { params }) {
         else if (provider === "xai") clearXaiSession(state);
         else if (provider === "jetbrains") clearJetbrainsSession(state);
         else if (provider === "google-ai-plan") clearGoogleAiPlanSession(state);
+        else if (provider === "alysis") clearAlysisSession(state);
+        else if (provider === "agentastic") clearAgentasticSession(state);
         else if (provider === "chatgpt") clearChatGptSession(state);
         else clearCodexSession(state);
         return NextResponse.json(payload);
@@ -405,6 +429,8 @@ export async function GET(request, { params }) {
       else if (provider === "aws-quick") stopAwsQuickProxy();
       else if (provider === "jetbrains") stopJetbrainsProxy();
       else if (provider === "google-ai-plan") stopGoogleAiPlanProxy();
+      else if (provider === "alysis") stopAlysisProxy();
+      else if (provider === "agentastic") stopAgentasticProxy();
       else if (provider === "chatgpt") stopChatGptProxy();
       else return NextResponse.json({ error: "Proxy only supported for codex/xai/chatgpt/trae/windsurf/zed/xiaomi-mimo/aws-quick/jetbrains/google-ai-plan" }, { status: 400 });
       return NextResponse.json({ success: true });
@@ -456,6 +482,7 @@ export async function GET(request, { params }) {
         "zcode",
         "nous",
         "freepi",
+        "freecode",
         "opencode-go",
         "opencode-zen",
       ];
@@ -513,6 +540,22 @@ export async function POST(request, { params }) {
           reconnectConnectionId: body?.reconnectConnectionId,
         });
       }
+      else if (provider === "alysis") {
+        ok = registerAlysisSession({
+          state,
+          codeVerifier: body?.codeVerifier,
+          redirectUri: body?.redirectUri,
+          reconnectConnectionId: body?.reconnectConnectionId,
+        });
+      }
+      else if (provider === "agentastic") {
+        ok = registerAgentasticSession({
+          state,
+          codeVerifier: body?.codeVerifier,
+          redirectUri: body?.redirectUri,
+          reconnectConnectionId: body?.reconnectConnectionId,
+        });
+      }
       else return NextResponse.json({ error: "register-session only supported for trae/windsurf/zed/aws-quick/google-ai-plan" }, { status: 400 });
       return NextResponse.json({ success: ok });
     }
@@ -559,6 +602,34 @@ export async function POST(request, { params }) {
         }
         const session = await completeGoogleAiPlanSession(state, code.trim());
         stopGoogleAiPlanProxy();
+        return NextResponse.json({
+          success: true,
+          connection: { id: session.connectionId, provider, email: session.email },
+        });
+      }
+      if (provider === "alysis") {
+        if (!state || !getAlysisSessionStatus(state)) {
+          return NextResponse.json({ error: "Alysis Code sign-in expired. Start sign-in again." }, { status: 400 });
+        }
+        if (typeof code !== "string" || !code.trim()) {
+          return NextResponse.json({ error: "No authorization code received" }, { status: 400 });
+        }
+        const session = await completeAlysisSession(state, code.trim());
+        stopAlysisProxy();
+        return NextResponse.json({
+          success: true,
+          connection: { id: session.connectionId, provider, email: session.email },
+        });
+      }
+      if (provider === "agentastic") {
+        if (!state || !getAgentasticSessionStatus(state)) {
+          return NextResponse.json({ error: "Agentastic sign-in expired. Start sign-in again." }, { status: 400 });
+        }
+        if (typeof code !== "string" || !code.trim()) {
+          return NextResponse.json({ error: "No authorization code received" }, { status: 400 });
+        }
+        const session = await completeAgentasticSession(state, code.trim());
+        stopAgentasticProxy();
         return NextResponse.json({
           success: true,
           connection: { id: session.connectionId, provider, email: session.email },

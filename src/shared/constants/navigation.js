@@ -26,6 +26,7 @@ export const NAV_ITEMS = [
 ];
 
 export const WORKSHOP_ITEMS = [
+  { href: "/dashboard/vouchers", label: "Vouchers & Market", icon: "card_giftcard" },
   { href: "/dashboard/teams", label: "Teams", icon: "groups" },
   { href: "/dashboard/arena", label: "Compare Models", icon: "swords" },
   { href: "/dashboard/model-editor", label: "Custom Models", icon: "auto_awesome" },

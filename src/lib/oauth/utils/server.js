@@ -2179,3 +2179,21 @@ export function startChatGptProxy() {
     });
   });
 }
+
+export {
+  startAlysisProxy,
+  stopAlysisProxy,
+  registerAlysisSession,
+  getAlysisSessionStatus,
+  clearAlysisSession,
+  completeAlysisSession,
+} from "./alysisProxy.js";
+
+export {
+  startAgentasticProxy,
+  stopAgentasticProxy,
+  registerAgentasticSession,
+  getAgentasticSessionStatus,
+  clearAgentasticSession,
+  completeAgentasticSession,
+} from "./agentasticProxy.js";
