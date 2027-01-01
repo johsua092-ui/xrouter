@@ -168,3 +168,56 @@ test("Agentastic 429 concurrency gate marks account-wide 4s cooldown across all 
     }
   }
 });
+
+test("Agentastic insufficient_quota locks only non-free models, keeps agentastic:free (Particle 1) active, and bypasses stale quota modelLock___all", async () => {
+  resetState();
+  const quotaMsg =
+    "[insufficient_quota] You've used today's free amount for models other than Particle 1. Try again in 18 hours, switch to Particle 1, or see plans to keep going.";
+
+  const res = await markAccountUnavailable(
+    "acc-1",
+    429,
+    quotaMsg,
+    "agentastic",
+    "agentastic:mistral-flash",
+  );
+
+  assert.equal(res.shouldFallback, true);
+  assert.equal(res.cooldownMs, 30 * 60 * 1000);
+  assert.equal(isCircuitBreakerOpen("acc-1"), false);
+  assert.equal(cooldownRegistry.isCooling("acc-1"), false);
+
+  const lastCall = updateCalls.at(-1);
+  assert.equal(lastCall?.[0], "acc-1");
+  assert.equal(lastCall?.[1]?.modelLock___all, undefined);
+  assert.equal(lastCall?.[1]?.["modelLock_agentastic:free"], undefined);
+  assert.ok(lastCall?.[1]?.["modelLock_agentastic:mistral-flash"]);
+  assert.ok(lastCall?.[1]?.["modelLock_agentastic:gpt-luna"]);
+  assert.ok(lastCall?.[1]?.["modelLock_agentastic:flash-lite"]);
+  assert.ok(lastCall?.[1]?.["modelLock_agentastic:fast"]);
+  assert.ok(lastCall?.[1]?.["modelLock_agentastic:muse-ember"]);
+  assert.equal(lastCall?.[1]?.testStatus, undefined);
+
+  // acc-1 still serves agentastic:free (Particle 1), while quota models rotate to acc-2
+  const freeCreds = await getProviderCredentials("agentastic", null, "agentastic:free");
+  assert.equal(freeCreds?.connectionId, "acc-1");
+  const paidCreds = await getProviderCredentials("agentastic", null, "agentastic:gpt-luna");
+  assert.equal(paidCreds?.connectionId, "acc-2");
+
+  // Stale DB modelLock___all + account cooldown from insufficient_quota is bypassed for agentastic:free
+  resetState();
+  const futureIso = new Date(Date.now() + 600_000).toISOString();
+  mockConnections[0].modelLock___all = futureIso;
+  mockConnections[0].errorCode = 429;
+  mockConnections[0].lastError = quotaMsg;
+  mockConnections[1].modelLock___all = futureIso;
+  mockConnections[1].errorCode = 429;
+  mockConnections[1].lastError = quotaMsg;
+  cooldownRegistry.mark("acc-1", 600_000, quotaMsg);
+  cooldownRegistry.mark("acc-2", 600_000, quotaMsg);
+
+  const recoveredFree = await getProviderCredentials("agentastic", null, "agentastic:free");
+  assert.equal(recoveredFree?.connectionId, "acc-1");
+  const blockedOther = await getProviderCredentials("agentastic", null, "agentastic:mistral-flash");
+  assert.equal(blockedOther?.allRateLimited, true);
+});

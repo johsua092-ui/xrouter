@@ -1147,7 +1147,7 @@ export const AGENTASTIC_AUTH_BASE = "https://auth.agentastic.ai/auth/v1";
 export const AGENTASTIC_TOKEN_URL = `${AGENTASTIC_AUTH_BASE}/token`;
 export const AGENTASTIC_SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFkYWlqdmV3cm5sbGJ2dWlsYXZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDcwMTkyMDIsImV4cCI6MjA2MjU5NTIwMn0.UZiNOfW1I8D5AIqdp6GXyouxHdVKRsehc38vr4J2ZrU";
-export const AGENTASTIC_USER_AGENT = "agentastic-cli/0.28.1";
+export const AGENTASTIC_USER_AGENT = "Agentastic/0.24.0 (macOS; arm64)";
 
 /**
  * Refresh an Agentastic Supabase session via refresh_token grant.

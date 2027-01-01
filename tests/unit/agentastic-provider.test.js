@@ -140,6 +140,7 @@ test("AgentasticExecutor model normalization, headers, and JWT sub affinity key"
   const headers = executor.buildHeaders({ accessToken: "tok-1" }, true);
   assert.equal(headers.Authorization, "Bearer tok-1");
   assert.equal(headers["User-Agent"], AGENTASTIC_USER_AGENT);
+  assert.equal(AGENTASTIC_USER_AGENT, "Agentastic/0.24.0 (macOS; arm64)");
   assert.equal(headers.Accept, "text/event-stream");
 
   const jwt1 = makeJwt({ sub: "user-uuid-1", iat: 100 });
@@ -517,7 +518,36 @@ test("Agentastic errorConfig rules match 'as many requests running' and bare 429
   assert.equal(bare429.shouldFallback, true);
   assert.equal(bare429.cooldownMs, 4000);
 
+  const dailyQuotaFb = checkFallbackError(
+    429,
+    "[insufficient_quota] You've used today's free amount for models other than Particle 1. Try again in 18 hours, switch to Particle 1, or see plans to keep going.",
+    0,
+    "agentastic",
+  );
+  assert.equal(dailyQuotaFb.shouldFallback, true);
+  assert.equal(dailyQuotaFb.cooldownMs, 30 * 60 * 1000);
+
   const executor = new AgentasticExecutor();
+
+  const parsedHours = executor.parseError(
+    { status: 429, headers: new Headers() },
+    JSON.stringify({
+      error: {
+        code: "insufficient_quota",
+        message: "You've used today's free amount for models other than Particle 1. Try again in 18 hours.",
+      },
+    }),
+  );
+  assert.ok(parsedHours.resetsAtMs && parsedHours.resetsAtMs - Date.now() > 17 * 3600_000);
+
+  const parsedOneSec = executor.parseError(
+    { status: 429, headers: new Headers() },
+    JSON.stringify({
+      error: { message: "You already have as many requests running as your plan allows. Try again in 1 second." },
+    }),
+  );
+  assert.equal(parsedOneSec.resetsAtMs, undefined);
+
   const token = "agentastic-abort-cooldown-token";
   evictAgentasticSlot(token);
   const controller = new AbortController();

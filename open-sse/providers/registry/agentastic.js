@@ -41,7 +41,7 @@ export default {
     modelsUrl: "https://api.agentastic.ai/v1/models",
     format: "openai-responses",
     headers: {
-      "User-Agent": "agentastic-cli/0.28.1",
+      "User-Agent": "Agentastic/0.24.0 (macOS; arm64)",
       "accept-encoding": "identity",
     },
     usage: {
@@ -56,6 +56,7 @@ export default {
     {
       id: "agentastic:free",
       name: "Agentastic Free (Muse Ember 1.1)",
+      isFree: true,
       targetFormat: "openai-responses",
       supportedFormats: ["openai-responses"],
       contextLength: 1048576,
