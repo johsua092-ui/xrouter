@@ -34,15 +34,16 @@ export {
   refreshAgentasticToken,
 };
 
-const DEFAULT_MAX_QUEUE_SIZE = Math.max(1, Number(process.env.AGENTASTIC_MAX_QUEUE_SIZE || 12));
+const DEFAULT_MAX_QUEUE_SIZE = Math.max(1, Number(process.env.AGENTASTIC_MAX_QUEUE_SIZE || 24));
 const DEFAULT_QUEUE_MAX_WAIT_MS = Math.max(1000, Number(process.env.AGENTASTIC_QUEUE_MAX_WAIT_MS || 120_000));
-const DEFAULT_SETTLING_DELAY_MS = Math.max(0, Number(process.env.AGENTASTIC_SETTLING_DELAY_MS ?? 600));
-const DEFAULT_ABORT_SETTLING_DELAY_MS = Math.max(0, Number(process.env.AGENTASTIC_ABORT_SETTLING_DELAY_MS ?? 1500));
+const DEFAULT_SETTLING_DELAY_MS = Math.max(0, Number(process.env.AGENTASTIC_SETTLING_DELAY_MS ?? 1200));
+const DEFAULT_ABORT_SETTLING_DELAY_MS = Math.max(0, Number(process.env.AGENTASTIC_ABORT_SETTLING_DELAY_MS ?? 3000));
 const RESERVATION_TTL_MS = 5000;
 const MAX_TRACKED_KEYS = 500;
 const STREAM_INACTIVITY_TIMEOUT_MS = 60 * 1000;
-const CONCURRENT_RETRY_DELAYS_MS = [1200, 2200];
+const CONCURRENT_RETRY_DELAYS_MS = [1500, 3000];
 const CONCURRENT_RETRY_JITTER_MS = 300;
+const MIN_EXHAUSTED_429_COOLDOWN_MS = 3000;
 
 const AGENTASTIC_STATE_KEY = "__xrouterAgentasticExecutorState";
 const agentasticState =
@@ -158,9 +159,10 @@ export function isAgentasticRateLimitError(text) {
     lower.includes("concurrency_limit_exceeded") ||
     lower.includes("concurrency limit") ||
     lower.includes("concurrent request") ||
+    lower.includes("as many requests running") ||
     lower.includes("rate_limit_exceeded") ||
     lower.includes("too many requests") ||
-    /\bretry\s+(?:in|after)\s+\d+\s*seconds?\b/.test(lower)
+    /\b(?:re)?try(?:\s+again)?\s+(?:in|after)\s+\d+\s*seconds?\b/.test(lower)
   );
 }
 
@@ -173,13 +175,22 @@ function parseAgentasticRetryDelayMs(response, bodyText) {
     if (Number.isFinite(ts) && ts > Date.now()) return Math.min(10_000, ts - Date.now());
   }
   if (typeof bodyText === "string" && bodyText) {
-    const m = bodyText.match(/\bRetry\s+(?:in|after)\s+(\d+)\s*seconds?\b/i);
+    const m = bodyText.match(/\b(?:re)?try(?:\s+again)?\s+(?:in|after)\s+(\d+)\s*seconds?\b/i);
     if (m) {
       const secs = Number(m[1]);
       if (Number.isFinite(secs) && secs > 0) return Math.min(10_000, secs * 1000);
     }
   }
   return null;
+}
+
+async function safeReadAgentasticResponseText(response) {
+  if (!response || response.bodyUsed) return "";
+  try {
+    return await response.clone().text();
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -625,32 +636,34 @@ export class AgentasticExecutor extends DefaultExecutor {
           ? params.concurrentRetryDelaysMs
           : CONCURRENT_RETRY_DELAYS_MS;
         for (let idx = 0; idx < retryDelays.length; idx++) {
+          const errText = await safeReadAgentasticResponseText(result.response);
+          if (!isAgentasticRateLimitError(errText)) break;
+          counters.upstream429 += 1;
+          const parsedWait = parseAgentasticRetryDelayMs(result.response, errText);
+          const jitter = params?.concurrentRetryDelaysMs ? 0 : Math.floor(Math.random() * CONCURRENT_RETRY_JITTER_MS);
+          // Never let a short "Try again in 1 second" hint clamp escalating retry backoff down.
+          const waitMs = Math.max(parsedWait ?? 0, retryDelays[idx]) + jitter;
+          noteAgentasticCooldown(accountKey, waitMs);
+          log?.info?.(
+            "AGENTASTIC",
+            `Upstream 429 concurrency limit (${errText.slice(0, 80)}). Waiting ${waitMs}ms before retry (${idx + 1}/${retryDelays.length})...`,
+          );
+          const resumed = await sleepWithSignal(waitMs, signal);
+          if (!resumed) break;
           try {
-            const errText = await result.response.clone().text();
-            if (!isAgentasticRateLimitError(errText)) break;
-            counters.upstream429 += 1;
-            const parsedWait = parseAgentasticRetryDelayMs(result.response, errText);
-            const jitter = params?.concurrentRetryDelaysMs ? 0 : Math.floor(Math.random() * CONCURRENT_RETRY_JITTER_MS);
-            const waitMs = (parsedWait ?? retryDelays[idx]) + jitter;
-            noteAgentasticCooldown(accountKey, waitMs);
-            log?.info?.(
-              "AGENTASTIC",
-              `Upstream 429 concurrency limit (${errText.slice(0, 80)}). Waiting ${waitMs}ms before retry (${idx + 1}/${retryDelays.length})...`,
-            );
-            const resumed = await sleepWithSignal(waitMs, signal);
-            if (!resumed) break;
             result = await super.execute(params);
             if (result?.response?.ok || result?.response?.status !== 429) {
               break;
             }
-          } catch {
+          } catch (retryErr) {
+            if (signal?.aborted) throw retryErr;
             break;
           }
         }
-        if (result?.response?.status === 429) {
-          const finalText = await result.response.clone().text().catch(() => "");
-          const remainingCooldown = parseAgentasticRetryDelayMs(result.response, finalText) || 2000;
-          noteAgentasticCooldown(accountKey, remainingCooldown);
+        if (result?.response?.status === 429 && !signal?.aborted) {
+          const finalText = await safeReadAgentasticResponseText(result.response);
+          const parsedCooldown = parseAgentasticRetryDelayMs(result.response, finalText) || 0;
+          noteAgentasticCooldown(accountKey, Math.max(MIN_EXHAUSTED_429_COOLDOWN_MS, parsedCooldown));
         }
       }
 

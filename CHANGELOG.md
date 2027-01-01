@@ -1,3 +1,9 @@
+# v0.3.2 (2027-01-01)
+
+### Improvement & Bug Fix — Agentastic Executor Concurrency, Retry Backoff & Stability
+
+- **Agentastic executor `429` backoff, safe error reading & concurrency pacing** (`open-sse/executors/agentastic.js`, `tests/unit/agentastic-provider.test.js`) — added `safeReadAgentasticResponseText()` (checking `bodyUsed` inside `try/catch`) to eliminate synchronous `502 TypeError: Response.clone: Body has already been consumed.` crashes on `429` retries, matched `"as many requests running"` / `"Try again in N second"` hints in `isAgentasticRateLimitError()` and `parseAgentasticRetryDelayMs()`, changed retry backoff to `Math.max(parsedWait ?? 0, retryDelays[idx]) + jitter` with `CONCURRENT_RETRY_DELAYS_MS = [1500, 3000]` so retry `(2/2)` escalates past `1s` hints, and tuned `DEFAULT_SETTLING_DELAY_MS` (`600ms → 1200ms`), `DEFAULT_ABORT_SETTLING_DELAY_MS` (`1500ms → 3000ms`), `DEFAULT_MAX_QUEUE_SIZE` (`12 → 24`), and `MIN_EXHAUSTED_429_COOLDOWN_MS` (`3000ms`).
+
 # v0.3.2 (2026-12-31)
 
 ### Feature — Native Agentastic, Alysis Code, Freecode & Malibu Providers
