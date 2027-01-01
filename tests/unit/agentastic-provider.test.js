@@ -254,6 +254,97 @@ test("Agentastic queue pressure, stream release, overflow, and non-locking error
   evictAgentasticSlot(token);
 });
 
+test("AgentasticExecutor handles consumed 429 bodyUsed safely and matches 'Try again in N second'", async () => {
+  const executor = new AgentasticExecutor();
+  const token = "agentastic-consumed-429-token";
+  evictAgentasticSlot(token);
+
+  const waits = [];
+  let attempt = 0;
+  mockFetchImpl = async () => {
+    attempt += 1;
+    if (attempt === 1) {
+      return new Response(
+        JSON.stringify({
+          error: { message: "You already have as many requests running as your plan allows. Try again in 1 second." },
+        }),
+        { status: 429, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    const consumed = new Response("rate limited", { status: 429 });
+    await consumed.text(); // marks bodyUsed === true
+    return consumed;
+  };
+
+  try {
+    const res = await executor.execute({
+      model: "mistral-flash",
+      body: { input: [{ role: "user", content: "hi" }] },
+      stream: false,
+      credentials: { accessToken: token },
+      queueOptions: { settlingDelayMs: 0, abortSettlingDelayMs: 0 },
+      concurrentRetryDelaysMs: [15, 35],
+      log: {
+        info: (_tag, msg) => {
+          const m = String(msg).match(/Waiting (\d+)ms/);
+          if (m) waits.push(Number(m[1]));
+        },
+      },
+    });
+    assert.equal(res.response.status, 429);
+    assert.deepEqual(waits, [1000]);
+  } finally {
+    mockFetchImpl = null;
+    evictAgentasticSlot(token);
+  }
+});
+
+test("AgentasticExecutor escalates retry delays beyond parsed retry hint when backoff is larger", async () => {
+  const executor = new AgentasticExecutor();
+  const token = "agentastic-escalating-429-token";
+  evictAgentasticSlot(token);
+
+  const waits = [];
+  let attempt = 0;
+  mockFetchImpl = async () => {
+    attempt += 1;
+    if (attempt <= 2) {
+      return new Response(
+        JSON.stringify({
+          error: { message: "You already have as many requests running as your plan allows. Retry in 0 seconds" },
+        }),
+        { status: 429, headers: { "Content-Type": "application/json", "retry-after": "0.02" } },
+      );
+    }
+    return new Response(JSON.stringify({ id: "ok" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  try {
+    const res = await executor.execute({
+      model: "mistral-flash",
+      body: { input: [{ role: "user", content: "hi" }] },
+      stream: false,
+      credentials: { accessToken: token },
+      queueOptions: { settlingDelayMs: 0, abortSettlingDelayMs: 0 },
+      concurrentRetryDelaysMs: [10, 40],
+      log: {
+        info: (_tag, msg) => {
+          const m = String(msg).match(/Waiting (\d+)ms/);
+          if (m) waits.push(Number(m[1]));
+        },
+      },
+    });
+    assert.equal(res.response.status, 200);
+    assert.deepEqual(waits, [20, 40]);
+  } finally {
+    mockFetchImpl = null;
+    evictAgentasticSlot(token);
+  }
+});
+
 test("Agentastic OAuth PKCE builder, code normalization, exchange, refresh, proxy, and usage", async () => {
   const { codeChallenge, codeVerifier, state } = generatePKCE(32);
   assert.match(codeChallenge, /^[A-Za-z0-9_-]{43}$/);
