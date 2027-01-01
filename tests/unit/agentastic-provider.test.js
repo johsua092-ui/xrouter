@@ -237,10 +237,19 @@ test("Agentastic queue pressure, stream release, overflow, and non-locking error
   unreserve();
   assert.equal(getAgentasticQueuePressure(token).reserved, 0);
 
-  // errorConfig rules: admission control & request/entitlement errors do NOT lock accounts
+  // errorConfig rules: admission control rotates immediately (retryOther: true, cooldownMs: 0);
+  // entitlement/context errors do NOT lock accounts
   const overflowFb = checkFallbackError(429, "QUEUE_OVERFLOW", 0, "agentastic");
   assert.equal(overflowFb.shouldFallback, true);
   assert.equal(overflowFb.cooldownMs, 0);
+  assert.equal(overflowFb.shouldLock, false);
+  assert.equal(overflowFb.retryOther, true);
+
+  const timeoutFb = checkFallbackError(429, "QUEUE_TIMEOUT", 0, "agentastic");
+  assert.equal(timeoutFb.shouldFallback, true);
+  assert.equal(timeoutFb.cooldownMs, 0);
+  assert.equal(timeoutFb.shouldLock, false);
+  assert.equal(timeoutFb.retryOther, true);
 
   const entitledFb = checkFallbackError(403, "[model_not_entitled] Model not included", 0, "agentastic");
   assert.equal(entitledFb.shouldFallback, true);
@@ -492,4 +501,53 @@ test("openaiResponsesToOpenAIResponse handles response.output_text.done, respons
   assert.equal(incompleteChunk?.choices?.[0]?.finish_reason, "length");
   assert.equal(incompleteChunk?.usage?.prompt_tokens, 10);
   assert.equal(incompleteChunk?.usage?.completion_tokens, 20);
+});
+
+test("Agentastic errorConfig rules match 'as many requests running' and bare 429 with 4s gate cooldown, and abort sets cooldownRemainingMs", async () => {
+  const fb = checkFallbackError(
+    429,
+    "[429] You already have as many requests running as your plan allows. Try again in 1 second.",
+    0,
+    "agentastic",
+  );
+  assert.equal(fb.shouldFallback, true);
+  assert.equal(fb.cooldownMs, 4000);
+
+  const bare429 = checkFallbackError(429, "HTTP 429", 0, "agentastic");
+  assert.equal(bare429.shouldFallback, true);
+  assert.equal(bare429.cooldownMs, 4000);
+
+  const executor = new AgentasticExecutor();
+  const token = "agentastic-abort-cooldown-token";
+  evictAgentasticSlot(token);
+  const controller = new AbortController();
+
+  mockFetchImpl = async () => {
+    setTimeout(() => controller.abort(), 15);
+    return new Response(
+      JSON.stringify({
+        error: { message: "You already have as many requests running as your plan allows. Try again in 1 second." },
+      }),
+      { status: 429, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  try {
+    const res = await executor.execute({
+      model: "mistral-flash",
+      body: { input: [{ role: "user", content: "hi" }] },
+      stream: false,
+      credentials: { accessToken: token },
+      signal: controller.signal,
+      queueOptions: { settlingDelayMs: 50, abortSettlingDelayMs: 500 },
+      concurrentRetryDelaysMs: [200, 400, 600],
+    });
+    assert.equal(res.response.status, 429);
+    const pressure = getAgentasticQueuePressure(token);
+    assert.equal(pressure.idle, false);
+    assert.ok(pressure.cooldownRemainingMs > 0);
+  } finally {
+    mockFetchImpl = null;
+    evictAgentasticSlot(token);
+  }
 });
