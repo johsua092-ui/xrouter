@@ -41,11 +41,12 @@ export default {
     modelsUrl: "https://api.agentastic.ai/v1/models",
     format: "openai-responses",
     headers: {
-      "User-Agent": "Agentastic/0.24.0 (macOS; arm64)",
+      "User-Agent": "Agentastic/0.25.1 (macOS; arm64)",
       "accept-encoding": "identity",
     },
     usage: {
       url: "https://api.agentastic.ai/v1/usage",
+      summaryUrl: "https://api.agentastic.ai/v1/usage/summary?period=current&meter=customer_spend_nanos",
     },
     modelsFetcher: {
       url: "https://api.agentastic.ai/v1/models",

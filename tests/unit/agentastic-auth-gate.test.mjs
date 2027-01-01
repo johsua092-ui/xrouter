@@ -221,3 +221,22 @@ test("Agentastic insufficient_quota locks only non-free models, keeps agentastic
   const blockedOther = await getProviderCredentials("agentastic", null, "agentastic:mistral-flash");
   assert.equal(blockedOther?.allRateLimited, true);
 });
+
+test("Agentastic v0.25.1 / CLI v0.28.2 non-fatal 403 plan mismatch never marks connection unavailable", async () => {
+  resetState();
+  const planMismatchMsg =
+    "On the Free plan, the CLI and other clients can use agentastic:particle and agentastic:code-free. Switch to one of them, use this model in the Agentastic app, or upgrade at https://www.agentastic.com/pricing.";
+
+  const res = await markAccountUnavailable(
+    "acc-1",
+    403,
+    planMismatchMsg,
+    "agentastic",
+    "agentastic:mistral-flash",
+  );
+
+  assert.equal(res.shouldFallback, true);
+  assert.equal(res.cooldownMs, 0);
+  assert.equal(updateCalls.length, 0);
+  assert.equal(isCircuitBreakerOpen("acc-1"), false);
+});

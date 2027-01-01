@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { DefaultExecutor } from "./default.js";
+import { isAgentasticDailyQuotaError } from "../services/accountFallback.js";
 import {
   AGENTASTIC_AUTH_BASE,
   AGENTASTIC_SUPABASE_ANON_KEY,
@@ -13,7 +14,7 @@ import {
  *
  * Authenticates with a Supabase PKCE JWT (`auth.agentastic.ai/auth/v1/token`)
  * and calls the OpenAI Responses lane (`POST https://api.agentastic.ai/v1/responses`)
- * with `User-Agent: Agentastic/0.24.0 (macOS; arm64)`.
+ * with `User-Agent: Agentastic/0.25.1 (macOS; arm64)`.
  *
  * Enforces strict per-account FIFO single-concurrency admission (`N = 1`) across
  * all models so burst traffic never hits the Hobby tier's global concurrency limit
@@ -25,6 +26,7 @@ export const AGENTASTIC_RESPONSES_URL = `${AGENTASTIC_API_BASE}/responses`;
 export const AGENTASTIC_MODELS_URL = `${AGENTASTIC_API_BASE}/models`;
 export const AGENTASTIC_USER_URL = `${AGENTASTIC_API_BASE}/user`;
 export const AGENTASTIC_USAGE_URL = `${AGENTASTIC_API_BASE}/usage`;
+export const AGENTASTIC_USAGE_SUMMARY_URL = `${AGENTASTIC_API_BASE}/usage/summary?period=current&meter=customer_spend_nanos`;
 export const AGENTASTIC_SIGNUP_URL = "https://www.agentastic.com/signup";
 export {
   AGENTASTIC_AUTH_BASE,
@@ -158,6 +160,7 @@ export function normalizeAgentasticModelId(model) {
 
 export function isAgentasticRateLimitError(text) {
   if (typeof text !== "string" || !text) return false;
+  if (isAgentasticDailyQuotaError(429, text)) return false;
   const lower = text.toLowerCase();
   return (
     lower.includes("concurrency_limit_exceeded") ||

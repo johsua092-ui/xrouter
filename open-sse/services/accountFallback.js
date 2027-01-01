@@ -77,7 +77,10 @@ const AGENTASTIC_QUOTA_MODEL_IDS = (agentasticRegistry.models || [])
   .filter((m) => m?.isFree !== true && typeof m.id === "string")
   .map((m) => m.id);
 
-const AGENTASTIC_DAILY_QUOTA_RE = /insufficient_quota|free amount|other than particle|daily_quota|daily_limit/i;
+const AGENTASTIC_DAILY_QUOTA_RE =
+  /insufficient_quota|free amount|other than particle|free coding credit|reached today's|usage limit reached|included usage is exhausted|\bper day\b|daily_quota|daily_limit/i;
+const AGENTASTIC_NON_FATAL_403_RE =
+  /is not included in this plan|on the free plan|switch to one of them|use this model in the agentastic app|upgrade at https:\/\/www\.agentastic\.com/i;
 
 export function getAgentasticQuotaModelIds() {
   return AGENTASTIC_QUOTA_MODEL_IDS;
@@ -95,11 +98,17 @@ export function isAgentasticDailyQuotaError(status, errorText) {
   return Number(status) === 402 || AGENTASTIC_DAILY_QUOTA_RE.test(String(errorText || ""));
 }
 
+export function isAgentasticNonFatalForbidden(status, errorText) {
+  return Number(status) === 403 && AGENTASTIC_NON_FATAL_403_RE.test(String(errorText || ""));
+}
+
 export function isAgentasticAuthDead(connection) {
   if (!connection) return false;
   const code = Number(connection.errorCode);
   if (code === 401 || connection.testStatus === "needs_reauth" || connection.testStatus === "expired") return true;
-  if (code === 403 && !isAgentasticDailyQuotaError(code, connection.lastError)) return true;
+  if (code === 403 && !isAgentasticDailyQuotaError(code, connection.lastError) && !isAgentasticNonFatalForbidden(code, connection.lastError)) {
+    return true;
+  }
   return false;
 }
 

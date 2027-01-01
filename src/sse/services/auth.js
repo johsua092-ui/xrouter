@@ -10,6 +10,7 @@ import {
   isFreePiFreeBypass,
   isAgentasticFreeModel,
   isAgentasticDailyQuotaError,
+  isAgentasticNonFatalForbidden,
   isAgentasticFreeBypass,
   getAgentasticQuotaModelIds,
   isFreecodeNonFatalForbidden,
@@ -746,6 +747,8 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   const freecodeUpstreamOutage = resolvedProvider === "freecode" && isFreecodeUpstreamOutage(status, errorText);
   const agentasticDailyQuota =
     resolvedProvider === "agentastic" && isAgentasticDailyQuotaError(status, errorText);
+  const agentasticNonFatal403 =
+    resolvedProvider === "agentastic" && isAgentasticNonFatalForbidden(status, errorText);
   const agentasticConcurrencyGate =
     resolvedProvider === "agentastic" && Number(status) === 429 && !agentasticDailyQuota;
   // Billing exhaustion (402) is account-wide, not model-scoped: lock EVERY
@@ -769,7 +772,7 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
 
   // If an account is permanently dead (401 invalid key, 403 forbidden/banned, 402 out of credits/insufficient balance),
   // auto-delete it immediately when autoDeleteDeadKeys is enabled.
-  const isDeadAuth = status === 401 || (status === 403 && !freePiCreditError && !freecodeNonFatal403);
+  const isDeadAuth = status === 401 || (status === 403 && !freePiCreditError && !freecodeNonFatal403 && !agentasticNonFatal403);
   const rawOutOfCredits = status === 402 || (typeof errorText === "string" && (
     errorText.toLowerCase().includes("insufficient_quota") ||
     errorText.toLowerCase().includes("quota exceeded") ||
