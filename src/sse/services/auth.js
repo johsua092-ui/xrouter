@@ -398,12 +398,12 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
                 useAffinity = false;
               }
             } catch (_) {}
-          } else if (resolveProviderId(providerId) === "agentastic" && availableConnections.length > 1) {
+          } else if (resolveProviderId(providerId) === "agentastic") {
             try {
               const { getAgentasticQueuePressure, resolveAgentasticKey } = await import("open-sse/executors/agentastic.js");
               const pressure = getAgentasticQueuePressure(resolveAgentasticKey(affinityConn));
-              if (!pressure.idle && availableConnections.some((c) => c.id !== affinityConn.id && getAgentasticQueuePressure(resolveAgentasticKey(c)).idle)) {
-                // Busy Agentastic account while another is idle: spread parallel calls across accounts
+              if (!pressure.idle) {
+                // Busy or cooling Agentastic account: fall through to least-loaded queue/cooldown scorer
                 useAffinity = false;
               }
             } catch (_) {}
@@ -739,12 +739,15 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   const freecodeAccountGate = resolvedProvider === "freecode" && isFreecodeAccountGate(errorText);
   const freecodeDailyQuota = resolvedProvider === "freecode" && isFreecodeDailyQuotaError(status, errorText);
   const freecodeUpstreamOutage = resolvedProvider === "freecode" && isFreecodeUpstreamOutage(status, errorText);
+  const agentasticConcurrencyGate =
+    resolvedProvider === "agentastic" && Number(status) === 429;
   // Billing exhaustion (402) is account-wide, not model-scoped: lock EVERY
   // model on the connection (modelLock___all) so rotation cannot serve the same
   // credential under a different model name. FreePI is the exception: its
   // free_unlimited models still succeed with 0 daily credits, so scope credit/cap locks to the model.
+  // Agentastic concurrency gates are also account-wide (N = 1 across all models on an account).
   const isAccountWideBilling = status === 402 && !(freePiCreditError && model) && !(freecodeDailyQuota && model);
-  const lockUpdate = buildModelLockUpdate(githubResetAtMs || isAccountWideBilling ? null : model, cooldownMs);
+  const lockUpdate = buildModelLockUpdate(githubResetAtMs || isAccountWideBilling || agentasticConcurrencyGate ? null : model, cooldownMs);
   const connName = conn?.displayName || conn?.name || conn?.email || connectionId.slice(0, 8);
   const settings = await getSettings();
 
@@ -784,13 +787,15 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   // - 402 / out of credits (insufficient balance across the whole account)
   // - Global rate limits without a model or with githubResetAtMs (account-level lock)
   // - Freecode client/onboarding gates and repeated 502/503/504/524/529 outages
+  const isTransientAccountGate = agentasticConcurrencyGate;
   const isModelScoped =
     Boolean(model) &&
     !githubResetAtMs &&
     !isDeadAuth &&
     !isOutOfCredits &&
     !freecodeAccountGate &&
-    !freecodeUpstreamOutage;
+    !freecodeUpstreamOutage &&
+    !isTransientAccountGate;
 
   // Trip circuit breaker on actual connection/server-level errors (not per-model rate limits or model restrictions)
   if (shouldFallback && connectionId && connectionId !== "noauth") {
@@ -799,6 +804,10 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
       // Cooldown ONLY this model on this connection; do NOT trip circuit breaker on the whole account
       cooldownRegistry.mark(`${connectionId}|${model}`, cdDuration, reason);
       log.info("COOLDOWN", `⏳ Connection ${connName} model [${model}] placed in cooldown for ${Math.round(cdDuration / 1000)}s`);
+    } else if (isTransientAccountGate) {
+      // Account-wide transient concurrency gate: block all models on this connection briefly without tripping the circuit breaker
+      cooldownRegistry.mark(connectionId, cdDuration, reason);
+      log.info("COOLDOWN", `⏳ Connection ${connName} [${provider}] placed in account gate cooldown for ${Math.round(cdDuration / 1000)}s`);
     } else {
       // Trip circuit breaker on actual account/connection-level errors
       cooldownRegistry.mark(connectionId, cdDuration, reason);
@@ -816,8 +825,8 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   };
 
   // Only mark the entire connection testStatus as "unavailable" if it is an account-level failure.
-  // If only a specific model is locked, keep the account testStatus intact (e.g. "active") so other models remain usable.
-  if (!isModelScoped) {
+  // If only a specific model or transient concurrency gate is locked, keep testStatus intact ("active").
+  if (!isModelScoped && !isTransientAccountGate) {
     updatePayload.testStatus = "unavailable";
   }
 

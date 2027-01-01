@@ -143,11 +143,13 @@ export const ERROR_RULES = [
   { provider: "alysis", text: "too many requests", cooldownMs: 2 * 1000 },
   // --- Agentastic specific rules ---
   // Admission control, entitlement mismatches, and oversized prompts must never penalize healthy accounts.
-  { provider: "agentastic", text: "queue_overflow", cooldownMs: 0, lock: false },
-  { provider: "agentastic", text: "queue_timeout", cooldownMs: 0, lock: false },
+  { provider: "agentastic", text: "queue_overflow", cooldownMs: 0, lock: false, retryOther: true },
+  { provider: "agentastic", text: "queue_timeout", cooldownMs: 0, lock: false, retryOther: true },
   { provider: "agentastic", text: "model_not_entitled", cooldownMs: 0, lock: false },
   { provider: "agentastic", text: "context_length_exceeded", cooldownMs: 0, lock: false },
-  { provider: "agentastic", text: "concurrency_limit_exceeded", cooldownMs: 1 * 1000 },
+  { provider: "agentastic", text: "concurrency_limit_exceeded", cooldownMs: 4 * 1000 },
+  { provider: "agentastic", text: "as many requests running", cooldownMs: 4 * 1000 },
+  { provider: "agentastic", text: "concurrency limit", cooldownMs: 4 * 1000 },
   { text: "no credentials",           cooldownMs: COOLDOWN.long },
   { text: "request not allowed",      cooldownMs: COOLDOWN.short },
   { text: "improperly formed request", cooldownMs: COOLDOWN.long },
@@ -183,6 +185,7 @@ export const ERROR_RULES = [
   { text: "failed to convert streaming response", lock: false },
 
   // --- Status-based rules (fallback when text doesn't match) ---
+  { provider: "agentastic", status: 429, cooldownMs: 4 * 1000 },
   { status: 401, cooldownMs: COOLDOWN.long },
   { status: 402, cooldownMs: COOLDOWN.billing },
   { status: 403, cooldownMs: COOLDOWN.long },

@@ -34,16 +34,16 @@ export {
   refreshAgentasticToken,
 };
 
-const DEFAULT_MAX_QUEUE_SIZE = Math.max(1, Number(process.env.AGENTASTIC_MAX_QUEUE_SIZE || 24));
+const DEFAULT_MAX_QUEUE_SIZE = Math.max(1, Number(process.env.AGENTASTIC_MAX_QUEUE_SIZE || 10));
 const DEFAULT_QUEUE_MAX_WAIT_MS = Math.max(1000, Number(process.env.AGENTASTIC_QUEUE_MAX_WAIT_MS || 120_000));
 const DEFAULT_SETTLING_DELAY_MS = Math.max(0, Number(process.env.AGENTASTIC_SETTLING_DELAY_MS ?? 1200));
-const DEFAULT_ABORT_SETTLING_DELAY_MS = Math.max(0, Number(process.env.AGENTASTIC_ABORT_SETTLING_DELAY_MS ?? 3000));
-const RESERVATION_TTL_MS = 5000;
+const DEFAULT_ABORT_SETTLING_DELAY_MS = Math.max(0, Number(process.env.AGENTASTIC_ABORT_SETTLING_DELAY_MS ?? 8000));
+const RESERVATION_TTL_MS = 10_000;
 const MAX_TRACKED_KEYS = 500;
 const STREAM_INACTIVITY_TIMEOUT_MS = 60 * 1000;
-const CONCURRENT_RETRY_DELAYS_MS = [1500, 3000];
+const CONCURRENT_RETRY_DELAYS_MS = [1500, 3000, 5000];
 const CONCURRENT_RETRY_JITTER_MS = 300;
-const MIN_EXHAUSTED_429_COOLDOWN_MS = 3000;
+const MIN_EXHAUSTED_429_COOLDOWN_MS = 4000;
 
 const AGENTASTIC_STATE_KEY = "__xrouterAgentasticExecutorState";
 const agentasticState =
@@ -135,6 +135,10 @@ export function resolveAgentasticKey(credentials) {
   if (typeof credentials.providerSpecificData?.userId === "string" && credentials.providerSpecificData.userId.trim()) {
     return `sub:${credentials.providerSpecificData.userId.trim()}`;
   }
+  const connId = credentials.connectionId || credentials.id;
+  if (typeof connId === "string" && connId.trim()) {
+    return `conn:${connId.trim()}`;
+  }
   if (typeof credentials.refreshToken === "string" && credentials.refreshToken.trim()) {
     return `rt:${credentials.refreshToken.trim()}`;
   }
@@ -223,8 +227,12 @@ export async function acquireAgentasticQueueLock(accountKey, signal, options = {
     return async (opts = {}) => {
       if (released) return;
       released = true;
-      const gapMs = opts?.aborted || signal?.aborted ? abortSettlingDelayMs : settlingDelayMs;
+      const isAbortRelease = Boolean(opts?.aborted || signal?.aborted);
+      const gapMs = isAbortRelease ? abortSettlingDelayMs : settlingDelayMs;
       const targetAt = Math.max(queue.cooldownUntil || 0, Date.now() + gapMs);
+      if (isAbortRelease && gapMs > 0) {
+        queue.cooldownUntil = targetAt;
+      }
       const waitMs = targetAt - Date.now();
       if (waitMs > 0) {
         counters.pacingWaits += 1;
@@ -412,6 +420,7 @@ export function getAgentasticMetrics() {
 export function wrapAgentasticStreamWithQueueLock(response, releaseLock, signal = null) {
   let released = false;
   let inactivityTimer = null;
+  const onAbort = () => safeRelease(true);
 
   const safeRelease = (aborted = false) => {
     if (released) return;
@@ -420,6 +429,7 @@ export function wrapAgentasticStreamWithQueueLock(response, releaseLock, signal 
       clearTimeout(inactivityTimer);
       inactivityTimer = null;
     }
+    signal?.removeEventListener?.("abort", onAbort);
     try {
       Promise.resolve(releaseLock(aborted ? { aborted: true } : undefined)).catch(() => {});
     } catch {}
@@ -445,7 +455,7 @@ export function wrapAgentasticStreamWithQueueLock(response, releaseLock, signal 
     if (signal.aborted) {
       safeRelease(true);
     } else {
-      signal.addEventListener("abort", () => safeRelease(true), { once: true });
+      signal.addEventListener("abort", onAbort, { once: true });
     }
   }
 
@@ -635,8 +645,10 @@ export class AgentasticExecutor extends DefaultExecutor {
         const retryDelays = Array.isArray(params?.concurrentRetryDelaysMs)
           ? params.concurrentRetryDelaysMs
           : CONCURRENT_RETRY_DELAYS_MS;
+        let lastErrText = "";
         for (let idx = 0; idx < retryDelays.length; idx++) {
           const errText = await safeReadAgentasticResponseText(result.response);
+          if (errText) lastErrText = errText;
           if (!isAgentasticRateLimitError(errText)) break;
           counters.upstream429 += 1;
           const parsedWait = parseAgentasticRetryDelayMs(result.response, errText);
@@ -660,10 +672,24 @@ export class AgentasticExecutor extends DefaultExecutor {
             break;
           }
         }
-        if (result?.response?.status === 429 && !signal?.aborted) {
-          const finalText = await safeReadAgentasticResponseText(result.response);
-          const parsedCooldown = parseAgentasticRetryDelayMs(result.response, finalText) || 0;
-          noteAgentasticCooldown(accountKey, Math.max(MIN_EXHAUSTED_429_COOLDOWN_MS, parsedCooldown));
+        if (result?.response?.status === 429) {
+          if (signal?.aborted) {
+            const abortWait = Number.isFinite(params?.queueOptions?.abortSettlingDelayMs)
+              ? params.queueOptions.abortSettlingDelayMs
+              : DEFAULT_ABORT_SETTLING_DELAY_MS;
+            noteAgentasticCooldown(accountKey, abortWait);
+          } else {
+            const finalText = (await safeReadAgentasticResponseText(result.response)) || lastErrText;
+            const parsedCooldown = parseAgentasticRetryDelayMs(result.response, finalText) || 0;
+            noteAgentasticCooldown(accountKey, Math.max(MIN_EXHAUSTED_429_COOLDOWN_MS, parsedCooldown));
+            if (result.response.bodyUsed && lastErrText) {
+              result.response = new Response(lastErrText, {
+                status: 429,
+                statusText: result.response.statusText,
+                headers: result.response.headers,
+              });
+            }
+          }
         }
       }
 
