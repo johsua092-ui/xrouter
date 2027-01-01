@@ -8,6 +8,10 @@ import {
   getEarliestModelLockUntil,
   isFreePiCreditOrCapError,
   isFreePiFreeBypass,
+  isAgentasticFreeModel,
+  isAgentasticDailyQuotaError,
+  isAgentasticFreeBypass,
+  getAgentasticQuotaModelIds,
   isFreecodeNonFatalForbidden,
   isFreecodeAccountGate,
   isFreecodeDailyQuotaError,
@@ -288,7 +292,8 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
     const availableConnections = connections.filter(c => {
       if (excludeSet.has(c.id)) return false;
       if (isModelLockActive(c, model, providerId)) return false;
-      const bypassAccountBillingLock = isFreePiFreeBypass(c, providerId, model);
+      const bypassAccountBillingLock =
+        isFreePiFreeBypass(c, providerId, model) || isAgentasticFreeBypass(c, providerId, model);
       if (!bypassAccountBillingLock && isCircuitBreakerOpen(c.id)) return false;
       if (!bypassAccountBillingLock && cooldownRegistry.isCooling(c.id)) return false;
       if (model && cooldownRegistry.isCooling(`${c.id}|${model}`)) return false;
@@ -739,15 +744,26 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   const freecodeAccountGate = resolvedProvider === "freecode" && isFreecodeAccountGate(errorText);
   const freecodeDailyQuota = resolvedProvider === "freecode" && isFreecodeDailyQuotaError(status, errorText);
   const freecodeUpstreamOutage = resolvedProvider === "freecode" && isFreecodeUpstreamOutage(status, errorText);
+  const agentasticDailyQuota =
+    resolvedProvider === "agentastic" && isAgentasticDailyQuotaError(status, errorText);
   const agentasticConcurrencyGate =
-    resolvedProvider === "agentastic" && Number(status) === 429;
+    resolvedProvider === "agentastic" && Number(status) === 429 && !agentasticDailyQuota;
   // Billing exhaustion (402) is account-wide, not model-scoped: lock EVERY
   // model on the connection (modelLock___all) so rotation cannot serve the same
   // credential under a different model name. FreePI is the exception: its
   // free_unlimited models still succeed with 0 daily credits, so scope credit/cap locks to the model.
-  // Agentastic concurrency gates are also account-wide (N = 1 across all models on an account).
-  const isAccountWideBilling = status === 402 && !(freePiCreditError && model) && !(freecodeDailyQuota && model);
-  const lockUpdate = buildModelLockUpdate(githubResetAtMs || isAccountWideBilling || agentasticConcurrencyGate ? null : model, cooldownMs);
+  // Agentastic daily quota ("other than Particle 1") only locks non-free Agentastic models, leaving
+  // agentastic:free unlocked; transient Agentastic 429 concurrency gates remain account-wide (N = 1).
+  const isAccountWideBilling = status === 402 && !(freePiCreditError && model) && !(freecodeDailyQuota && model) && !agentasticDailyQuota;
+  const agentasticQuotaTargets = agentasticDailyQuota
+    ? [...new Set([
+        ...getAgentasticQuotaModelIds(),
+        ...(model && !isAgentasticFreeModel(resolvedProvider, model) ? [model] : []),
+      ])]
+    : null;
+  const lockUpdate = agentasticQuotaTargets?.length
+    ? Object.assign({}, ...agentasticQuotaTargets.map((m) => buildModelLockUpdate(m, cooldownMs)))
+    : buildModelLockUpdate(githubResetAtMs || isAccountWideBilling || agentasticConcurrencyGate ? null : model, cooldownMs);
   const connName = conn?.displayName || conn?.name || conn?.email || connectionId.slice(0, 8);
   const settings = await getSettings();
 
@@ -763,7 +779,7 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
     errorText.toLowerCase().includes("invalid_api_key")
   ));
 
-  const isOutOfCredits = !freePiCreditError && !freecodeDailyQuota && rawOutOfCredits;
+  const isOutOfCredits = !freePiCreditError && !freecodeDailyQuota && !agentasticDailyQuota && rawOutOfCredits;
 
   if (settings.autoDeleteDeadKeys === true || settings.autoPruneDeadConnections === true) {
     if (isDeadAuth || isOutOfCredits) {
@@ -788,6 +804,7 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   // - Global rate limits without a model or with githubResetAtMs (account-level lock)
   // - Freecode client/onboarding gates and repeated 502/503/504/524/529 outages
   const isTransientAccountGate = agentasticConcurrencyGate;
+  const isQuotaModelGroup = Boolean(agentasticQuotaTargets?.length);
   const isModelScoped =
     Boolean(model) &&
     !githubResetAtMs &&
@@ -795,12 +812,19 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
     !isOutOfCredits &&
     !freecodeAccountGate &&
     !freecodeUpstreamOutage &&
-    !isTransientAccountGate;
+    !isTransientAccountGate &&
+    !isQuotaModelGroup;
 
   // Trip circuit breaker on actual connection/server-level errors (not per-model rate limits or model restrictions)
   if (shouldFallback && connectionId && connectionId !== "noauth") {
     const cdDuration = cooldownMs || (githubResetAtMs ? Math.max(1000, githubResetAtMs - Date.now()) : 30000);
-    if (isModelScoped) {
+    if (isQuotaModelGroup) {
+      // Lock all quota-limited Agentastic models while keeping agentastic:free (Particle 1) active
+      for (const m of agentasticQuotaTargets) {
+        cooldownRegistry.mark(`${connectionId}|${m}`, cdDuration, reason);
+      }
+      log.info("COOLDOWN", `⏳ Connection ${connName} [agentastic] locked ${agentasticQuotaTargets.length} quota models for ${Math.round(cdDuration / 1000)}s (agentastic:free remains active)`);
+    } else if (isModelScoped) {
       // Cooldown ONLY this model on this connection; do NOT trip circuit breaker on the whole account
       cooldownRegistry.mark(`${connectionId}|${model}`, cdDuration, reason);
       log.info("COOLDOWN", `⏳ Connection ${connName} model [${model}] placed in cooldown for ${Math.round(cdDuration / 1000)}s`);
@@ -825,8 +849,8 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   };
 
   // Only mark the entire connection testStatus as "unavailable" if it is an account-level failure.
-  // If only a specific model or transient concurrency gate is locked, keep testStatus intact ("active").
-  if (!isModelScoped && !isTransientAccountGate) {
+  // If only specific models or transient concurrency gate are locked, keep testStatus intact ("active").
+  if (!isModelScoped && !isTransientAccountGate && !isQuotaModelGroup) {
     updatePayload.testStatus = "unavailable";
   }
 

@@ -13,7 +13,7 @@ import {
  *
  * Authenticates with a Supabase PKCE JWT (`auth.agentastic.ai/auth/v1/token`)
  * and calls the OpenAI Responses lane (`POST https://api.agentastic.ai/v1/responses`)
- * with `User-Agent: agentastic-cli/0.28.1`.
+ * with `User-Agent: Agentastic/0.24.0 (macOS; arm64)`.
  *
  * Enforces strict per-account FIFO single-concurrency admission (`N = 1`) across
  * all models so burst traffic never hits the Hobby tier's global concurrency limit
@@ -591,6 +591,16 @@ export class AgentasticExecutor extends DefaultExecutor {
 
     if (!message) {
       message = bodyText || `HTTP ${status}`;
+    }
+    if (!resetsAtMs && message) {
+      // Only parse >=60s windows (e.g. "Try again in 18 hours") so 1s concurrency hints keep the 4s gate rule.
+      const m = message.match(/\b(?:re)?try(?:\s+again)?\s+(?:in|after)\s+(\d+)\s*(hours?|minutes?|mins?)\b/i);
+      if (m) {
+        const n = Number(m[1]);
+        const unit = m[2].toLowerCase();
+        const mult = unit.startsWith("h") ? 3600_000 : 60_000;
+        if (Number.isFinite(n) && n > 0) resetsAtMs = now + n * mult;
+      }
     }
     if (code && !message.toLowerCase().includes(code.toLowerCase())) {
       message = `[${code}] ${message}`;

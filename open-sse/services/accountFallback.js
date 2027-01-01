@@ -1,5 +1,6 @@
 import { ERROR_RULES, BACKOFF_CONFIG, TRANSIENT_COOLDOWN_MS } from "../config/errorConfig.js";
 import freepiRegistry from "../providers/registry/freepi.js";
+import agentasticRegistry from "../providers/registry/agentastic.js";
 
 const FREEPI_PROVIDER_IDS = new Set(
   [freepiRegistry.id, freepiRegistry.alias, ...(freepiRegistry.aliases || [])]
@@ -58,6 +59,56 @@ export function isFreePiAuthDead(connection) {
 
 export function isFreePiFreeBypass(connection, provider, model) {
   return isFreePiFreeModel(provider, model) && !isFreePiAuthDead(connection);
+}
+
+const AGENTASTIC_PROVIDER_IDS = new Set(
+  [agentasticRegistry.id, agentasticRegistry.alias, ...(agentasticRegistry.aliases || [])]
+    .filter(Boolean)
+    .map((id) => String(id).toLowerCase()),
+);
+
+const AGENTASTIC_FREE_MODEL_IDS = new Set(
+  (agentasticRegistry.models || [])
+    .filter((m) => m?.isFree === true && typeof m.id === "string")
+    .map((m) => m.id.toLowerCase()),
+);
+
+const AGENTASTIC_QUOTA_MODEL_IDS = (agentasticRegistry.models || [])
+  .filter((m) => m?.isFree !== true && typeof m.id === "string")
+  .map((m) => m.id);
+
+const AGENTASTIC_DAILY_QUOTA_RE = /insufficient_quota|free amount|other than particle|daily_quota|daily_limit/i;
+
+export function getAgentasticQuotaModelIds() {
+  return AGENTASTIC_QUOTA_MODEL_IDS;
+}
+
+export function isAgentasticFreeModel(provider, model) {
+  const p = String(provider || "").trim().toLowerCase();
+  if (!AGENTASTIC_PROVIDER_IDS.has(p) || !model || typeof model !== "string") return false;
+  const clean = model.trim().toLowerCase().replace(/^(?:agentastic|agt|agentastic-dev)\//, "");
+  const normalized = clean.includes(":") ? clean : `agentastic:${clean}`;
+  return AGENTASTIC_FREE_MODEL_IDS.has(normalized);
+}
+
+export function isAgentasticDailyQuotaError(status, errorText) {
+  return Number(status) === 402 || AGENTASTIC_DAILY_QUOTA_RE.test(String(errorText || ""));
+}
+
+export function isAgentasticAuthDead(connection) {
+  if (!connection) return false;
+  const code = Number(connection.errorCode);
+  if (code === 401 || connection.testStatus === "needs_reauth" || connection.testStatus === "expired") return true;
+  if (code === 403 && !isAgentasticDailyQuotaError(code, connection.lastError)) return true;
+  return false;
+}
+
+export function isAgentasticFreeBypass(connection, provider, model) {
+  return (
+    isAgentasticFreeModel(provider, model) &&
+    !isAgentasticAuthDead(connection) &&
+    isAgentasticDailyQuotaError(connection?.errorCode, connection?.lastError)
+  );
 }
 
 /**
@@ -199,7 +250,8 @@ export function getModelLockKey(model) {
  */
 export function isModelLockActive(connection, model, provider = null) {
   const key = getModelLockKey(model);
-  const bypassAccountLock = provider && isFreePiFreeBypass(connection, provider, model);
+  const bypassAccountLock =
+    provider && (isFreePiFreeBypass(connection, provider, model) || isAgentasticFreeBypass(connection, provider, model));
   const expiry = bypassAccountLock
     ? (model ? connection[key] : connection[MODEL_LOCK_ALL])
     : (connection[key] || connection[MODEL_LOCK_ALL]);
