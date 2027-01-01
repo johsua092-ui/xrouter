@@ -25,20 +25,20 @@ exports[`GOLDEN buildHeaders (default executor providers) > agentastic → heade
     "Accept": "text/event-stream",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
-    "User-Agent": "Agentastic/0.24.0 (macOS; arm64)",
+    "User-Agent": "Agentastic/0.25.1 (macOS; arm64)",
     "accept-encoding": "identity",
   },
   "nonStream": {
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
-    "User-Agent": "Agentastic/0.24.0 (macOS; arm64)",
+    "User-Agent": "Agentastic/0.25.1 (macOS; arm64)",
     "accept-encoding": "identity",
   },
   "oauth": {
     "Accept": "text/event-stream",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
-    "User-Agent": "Agentastic/0.24.0 (macOS; arm64)",
+    "User-Agent": "Agentastic/0.25.1 (macOS; arm64)",
     "accept-encoding": "identity",
   },
 }

@@ -43,6 +43,7 @@ const {
   AGENTASTIC_SIGNUP_URL,
   AGENTASTIC_SUPABASE_ANON_KEY,
   AGENTASTIC_TOKEN_URL,
+  AGENTASTIC_USAGE_SUMMARY_URL,
   AGENTASTIC_USAGE_URL,
   AGENTASTIC_USER_AGENT,
   AGENTASTIC_USER_URL,
@@ -140,7 +141,7 @@ test("AgentasticExecutor model normalization, headers, and JWT sub affinity key"
   const headers = executor.buildHeaders({ accessToken: "tok-1" }, true);
   assert.equal(headers.Authorization, "Bearer tok-1");
   assert.equal(headers["User-Agent"], AGENTASTIC_USER_AGENT);
-  assert.equal(AGENTASTIC_USER_AGENT, "Agentastic/0.24.0 (macOS; arm64)");
+  assert.equal(AGENTASTIC_USER_AGENT, "Agentastic/0.25.1 (macOS; arm64)");
   assert.equal(headers.Accept, "text/event-stream");
 
   const jwt1 = makeJwt({ sub: "user-uuid-1", iat: 100 });
@@ -463,6 +464,45 @@ test("Agentastic OAuth PKCE builder, code normalization, exchange, refresh, prox
 
     const directUsage = await getAgentasticUsage({ accessToken: "jwt-access-2" });
     assert.equal(directUsage.plan, "Agentastic Hobby (Free)");
+
+    // Verify /v1/usage/summary v0.25.1 billing cycle + live concurrency limits parsing
+    mockFetchImpl = async (url) => {
+      if (url === AGENTASTIC_USER_URL) {
+        return new Response(JSON.stringify({ id: "uid-1", tier: "free" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url === AGENTASTIC_USAGE_SUMMARY_URL) {
+        return new Response(
+          JSON.stringify({
+            account: { plan: "free", display_name: "Free", is_vip: false },
+            period: { resets_at: "2027-02-01T00:00:00Z" },
+            meter: { id: "customer_spend_nanos", unit: "usd", limit: "0", used: "0", remaining: "0", hard_limit: true, status: "exhausted" },
+            limits: { requests_per_minute: 60, max_concurrent_requests: 1, active_requests: 1 },
+            totals: {
+              requests: 283,
+              successful_requests: 279,
+              total_tokens: 30686048,
+              provider_cost: { currency: "USD", amount: "1.258682000" },
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    };
+
+    const summaryUsage = await getAgentasticUsage({ accessToken: "jwt-access-2" });
+    assert.equal(summaryUsage.plan, "Agentastic Hobby (Free)");
+    assert.equal(summaryUsage.resetAt, "2027-02-01T00:00:00Z");
+    assert.equal(summaryUsage.quotas["Requests (Cycle)"].used, 283);
+    assert.equal(summaryUsage.quotas["Tokens (Cycle)"].used, 30686048);
+    assert.equal(summaryUsage.quotas["Concurrent Slots"].used, 1);
+    assert.equal(summaryUsage.quotas["Concurrent Slots"].total, 1);
+    assert.equal(summaryUsage.quotas["Concurrent Slots"].remaining, 0);
+    assert.equal(summaryUsage.quotas["RPM Limit"].total, 60);
+    assert.equal(summaryUsage.quotas["Included Spend"], undefined);
   } finally {
     mockFetchImpl = null;
     clearAgentasticSession(state);
@@ -526,6 +566,25 @@ test("Agentastic errorConfig rules match 'as many requests running' and bare 429
   );
   assert.equal(dailyQuotaFb.shouldFallback, true);
   assert.equal(dailyQuotaFb.cooldownMs, 30 * 60 * 1000);
+
+  const freeCreditFb = checkFallbackError(429, "You've used today's free coding credit.", 0, "agentastic");
+  assert.equal(freeCreditFb.shouldFallback, true);
+  assert.equal(freeCreditFb.cooldownMs, 30 * 60 * 1000);
+
+  const plan403 = checkFallbackError(
+    403,
+    "On the Free plan, the CLI and other clients can use agentastic:particle and agentastic:code-free.",
+    0,
+    "agentastic",
+  );
+  assert.equal(plan403.shouldFallback, true);
+  assert.equal(plan403.shouldLock, false);
+  assert.equal(plan403.retryOther, true);
+
+  const { isAgentasticRateLimitError } = await import("../../open-sse/executors/agentastic.js");
+  assert.equal(isAgentasticRateLimitError("concurrency_limit_exceeded"), true);
+  assert.equal(isAgentasticRateLimitError("You've used today's free coding credit."), false);
+  assert.equal(isAgentasticRateLimitError("Rate limit exceeded (limit: 500 requests per day)"), false);
 
   const executor = new AgentasticExecutor();
 
